@@ -5,7 +5,6 @@
 - Windows 작업 폴더: `C:\Users\user\Documents\project\lollolfcGameBoard(축구 영상 분석)`
 - WSL 작업 폴더: `/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)`
 - 전용 OpenRig 이름: `lollolfc`
-- 기존 `discopangpang` rig와 별도로 운영한다.
 
 기획 맥락은 [프로젝트 인계서](docs/project-brief.md), 구성 요청은 [운영자 요청](docs/openrig-setup-request.md)을 참고한다. 구성 검증 결과는 `docs/openrig-setup-report.md`에 기록한다.
 
