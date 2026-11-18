@@ -88,7 +88,7 @@
 .field-svg .field-camera{fill:#ffe9a8;stroke:#000;stroke-width:.6;vector-effect:non-scaling-stroke}
 .pitch .field-layer{position:absolute;inset:0;z-index:3;pointer-events:none}
 .pitch.field-on .auto-layer,.pitch.field-on .auto-view,.pitch.field-on>svg:not(.field-svg),.pitch.field-on #camera-mask,.pitch.field-on #tokens{display:none!important}
-.pitch.field-on::before{content:'실험 · 경기장 좌표(가정 치수) · 골문 쪽 수 m 이상 틀릴 수 있음';position:absolute;right:6px;top:4px;z-index:4;font-size:11px;font-weight:700;color:#2a1600;background:#ffb35c;padding:2px 8px;border-radius:4px;pointer-events:none}
+.pitch.field-on::before{content:'실험 · 경기장 좌표(사용자 제공 치수, 대략) · 골문 쪽 수 m 틀릴 수 있음';position:absolute;right:6px;top:4px;z-index:4;font-size:11px;font-weight:700;color:#2a1600;background:#ffb35c;padding:2px 8px;border-radius:4px;pointer-events:none}
 .field-marker.field-sus{opacity:.3}
 .field-warning{margin:0;padding:6px 16px;font-size:13px;font-weight:700;color:#2a1600;background:#ffb35c;border-top:1px solid #4d4220}
 .field-status{display:block;padding:2px 16px 6px;font-size:11px;color:var(--muted);background:#141f1c}
@@ -98,3 +98,10 @@
 .video-wrap .calib-overlay{position:absolute;inset:0;z-index:5;cursor:crosshair;background:rgba(255,179,92,.06);outline:3px solid #ffb35c;outline-offset:-3px}
 .calib-overlay .calib-pt{position:absolute;transform:translate(-50%,-50%);width:10px;height:10px;border-radius:50%;background:#ffb35c;border:2px solid #000}
 .calib-overlay .calib-pt::after{content:attr(data-n);position:absolute;left:10px;top:-10px;font-size:11px;font-weight:700;color:#ffe9a8;text-shadow:0 1px 2px #000}
+
+.speed-table{border-collapse:collapse;font-size:12px;margin:4px 8px 4px 0}.speed-table td,.speed-table th{border:1px solid rgba(255,255,255,.15);padding:2px 6px;text-align:right}.speed-table th{font-weight:600}
+
+.auto-marker.ball.low{border-style:dashed;opacity:.55;box-shadow:0 0 0 2px rgba(255,64,160,.45)}
+
+.field-fan{fill:none;stroke:rgba(120,230,140,.85);stroke-width:.35}
+.field-marker.field-adj{outline:1px dashed rgba(255,255,255,.8);outline-offset:1px}

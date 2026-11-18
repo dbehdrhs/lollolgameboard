@@ -3,7 +3,9 @@
 // 수동 기록을 바꾸지 않는다. 팀 색·수동 팀 지정은 기존 자동 레이어와 같은 키를 쓴다.
 import {FPS, frameIndexAt, presentedFrame, teamOf} from './auto_overlay.mjs';
 
-export const FIELD_WARNING = '실험 · 경기장 좌표(1–4Q) · ⚠ 골문 쪽은 수 m 이상 틀릴 수 있음(독립 확인: 골포스트 시각 중앙 약 14m, 흐리지 않은 점도 틀릴 수 있음) · 독립 검증 오차 중앙값 1Q 1.2m · 2Q 1.2m · 3Q 1.4m · 4Q 1.1m(구간마다 0.6m–수 m, 일부는 크게 틀림) · 흐린 점 = 보정 의심, 보정 실패 시각은 제외 · 가정 치수(실제 모름) · 점 = 박스 하단 중앙 근사(발 접점 아님) · 공은 지면 가정(공중이면 틀림)';
+// 치수 출처 표기: v5.2부터 자료에 dims_label_ko(예: 사용자 제공 치수(대략 95×56m))가 있다. 없으면 이전 표기.
+export const dimsLabel = doc => doc?.dims_label_ko || '가정 치수';
+export const FIELD_WARNING = '경기장 좌표 v5.4(1·2Q, 자동 추정) · 사용자 치수(대략 95×56m)·카메라 하프라인 근처 · ⚠ 독립 하프라인 검증 중앙값 약 1.1m, 일부 시각은 수 m 이상 틀림(사람 판정 전) · 흐린 점 = 보정 의심 · 위치 없음 = 보정 실패·흰 선으로 확인 못 한 시각 · 점선 테두리 = 먼 쪽 위치 보정(지평선 근처 깊이 오차로 카메라 방향으로 당김) · 점 = 박스 하단 중앙 근사(발 접점 아님) · 공 = B2t(지면 가정, 공중이면 틀림, 점선 = 낮은 신뢰)';
 const BOARD_W = 105, BOARD_H = 68;
 const GAP = Symbol('excluded');
 
@@ -36,6 +38,32 @@ export function pitchLines(d) {
   return out;
 }
 
+// 시야(화면 테두리의 지면 투영)를 경기장 사각형(여유 m)으로 자른다(Sutherland–Hodgman, 볼록 사각형 기준).
+export function clipToPitch(poly, d, margin = 1) {
+  let out = poly.map(p => [p[0], p[1]]);
+  const edges = [[p => p[0] >= -margin, (a, b) => cut(a, b, 0, -margin)], [p => p[0] <= d.length + margin, (a, b) => cut(a, b, 0, d.length + margin)],
+                 [p => p[1] >= -d.width / 2 - margin, (a, b) => cut(a, b, 1, -d.width / 2 - margin)], [p => p[1] <= d.width / 2 + margin, (a, b) => cut(a, b, 1, d.width / 2 + margin)]];
+  function cut(a, b, k, v) { const t = (v - a[k]) / (b[k] - a[k]); return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; }
+  for (const [inside, inter] of edges) {
+    const src = out; out = [];
+    for (let i = 0; i < src.length; i++) {
+      const a = src[i], b = src[(i + 1) % src.length];
+      if (inside(b)) { if (!inside(a)) out.push(inter(a, b)); out.push(b); } else if (inside(a)) out.push(inter(a, b));
+    }
+    if (!out.length) return [];
+  }
+  return out;
+}
+// 카메라에서 본 시야 양 끝(방위각 최소·최대) 꼭짓점: 카메라에서 퍼지는 부채꼴 선을 그린다.
+export function fanEnds(cam, poly) {
+  if (!poly.length) return [];
+  const ang = p => Math.atan2(p[1] - cam[1], p[0] - cam[0]);
+  const ref = ang(poly[0]); const rel = p => { let a = ang(p) - ref; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
+  let lo = poly[0], hi = poly[0];
+  for (const p of poly) { if (rel(p) < rel(lo)) lo = p; if (rel(p) > rel(hi)) hi = p; }
+  return [lo, hi];
+}
+
 export function frameOfField(doc, frame) {
   if (!doc || frame < doc.start_frame || frame > doc.end_frame) return null;
   const f = doc.frames[frame - doc.frames[0].i];
@@ -50,18 +78,20 @@ export function fieldStatus({enabled, quarter, frame, doc, f, index = null, load
   if (range && (index?.protected || []).some(([a, b]) => frame >= a && frame <= b)) return '평가 보호 구간(validation/holdout) · 경기장 좌표를 만들지 않았습니다';
   if (!range || frame < range.start_frame || frame > range.end_frame) {
     const have = Object.keys(ranges).sort().map(k => `${k}Q`).join('·');
-    return `경기장 좌표(실험) 자료 없음: 이 쿼터·시각에는 없습니다(있는 쿼터: ${have}) · 화면 기준 보기를 표시합니다`;
+    return `위치 없음: 이 쿼터·시각에는 경기장 좌표 자료가 없습니다(있는 쿼터: ${have})`;
   }
-  if (loaded && !f) return '이 시각은 경기장 보정이 실패해 제외했습니다 · 화면 기준 보기를 표시합니다';
+  if (loaded && !f) return '위치 없음: 이 시각은 경기장 보정이 실패해 제외했습니다';
   if (!doc || !f) return '경기장 좌표 자료를 불러오는 중';
-  return `경기장 좌표(실험) ${doc.quarter}Q 프레임 ${frame}${f?.sus ? ' · 보정 의심 구간(점을 흐리게 표시)' : ''} · 가정 치수 ${doc.dims_assumed.length}×${doc.dims_assumed.width}m`;
+  return `경기장 좌표(실험) ${doc.quarter}Q 프레임 ${frame}${f?.sus ? ' · 보정 의심 구간(점을 흐리게 표시)' : ''} · ${dimsLabel(doc)} ${doc.dims_assumed.length}×${doc.dims_assumed.width}m`;
 }
 
-export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/'}) {
-  let enabled = false, doc = null, teamsDoc = null, lastKey = '', index = null, staticDrawn = false;
-  const docs = new Map(), loading = new Set();   // 파일 → 자료(현재·다음 파일만, 최근 4개)
-  try { enabled = localStorage.getItem('lollolfc-field-view-v1') === '1'; } catch { /* 저장 불가여도 계속 */ }
-  toggleEl.checked = enabled;
+export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null}) {
+  let speedOn = false; const speedDocs = new Map();   // 쿼터 → 속도 자료(기본 꺼짐, 켤 때만 불러옴)
+  if (speedToggleEl) speedToggleEl.checked = false;
+  // 2026-11-18 사용자 정정(qitem-20261118124139): 작전판 = 경기장 전체 위 위치만. 항상 켠다(켜고 끄는 칸은 숨김, 저장값은 지우지 않음).
+  let enabled = true, doc = null, teamsDoc = null, lastKey = '', index = null, staticDrawn = false;
+  const docs = new Map(), loading = new Set(), teamsDocs = new Map();   // 파일 → 자료(현재·다음 파일만, 최근 4개), 쿼터 → 팀 자료
+  if (toggleEl) { toggleEl.checked = true; const lab = toggleEl.closest('label'); if (lab) lab.hidden = true; }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.classList.add('field-svg'); svg.setAttribute('aria-hidden', 'true');
   const layer = document.createElement('div'); layer.className = 'field-layer'; layer.setAttribute('aria-hidden', 'true');
@@ -89,7 +119,10 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     load(qs[k].file); if (qs[k + 1]) load(qs[k + 1].file);
     return docs.get(qs[k].file) || null;
   }
-  fetch(teamsBase + 'teams-q1.json').then(r => r.ok ? r.json() : null).then(t => { teamsDoc = t; render(true); }).catch(() => {});
+  function teamsFor(q) {   // 쿼터별 팀 자료(예전에는 1Q 자료만 읽어 2Q 이후 팀 색이 틀렸다)
+    if (!teamsDocs.has(q)) { teamsDocs.set(q, null); fetch(teamsBase + `teams-q${q}.json`).then(r => r.ok ? r.json() : null).then(t => { teamsDocs.set(q, t); render(true); }).catch(() => {}); }
+    return teamsDocs.get(q);
+  }
 
   function drawStatic() {
     if (!doc) return;
@@ -97,6 +130,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     svg.replaceChildren(...pitchLines(d).map(pts => { const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); pl.setAttribute('points', pts.map(p => p.join(',')).join(' ')); pl.classList.add('field-line'); return pl; }));
     const view = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); view.classList.add('field-view'); svg.append(view);
     const [cu, cv] = toBoard(doc.camera.X, doc.camera.Y, d);
+    const fan = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); fan.classList.add('field-fan'); svg.append(fan);
     const cam = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
     const x = cu * 100, y = Math.min(99, cv * 100);
     cam.setAttribute('points', `${x},${y - 1.8} ${x - 1.4},${y + 1.4} ${x + 1.4},${y + 1.4}`); cam.classList.add('field-camera'); svg.append(cam);
@@ -105,9 +139,11 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
 
   function render(force = false, frameOverride = null) {
     const q = getQuarter(), frame = frameOverride ?? frameIndexAt(video.currentTime || 0);
-    const key = `${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
+    teamsDoc = teamsFor(q);
+    const key = `${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
     if (!force && key === lastKey) return;
     lastKey = key;
+    renderSpeedPanel(q);
     const got = enabled ? docFor(q, frame) : null, cur = got === GAP ? null : got;
     const f = cur ? frameOfField(cur, frame) : null;
     const on = !!(enabled && f && getMode() !== 'tactics' && getViewMode() !== '3d');
@@ -118,23 +154,45 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     if (!on) { layer.replaceChildren(); return; }
     const d = doc.dims_assumed;
     const vpoly = svg.querySelector('.field-view');
-    vpoly.setAttribute('points', f.v.map(([X, Y]) => toBoard(Math.max(-5, Math.min(d.length + 5, X)), Math.max(-d.width / 2 - 6, Math.min(d.width / 2 + 6, Y)), d).map(v => (v * 100).toFixed(2)).join(',')).join(' '));
+    const vis = clipToPitch(f.v || [], d, 1);   // 시야: 경기장(+1m)에서 자름. 지평선 너머는 먼 터치라인에서 끝난다
+    const P = ([X, Y]) => toBoard(X, Y, d).map(v => (v * 100).toFixed(2)).join(',');
+    vpoly.setAttribute('points', vis.map(P).join(' '));
+    const camXY = [doc.camera.X, doc.camera.Y], ends = fanEnds(camXY, vis);
+    svg.querySelector('.field-fan').setAttribute('points', ends.length ? [ends[0], camXY, ends[1]].map(P).join(' ') : '');
     const ts = getTeams(), ours = ts?.settings?.ours ?? null;
     layer.replaceChildren(...f.o.filter(o => o.X > -8 && o.X < d.length + 8 && Math.abs(o.Y) < d.width / 2 + 8).map(o => {
       const el = document.createElement('span');
       const [u, v] = toBoard(o.X, o.Y, d);
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
-      if (o.k === 'b') { el.className = 'auto-marker ball field-marker'; el.title = '공(B2 선택, 지면 가정 · 공중이면 틀림)'; }
+      if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}, 지면 가정 · 공중이면 틀림)`; }
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
         el.className = `auto-marker person field-marker team team-${t?.team || 'unknown'}${t?.src === 'manual' ? ' team-manual' : ''}`;
-        el.title = `경기장 좌표(실험) X ${o.X.toFixed(1)}m · Y ${o.Y.toFixed(1)}m(가정 치수) · 추적 ${o.id} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
+        el.title = `경기장 좌표(실험) X ${o.X.toFixed(1)}m · Y ${o.Y.toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
+        if (speedOn) { const sp = speedAt(speedDocs.get(q), o.key, frame); el.title += speedTitle(sp); }
+        if (o.adj === 'far_depth') { el.classList.add('field-adj'); el.title += ` · 먼 쪽 위치 보정(원래 Y ${o.raw[1].toFixed(1)}m: 지평선 근처 깊이 오차로 먼 터치라인 밖에 찍혀 카메라 방향으로 당김)`; }
       }
       if (f.sus) el.classList.add('field-sus');
       return el;
     }));
   }
+  function renderSpeedPanel(q) {
+    if (!speedPanel) return;
+    speedPanel.hidden = !(speedOn && enabled);
+    if (speedPanel.hidden) return;
+    if (!speedDocs.has(q)) { speedDocs.set(q, null); fetch(base + `speed-q${q}.json`).then(r => r.ok ? r.json() : null).then(d => { speedDocs.set(q, d); render(true); }).catch(() => {}); }
+    const sm = speedSummary(speedDocs.get(q));
+    if (!sm) { speedPanel.textContent = '속도 자료를 불러오는 중이거나 없습니다'; return; }
+    const row = cells => `<tr>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`;
+    speedPanel.innerHTML = `<strong>속도·이동거리 ${q}Q (근사·자동 추정)</strong><span class="team-note">${SPEED_NOTE} · 걸러진 걸음 ${sm.filteredPct}%</span>`
+      + `<table class="speed-table"><thead><tr><th>팀</th><th>ID 수</th><th>거리(흐림 제외 · 먼 쪽 ${sm.farPct ?? '?'}% 포함, 과대 가능)</th><th>보인 시간</th><th>거리(흐림 포함)</th></tr></thead><tbody>${sm.teams.map(r => row([r.team, r.ids, `${(r.m / 1000).toFixed(2)} km`, `${Math.round(r.s / 60)}분`, `${(r.allM / 1000).toFixed(2)} km`])).join('')}</tbody></table>`
+      + `<table class="speed-table"><thead><tr><th>추적 ID</th><th>팀</th><th>거리(먼 쪽 포함, 과대 가능)</th><th>보인 시간</th></tr></thead><tbody>${sm.ids.map(r => row([r.key, r.team, `${Math.round(r.m)} m${r.farPct ? ` (먼 쪽 ${r.farPct}%)` : ''}`, `${Math.round(r.s)} 초`])).join('')}</tbody></table>`
+      + `<details class="speed-max"${maxOpen ? ' open' : ''}><summary>최고 속도(1초) 보기 · 참고, 과대 가능</summary><table class="speed-table"><thead><tr><th>추적 ID</th><th>최고(1초 · 참고, 과대 가능)</th></tr></thead><tbody>${sm.ids.map(r => row([r.key, r.max ? `${r.max} km/h` : '—'])).join('')}</tbody></table></details>`;
+    speedPanel.querySelector('details.speed-max')?.addEventListener('toggle', e => { maxOpen = e.target.open; });
+  }
+  let maxOpen = false;   // 최고 속도 열은 기본 접힘(2026-11-18, qitem-20261118103802)
   function tick(now, meta) { render(false, presentedFrame(meta)); video.requestVideoFrameCallback(tick); }
+  speedToggleEl?.addEventListener('change', () => { speedOn = speedToggleEl.checked; render(true); });
   toggleEl.addEventListener('change', () => { enabled = toggleEl.checked; try { localStorage.setItem('lollolfc-field-view-v1', enabled ? '1' : '0'); } catch { /* 무시 */ } render(true); });
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });
@@ -142,8 +200,35 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   return {refresh() { render(true); }, doc: () => doc};
 }
 
+// ---- 속도·이동거리(추적 ID 단위, 근사·자동 추정; analysis/speed_stats.py 결과 speed-qN.json) ----
+export const SPEED_NOTE = '추적 ID 단위(같은 선수도 추적이 끊기면 ID가 나뉨) · 근사·자동 추정 · 관측 프레임만 · 1초 평활 · 36 km/h 초과 걸음 제외 · 기본 집계는 보정 의심(흐림) 프레임 제외 · 화면에 보인 시간만 계산(경기 전체 이동거리 아님) · 좌표 튐(기준 화면 전환·여러 선수 동시 흐름)·상자 키 급변(ID 섞임) 걸음 제외 · 평균·최고·스프린트는 카메라에서 30m 안 걸음만(먼 쪽은 깊이 오차로 과대) · 최고 속도·스프린트는 참고값(과대 가능)';
+// key의 0.2초 걸음 [frame, km/h, sus, far] 중 frame에 가장 가까운 값(±5프레임 안). 없으면 null.
+export function speedAt(sdoc, key, frame) {
+  const a = sdoc?.speed?.[key]; if (!a || !a.length) return null;
+  let lo = 0, hi = a.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (a[m][0] < frame) lo = m + 1; else hi = m; }
+  const c = [a[lo], a[lo - 1]].filter(Boolean).sort((x, y) => Math.abs(x[0] - frame) - Math.abs(y[0] - frame))[0];
+  return Math.abs(c[0] - frame) <= 5 ? {kmh: c[1], sus: !!c[2], far: !!c[3]} : null;
+}
+// 요약 표 행: 기본 집계(clean) 거리순 상위 n개 ID와 팀 합계.
+// 점 설명 속도 문구. 먼 쪽(카메라에서 30m 초과) 걸음은 숫자를 보이지 않는다(깊이 오차로 과대).
+export function speedTitle(sp) {
+  if (!sp) return ' · 속도 없음(이 시각 걸음 없음)';
+  if (sp.far) return ' · 먼 쪽: 속도 생략(카메라에서 멀어 깊이 오차로 과대)';
+  return ` · 속도 약 ${sp.kmh.toFixed(1)} km/h(근사·자동 추정, 추적 ID 단위${sp.sus ? ', 보정 의심' : ''})`;
+}
+export function speedSummary(sdoc, n = 12) {
+  if (!sdoc) return null;
+  const pct = (far, all) => (all > 0 && far != null ? Math.round(100 * far / all) : null);
+  const ids = Object.entries(sdoc.ids).map(([key, v]) => ({key, team: v.team, m: v.clean.distance_m, s: v.clean.time_s, max: v.clean.max_kmh_1s, allM: v.all.distance_m, farPct: pct(v.clean.far_distance_m, v.clean.distance_m)}))
+    .filter(r => r.s > 0).sort((x, y) => y.m - x.m).slice(0, n);
+  const teams = Object.entries(sdoc.team_totals).map(([team, v]) => ({team, ids: v.clean.ids, m: v.clean.distance_m, s: v.clean.time_s, allM: v.all.distance_m}));
+  const tot = Object.values(sdoc.team_totals).map(v => v.clean);
+  return {ids, teams, filteredPct: sdoc.stats.filtered_pct, farPct: pct(tot.reduce((a, t) => a + (t.far_distance_m ?? 0), 0), tot.reduce((a, t) => a + t.distance_m, 0))};
+}
+
 // ---- 최소형 재보정(수동 대응점) ----
-// 기준점 경기장 좌표(가정 치수). 오른쪽 골 = 1Q 179초 장면의 골(X=0), 왼쪽 골 = X=length(대칭 가정). Y+ = 카메라 쪽.
+// 기준점 경기장 좌표(자료의 치수: v5.2부터 사용자 제공 대략값). 오른쪽 골 = 1Q 179초 장면의 골(X=0), 왼쪽 골 = X=length(대칭 가정). Y+ = 카메라 쪽.
 export function landmarks(d) {
   const L = d.length / 2, len = d.length, bw = d.box_width / 2, gw = d.goal_area_width / 2, pw = d.goal_width / 2, hw = d.width / 2;
   const side = (m, label) => {

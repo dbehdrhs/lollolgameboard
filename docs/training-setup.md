@@ -104,3 +104,19 @@ Windows ROCm이 실패하면 DirectML(`torch-directml`)을 시도하고, 그것�
 
 - 경고: 한글 경로 때문에 ROCm의 `offload-arch.exe`가 인자 오류 메시지를 출력한다. 연산에는 영향이 없었다.
 - **다음(학습 row 단계 1):** 공·선수 미세조정은 PM 순서에 따라 작전판 작업 뒤에 한다.
+
+## 단계 1 시범 준비 (2026-11-18, dev)
+- **데이터(`analysis/work/train/data/`, 944MB, `build_dataset.py`, 설명 `data/DATASET.json`):**
+  - 학습 2,030장: 의사 라벨 2,000장(쿼터당 500) + tuning AI 예비 라벨 30장
+  - dev 선택용 valid=test 600장: 각 쿼터 900–960초, 10프레임마다
+  - 평가 전용 300–310·600–610초는 읽지도 않았다.
+  - 의사 라벨 공: B2 점수 ≥0.5이면서 앞이나 뒤 표본도 B2(추적 일관성). b2t 낮은 점수 후보와 보간은 쓰지 않았다.
+  - 의사 라벨 사람: 점수 ≥0.5
+  - 공 라벨이 있는 표본 프레임만 썼다(공 없는 장면을 '공 없음'으로 가르치지 않으려고).
+  - tuning 장면 ±5초는 의사 라벨에서 뺐다.
+  - **한계:** 기존 모델이 놓친 공·사람은 배우지 못한다(확증 편향). rfdetr에 ignore 영역이 없어 tuning 라벨의 ignore 영역(먼 배경 사람)은 반영하지 못했다.
+- **시범 학습 스크립트:** `analysis/work/train/trial_train.py`(RF-DETR Base, 1 에폭, 배치 4×누적 4, lr 1e-4)
+- **막힘:** 이 세션의 자동 검토가 시범 학습 실행을 막았다. 사전학습 가중치 `rf-detr-base.pth`를 처음 내려받는 단계 때문으로 보인다. 우회하지 않았다.
+  - 사용자가 프로젝트 폴더의 PowerShell에서 실행할 명령(가중치를 받고 1 에폭을 돈다):
+    `cd analysis\work\train; ..\..\train\.venv\Scripts\python.exe trial_train.py 1 *> trial.log`
+  - 끝나면 dev가 `trial.log`, `runs/trial/`, 가중치 파일 크기·sha256을 확인해 기록한다.

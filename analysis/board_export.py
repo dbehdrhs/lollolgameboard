@@ -11,11 +11,13 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from analysis.track import Tracker, load_motions, is_reset, FRAME_CENTER, restart_proxy  # noqa: E402
+from analysis import ball_temporal as BT  # noqa: E402
 
 GAP_MAX = 11          # 짧은 공백 보간 상한: 빠진 프레임 ≤10(기본 추적기 유지 한도 0.4초)과 같게(PM 결정 2026-11-16)
 DATA_VERSION = 'auto-board-v4'
@@ -42,7 +44,7 @@ DOC_COMMON = {
     'pending_links': 'possible re-identification (new track near a lost one) NOT linked automatically; awaiting human judgment',
     'person_min_score': 0.3, 'tracker': 'baseline IoU, max_lost=10', 'data_version': DATA_VERSION,
     'options': {'id2': 'extended tracker id (iou+dist, max_lost 25) - optional, before human judgment, not default',
-                'alt=b2t': 'B2t ball selection (includes low-score candidates) - optional, before human judgment, not default; only where 25fps ball candidates exist',
+                'alt=b2t': 'B2t ball selection (includes low-score candidates) - OPTION, not default (app default is B2 until reviewer re-measure), before human judgment; b2t_src: B2_score = observed, track_lowscore_candidate = observed low confidence, track_interpolated / gap_interp = estimated position (src interp, not observed); conf: obs | low | est - low and est must not feed speed, possession or LLM event inputs; option (not default) until review; structural rules drop low-score candidates on background, inside a person, static spots, frame edge / thin boxes',
                 'sx/sy': 'display smoothing: centered 5-frame median of the same baseline track, contiguous observations only; raw x/y kept'}}
 W, H = 1280, 720
 BOARD_ASPECT = 105 / 68     # 작전판 그림 비율(표시용, 미터 아님)
@@ -109,15 +111,10 @@ def export_clip(det_folder, motion_path, quarter, clip_name):
         m = by[i]['modes'].get('sq420')
         return m['candidates'][m['ball_selected']] if m and m['ball_selected'] is not None else None
     # B2t(확장, 판정 전): 25fps 공 후보가 있는 창에서만. ball_temporal 규칙(컷·모션 누락 경계 중단) 그대로.
-    from analysis import ball_temporal as BT
     sel = BT.select([{'index': f['index'], 'candidates': f['modes']['sq420']['candidates'], 'ball_selected': f['modes']['sq420']['ball_selected']}
                      for f in frames if 'sq420' in f['modes']], motions) if all('sq420' in f['modes'] for f in frames) else {}
     by = {f['index']: f for f in frames}
-    def b2t_lookup(i):
-        sv = sel.get(i)
-        if not sv or sv['candidate_index'] is None:
-            return None
-        return by[i]['modes']['sq420']['candidates'][sv['candidate_index']], sv['source']
+    b2t_lookup = b2t_lookup_for(sel, lambda i: by[i]['modes']['sq420']['candidates'])
     out_segments, metrics = [], []
     for seg_frames, ended_by in segments(frames, motions):
         rows, pending = build_segment(seg_frames, motions, ball_lookup, b2t_lookup if sel else None)
@@ -198,6 +195,126 @@ def jitter2(rows, key):
     return round(d[len(d) // 2], 3) if d else None
 
 
+def b2t_lookup_for(sel, cands_of):
+    """ball_temporal.select 결과 → 프레임별 {'pt' 화면 px, 's', 'src', 'size'} 또는 None."""
+    def lookup(i):
+        sv = sel.get(i)
+        if not sv or sv['source'] == 'unobserved':
+            return None
+        if sv['candidate_index'] is None:
+            if sv.get('estimate_center_px') is None:
+                return None
+            return {'pt': tuple(sv['estimate_center_px']), 's': None, 'src': sv['source'], 'size': 0}
+        b = cands_of(i)[sv['candidate_index']]['bbox_px']
+        return {'pt': ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2), 's': cands_of(i)[sv['candidate_index']]['score'], 'src': sv['source'],
+                'size': max(b[2] - b[0], b[3] - b[1])}
+    return lookup
+
+
+# B2t 구조 규칙(2026-11-18, PM 05:53Z 정정·qitem-20261118103738): 낮은 점수 후보(0.05–0.3)만 대상. B2(≥0.3)는 그대로.
+# 기준값은 dev 자체 분포로 정했다. B2 공(정밀도 약 93%)을 진짜 공의 대리 표본으로 삼아, 규칙이 B2를 거의 거르지 않고 낮은 점수 후보는 더 많이 거르는 값(문서 20절).
+# 2판(qitem-20261118111520, reviewer 재측정 2 반영): 하한 0.15, 몸 = 몸통 중심부, 배경 = 잔디 아님 + 어두움/질감, 골대 틀(v5.1 투영) 10px 안.
+STRUCT = {'floor': 0.15, 'min_side_px': 3.0, 'edge_px': 2.0, 'body_x': (0.25, 0.75), 'body_y': (0.15, 0.55),
+          'bg_dark': (0.6, 110.0), 'bg_texture': (0.5, 16.0), 'line': 0.6, 'goal_px': 10.0,
+          'hot_cell_m': 0.5, 'hot_secs': 10, 'hot_b2_max': 1}
+
+
+def struct_reason(c, persons, feat=None, goal_d=None):
+    """후보 하나의 구조 제외 사유 또는 None. persons: 그 프레임 사람 상자(점수 ≥0.3),
+    feat: 픽셀 특징 [green, v_std, line, white_ring, lap, v_mean](analysis/ball_pixel_features.py) 또는 None,
+    goal_d: v5.1 대응으로 투영한 골대 틀(기둥·크로스바)까지 화면 거리 px(analysis/work/board/b2t_goal_explore.py) 또는 None."""
+    if c.get('score', 1.0) < STRUCT['floor']:
+        return 'below_floor'
+    x0, y0, x1, y1 = c['bbox_px']
+    if min(x1 - x0, y1 - y0) < STRUCT['min_side_px'] or min(x0, y0, W - x1, H - y1) < STRUCT['edge_px']:
+        return 'edge_or_thin'
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    for b in persons:   # 몸통 중심부(가로 가운데 50%, 높이 15–55%) = 몸 안. 머리 위(헤딩)·몸 옆·발밑 공은 남긴다
+        w, h = max(1.0, b[2] - b[0]), max(1.0, b[3] - b[1])
+        if STRUCT['body_x'][0] <= (cx - b[0]) / w <= STRUCT['body_x'][1] and STRUCT['body_y'][0] <= (cy - b[1]) / h <= STRUCT['body_y'][1]:
+            return 'inside_person'
+    if goal_d is not None and goal_d < STRUCT['goal_px']:
+        return 'goal_frame'          # 골대 기둥·크로스바·고리 근처
+    if feat:
+        if feat[2] >= STRUCT['line']:
+            return 'on_white_line'   # 기둥·크로스바·그물 틀·경기장 흰 선을 관통
+        if len(feat) >= 6 and ((feat[0] < STRUCT['bg_dark'][0] and feat[5] < STRUCT['bg_dark'][1]) or (feat[0] < STRUCT['bg_texture'][0] and feat[4] > STRUCT['bg_texture'][1])):
+            return 'background'      # 주변이 잔디가 아니고 어둡거나 질감이 복잡함(나뭇잎 속 흰 점·펜스)
+        if len(feat) < 6 and feat[0] < 0.35 and feat[1] > 30:
+            return 'background'      # 1판 특징 파일 호환
+    return None
+
+
+def ground_fn(map_path, fit_path):
+    """v5.1 대응(map-qN-v2.json)으로 화면 점 → 지면. 대응이 없으면 None 대신 'nomap'."""
+    if not map_path or not Path(map_path).exists():
+        return None, None
+    from analysis.field_ptz import backproject
+    mp = json.loads(Path(map_path).read_text(encoding='utf-8')); fit = json.loads(Path(fit_path).read_text(encoding='utf-8'))
+    cam0 = fit['cams'][next(iter(fit['cams']))]
+    dims = {'length': 2 * fit['half_len'], 'width': 2 * (cam0['C'][1] + 1.0)}   # v5.1 가정 치수(field_export와 같은 식)
+
+    def g(i, p):
+        r = mp['frames'].get(str(i))
+        if not r or r.get('a') is None:
+            return 'nomap'
+        T = r['T']; w = [sum(T[k][j] * v for j, v in enumerate((p[0], p[1], 1.0))) for k in range(3)]
+        return backproject(mp['anchors'][str(r['a'])]['cam'], (w[0] / w[2], w[1] / w[2]))
+    return g, dims
+
+
+def b2t_full(person_frames, ball_frames, motions, map_path=None, fit_path=None, stats=None, feats=None, goal=None):
+    """5fps 공 표본에 B2t를 적용한다. 25fps 사람 프레임(카메라 움직임 있음)을 틀로 쓰고, 표본이 아닌 프레임은 후보 없음으로 둔다.
+    선택은 표본 프레임에서만 쓴다(규칙·매개변수는 ball_temporal 그대로, 5fps라 기준점 탐색 12프레임 = 앞뒤 표본 2개)."""
+    bf = {f['index']: f['modes']['sq420'] for f in ball_frames}
+    if map_path is not None or stats is not None:
+        bf = apply_struct(person_frames, bf, map_path, fit_path, stats if stats is not None else {}, feats, goal)
+    sel = BT.select([{'index': f['index'], 'candidates': bf[f['index']]['candidates'] if f['index'] in bf else [],
+                      'ball_selected': bf[f['index']]['ball_selected'] if f['index'] in bf else None} for f in person_frames], motions)
+    return {i: v for i, v in sel.items() if i in bf}, (lambda i: bf[i]['candidates'])
+
+
+def apply_struct(person_frames, bf, map_path, fit_path, stats, feats=None, goal=None):
+    """낮은 점수 후보에 struct_reject 사유를 단다(복사본).
+    고정점(static_spot): v5.1 대응으로 지면에 놓았을 때 같은 0.5m 칸에 낮은 점수 후보가 서로 다른 10초 이상 나오고, 그 칸에 B2 공은 1번 이하인 칸.
+    stats에 사유별 개수와, 같은 규칙을 B2 공에 적용했을 때의 비율(대리 오거름률)을 남긴다."""
+    persons = {f['index']: [c['bbox_px'] for c in f['modes']['full']['candidates'] if c['raw_class'] == 'person' and c['score'] >= .3]
+               for f in person_frames if 'full' in f.get('modes', {})}
+    g, _ = ground_fn(map_path, fit_path)
+    cell = lambda gr: (round(gr[0] / STRUCT['hot_cell_m']), round(gr[1] / STRUCT['hot_cell_m']))
+    out, low, cells, b2cells, b2 = {}, [], {}, {}, []
+    for i, m in bf.items():
+        cands = [dict(c) for c in m['candidates']]
+        for k, c in enumerate(cands):
+            if c['raw_class'] != 'sports_ball' or c['score'] < BT.LOW_FLOOR:
+                continue
+            b = c['bbox_px']; gr = g(i, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)) if g else None
+            gr = gr if isinstance(gr, tuple) else None
+            why = struct_reason(c, persons.get(i, []), (feats or {}).get(f'{i}:{k}'), (goal or {}).get(f'{i}:{k}'))
+            if c['score'] < BT.ANCHOR:
+                c['struct_reject'] = why; low.append((i, k, gr))
+                if why is None and gr:
+                    cells.setdefault(cell(gr), set()).add(i // 25)
+            elif m['ball_selected'] == k:
+                b2.append((None if why == 'below_floor' else why, gr))
+                if gr:
+                    b2cells[cell(gr)] = b2cells.get(cell(gr), 0) + 1
+        out[i] = {**m, 'candidates': cands}
+    hot = {c for c, secs in cells.items() if len(secs) >= STRUCT['hot_secs'] and b2cells.get(c, 0) <= STRUCT['hot_b2_max']}
+    for i, k, gr in low:
+        c = out[i]['candidates'][k]
+        if c['struct_reject'] is None and gr and cell(gr) in hot:
+            c['struct_reject'] = 'static_spot'
+    rs = stats.setdefault('low_candidates', {})
+    for i, k, _ in low:
+        r = out[i]['candidates'][k]['struct_reject'] or 'kept'; rs[r] = rs.get(r, 0) + 1
+    bs = stats.setdefault('b2_same_rule', {'n': len(b2)})
+    for why, gr in b2:
+        r = why or ('static_spot' if gr and cell(gr) in hot else 'kept'); bs[r] = bs.get(r, 0) + 1
+    stats['hot_cells'] = len(hot); stats['rules'] = dict(STRUCT); stats['pixel_features'] = feats is not None
+    return out
+
+
 def build_segment(seg_frames, motions, ball_lookup, b2t_lookup=None):
     """한 연속 구간: 관측(det) 사람·공, 추적 예측(est), 짧은 공백 보간(interp), 연결 보류 표시, 카메라 시야.
     ball_lookup(frame) → B2 선택 후보 dict 또는 None(그 프레임 공 미처리/없음은 구분하지 않음)."""
@@ -222,10 +339,11 @@ def build_segment(seg_frames, motions, ball_lookup, b2t_lookup=None):
         if b2t_lookup is not None:
             alt = b2t_lookup(f['index'])
             if alt is not None:
-                cand, source = alt
-                b = cand['bbox_px']
-                objs.append({'k': 'b', 'id': None, 'src': 'det', 'alt': 'b2t', 'b2t_src': source, 's': round(cand['score'], 3),
-                             'ref': cam.to_ref(((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))})
+                # 등급: B2_score = 관측, track_lowscore_candidate = 관측이지만 낮은 신뢰, track_interpolated = 위치 추정만(관측 아님)
+                est = alt['src'] == 'track_interpolated'
+                objs.append({'k': 'b', 'id': None, 'src': 'interp' if est else 'det', 'alt': 'b2t', 'b2t_src': alt['src'],
+                             'conf': 'est' if est else ('low' if alt['src'] == 'track_lowscore_candidate' else 'obs'),
+                             's': None if est else round(alt['s'], 3), 'ref': cam.to_ref(alt['pt']), 'size': alt['size']})
         bc = ball_lookup(f['index'])
         if bc is not None:
             b = bc['bbox_px']
@@ -266,6 +384,22 @@ def build_segment(seg_frames, motions, ball_lookup, b2t_lookup=None):
                 continue
             w = (fi - fa) / gap
             r['objs'].append({'k': 'b', 'id': None, 'src': 'interp', 's': None, 'gap': gap,
+                              'ref': (oa['ref'][0] + (ob['ref'][0] - oa['ref'][0]) * w, oa['ref'][1] + (ob['ref'][1] - oa['ref'][1]) * w)})
+    # B2t 공: B2t 관측(B2 + 낮은 점수 후보) 사이 짧은 공백. 같은 일치 확인. 이미 B2t 표시(위치 추정)가 있는 프레임은 건너뛴다.
+    b2t_anchors = [(r['f']['index'], o) for r in rows for o in r['objs'] if o['k'] == 'b' and o.get('alt') == 'b2t' and o['src'] == 'det']
+    for (fa, oa), (fb, ob) in zip(b2t_anchors, b2t_anchors[1:]):
+        gap = fb - fa
+        if gap <= 1 or gap > GAP_MAX:
+            continue
+        allow = max(12.0, 3 * max(oa['size'], ob['size'])) + BALL_ALLOW_PX_PER_FRAME * gap
+        if ((oa['ref'][0] - ob['ref'][0]) ** 2 + (oa['ref'][1] - ob['ref'][1]) ** 2) ** .5 > allow:
+            continue
+        for fi in range(fa + 1, fb):
+            r = by_index.get(fi)
+            if r is None or any(o['k'] == 'b' and o.get('alt') == 'b2t' for o in r['objs']):
+                continue
+            w = (fi - fa) / gap
+            r['objs'].append({'k': 'b', 'id': None, 'src': 'interp', 'alt': 'b2t', 'b2t_src': 'gap_interp', 'conf': 'est', 's': None, 'gap': gap,
                               'ref': (oa['ref'][0] + (ob['ref'][0] - oa['ref'][0]) * w, oa['ref'][1] + (ob['ref'][1] - oa['ref'][1]) * w)})
     # ID가 바뀐 재연결 후보(끊김 후 근처 새 트랙): 잇지 않고 새 트랙 첫 1초에 '연결 보류' 표시
     seg_motions = {r['f']['index']: motions.get(r['f']['index']) for r in rows[1:]}
@@ -335,14 +469,24 @@ def export_full(quarter, persons_dir, ball_dir, out, file_frames=1500, protected
     motions = {f['index']: {**f['motion'], 'histL1': f['motion'].get('histL1', 0)} for f in frames if f.get('motion')}
     balls = {}
     ball_step = None
+    b2t_lookup, b2t_counts, struct_stats = None, {}, {}
     if ball_dir and Path(ball_dir).exists():
-        for f in load_chunks(ball_dir):
+        ball_frames = load_chunks(ball_dir)
+        struct_stats = {}
+        fp = ROOT / f'analysis/work/board/ballfeat-q{quarter}.json'   # 픽셀 특징(analysis/ball_pixel_features.py, 학습 venv). 없으면 픽셀 규칙 없이
+        feats = json.loads(fp.read_text(encoding='utf-8')) if fp.exists() else None
+        gp = ROOT / f'analysis/work/board/goaldist-q{quarter}.json'   # 골대 틀까지 거리(b2t_goal_explore.py, 학습 venv). 없으면 골대 규칙 없이
+        goal = json.loads(gp.read_text(encoding='utf-8')) if gp.exists() else None
+        sel, cands_of = b2t_full(frames, ball_frames, motions, ROOT / f'analysis/work/field/map-q{quarter}-v2.json', ROOT / 'analysis/work/field/fit-J.json', struct_stats, feats, goal)
+        b2t_lookup = b2t_lookup_for(sel, cands_of)
+        b2t_counts = dict(Counter(v['source'] for v in sel.values()))
+        for f in ball_frames:
             ball_step = 5
             sel = f['modes']['sq420']['ball_selected']
             balls[f['index']] = f['modes']['sq420']['candidates'][sel] if sel is not None else None
     segs_out = []
     for seg_no, (seg_frames, ended_by) in enumerate(segments(frames, motions)):
-        rows, pending = build_segment(seg_frames, motions, balls.get)
+        rows, pending = build_segment(seg_frames, motions, balls.get, b2t_lookup)
         jit = {'step_raw': jitter(rows, 'ref'), 'step_smoothed': jitter(rows, 'sref'), 'accel_raw': jitter2(rows, 'ref'), 'accel_smoothed': jitter2(rows, 'sref')}
         parts = [rows[k:k + REFIT_FRAMES] for k in range(0, len(rows), REFIT_FRAMES)]
         for pno, part_rows in enumerate(parts):
@@ -372,9 +516,12 @@ def export_full(quarter, persons_dir, ball_dir, out, file_frames=1500, protected
         if not part:
             continue
         name = f'auto-q{quarter}-full-{fs:06d}.json'
-        doc = {**DOC_COMMON, 'quarter': quarter, 'clip': f'q{quarter}_full', 'ball_step': ball_step, 'b2t_available': False,
+        doc = {**DOC_COMMON, 'quarter': quarter, 'clip': f'q{quarter}_full', 'ball_step': ball_step, 'b2t_available': b2t_lookup is not None,
+               'b2t_counts_quarter': b2t_counts, 'b2t_struct_stats_quarter': struct_stats,
                'data_label': f'{DATA_VERSION} · {quarter}Q 전체 일괄 처리 · {time.strftime("%Y-%m-%d")}',
-               'ball': f'B2 selection (score>=0.3) on sampled frames every {ball_step} frames' if ball_step else 'not processed', 'segments': part}
+               'ball': (f'B2 selection (score>=0.3) on sampled frames every {ball_step} frames; alt=b2t: ball_temporal B2t on the same samples '
+                        f'(25fps camera motion between samples; grades: B2_score observed, track_lowscore_candidate observed low confidence, '
+                        f'track_interpolated/gap_interp estimated position not observed)') if ball_step else 'not processed', 'segments': part}
         (out / name).write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         files.append({'quarter': quarter, 'file': name, 'start_frame': part[0]['slice_start'], 'end_frame': part[-1]['slice_end'],
                       'segments': len(part), 'bytes': (out / name).stat().st_size, 'kind': 'full'})

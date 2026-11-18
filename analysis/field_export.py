@@ -21,6 +21,7 @@ from analysis.team_colors import replay  # noqa: E402
 
 SCHEMA = 'lollolfc-auto-board-field/1'
 DROP_PX = 40.0          # 1초 흰 선 지표가 이보다 크면 그 초는 내보내지 않는다(틀린 위치를 흐리게라도 보이지 않게)
+FAR_PULL_OVER = 2.0   # 먼 터치라인 밖 이 거리(m)를 넘으면 깊이 보정
 SUSPECT_PX = 12.0        # 1초 흰 선 지표 중앙값이 이보다 크거나 측정 불가면 '보정 의심'
 MAX_DIST = 90.0
 PROTECTED = ((7500, 7750), (15000, 15250))
@@ -111,8 +112,8 @@ def export(fit_p, homog_p, series_p, out_dir, quarter=1):
            'generated': time.strftime('%Y-%m-%d'),
            'label': 'EXPERIMENT: pitch coordinates (meters) under ASSUMED dimensions; dev metric only, not human judgment',
            'coordinate': 'origin = center of the goal on the goal line of the goal at the right in 1Q 179s; X = toward the field (halfway at goal_line_to_halfway), Y = toward the camera side touchline',
-           'person_point': 'bbox bottom-center back-projected to the ground (approximation, not footpoint)',
-           'ball_point': 'B2 selected ball center back-projected to the ground (wrong if the ball is in the air)',
+           'person_point': 'bbox bottom-center back-projected to the ground (approximation, not footpoint)', 'far_depth': 'adj=far_depth: player point more than 2 m beyond the far touchline was pulled along the camera ray to 0.5 m inside it (depth error near the horizon); raw = original', 
+           'ball_point': 'B2t (2nd version) selected ball center back-projected to the ground (wrong if the ball is in the air); conf obs = score >= 0.3, low = low-score candidate',
            'dims_assumed': d, 'dims_note': 'goal width fixed at 7.32 m (scale); box depth/width, circle radius and goal-line-to-halfway estimated by joint fit; width = 2 x (camera Y + 1 m) assumption',
            'camera': {'X': round(cam['C'][0], 2), 'Y': round(cam['C'][1], 2), 'Z': round(cam['C'][2], 2), 'note': 'estimated fixed camera position'},
            'error_note': 'independent validation median about 0.8 m (frames not used in fitting); goal line far side 2-5 m; see docs/live-board-overlay.md section 17-3',
@@ -127,54 +128,116 @@ def export(fit_p, homog_p, series_p, out_dir, quarter=1):
     print({'file': name, 'frames': len(frames), 'objects': n, 'suspect_frames': sum(f['sus'] for f in frames), 'bytes': (out / name).stat().st_size, 'dims': d})
 
 
-def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), note='', extra_suspect=None):
+def ball_picks(quarter):
+    """공 표본 프레임 → (bbox, conf). analysis/board_export.py의 B2t 2판과 같은 선택(구조 규칙·픽셀 특징·골대 거리 파일이 있으면 사용)."""
+    from analysis import board_export as BE
+    frames = load_chunks(ROOT / f'analysis/work/full/q{quarter}/persons')
+    motions = {f['index']: {**f['motion'], 'histL1': f['motion'].get('histL1', 0)} for f in frames if f.get('motion')}
+    ball_frames = load_chunks(ROOT / f'analysis/work/full/q{quarter}/ball')
+    fp, gp = ROOT / f'analysis/work/board/ballfeat-q{quarter}.json', ROOT / f'analysis/work/board/goaldist-q{quarter}.json'
+    feats = json.loads(fp.read_text(encoding='utf-8')) if fp.exists() else None
+    goal = json.loads(gp.read_text(encoding='utf-8')) if gp.exists() else None
+    sel, cands_of = BE.b2t_full(frames, ball_frames, motions, ROOT / f'analysis/work/field/map-q{quarter}-v2.json', ROOT / 'analysis/work/field/fit-J.json', {}, feats, goal)
+    out = {}
+    for i, v in sel.items():
+        if v['source'] in ('B2_score', 'track_lowscore_candidate'):
+            out[i] = (cands_of(i)[v['candidate_index']]['bbox_px'], 'obs' if v['source'] == 'B2_score' else 'low')
+    return out
+
+
+WIDTH_REF_OUT, WIDTH_SEC_OUT, WIDTH_MARGIN = 0.10, 0.20, 2.0
+
+
+def width_gate(fr, per, length, width, manual=frozenset()):
+    """폭 지표(2026-11-18, qitem-20261118155217): 기준 화면(맵의 a: 앵커 또는 골문 쪽 기준 프레임)마다,
+    그 기준 화면을 쓰는 프레임의 선수 점(먼 쪽 보정 전 원래 위치) 중 경기장 밖(+2m) 비율이 10%를 넘으면 그 기준 화면 전체를,
+    그리고 1초 안 선수 점의 20% 이상이 경기장 밖이면 그 초를 '위치 없음'으로 둔다(폭이 무너진 대응을 보여 주지 않으려고).
+    반환: (뺄 프레임 집합, 설명)"""
+    hw = width / 2
+    out = lambda o: (lambda X, Y: X < -WIDTH_MARGIN or X > length + WIDTH_MARGIN or abs(Y) > hw + WIDTH_MARGIN)(*(o.get('raw') or (o['X'], o['Y'])))
+    ref, sec = {}, {}
+    for fi, r in fr.items():
+        ps = [o for o in per.get(fi, []) if o['k'] == 'p']
+        if not ps:
+            continue
+        k = sum(out(o) for o in ps)
+        a = ref.setdefault(r['a'], [0, 0]); a[0] += k; a[1] += len(ps)
+        b = sec.setdefault(fi // 25, [0, 0]); b[0] += k; b[1] += len(ps)
+    bad_ref = {a for a, (k, n) in ref.items() if n >= 50 and k / n > WIDTH_REF_OUT and a not in manual}   # dev 수동 표시로 폭 근거를 확인한 기준 화면은 기준 화면 단위로 막지 않음(초 단위는 그대로)
+    bad_sec = {s for s, (k, n) in sec.items() if n >= 10 and k / n >= WIDTH_SEC_OUT}
+    drop = {fi for fi, r in fr.items() if r['a'] in bad_ref or fi // 25 in bad_sec}
+    info = {'bad_refs': {str(a): round(ref[a][0] / ref[a][1], 3) for a in sorted(bad_ref)}, 'bad_seconds': len(bad_sec), 'frames_dropped': len(drop)}
+    return drop, info
+
+
+def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), note='', extra_suspect=None, width=None, dims_label=None, data_version='auto-board-v5.1-field', y_shift=0.0):
     """1Q 전체: 프레임마다 (기준 화면 카메라, 현재 → 기준 화면 T). 보정 의심 = 1초 흰 선 지표 > SUSPECT_PX·측정 불가 + 검증 미달 구간."""
     fit = json.loads(Path(fit_p).read_text(encoding='utf-8'))
     mp = json.loads(Path(map_p).read_text(encoding='utf-8'))
     series = json.loads(Path(series_p).read_text(encoding='utf-8'))['series']
+    # y_shift: 판 좌표 = 맞춤 좌표 + (0, y_shift). 경기장 폭 중심이 골문 중심선과 어긋날 때(영상의 카메라 쪽 터치라인 위치 근거) 판의 터치라인을 ±폭/2에 맞춘다.
+    gsh = lambda c, T, pt: (lambda g: None if g is None else (g[0], g[1] + y_shift))(ground(c, T, pt))
     anc = {int(k): (v['cam'] if 'cam' in v else {'Hg': v['Hg']}) for k, v in mp['anchors'].items()}
     fr = {int(k): v for k, v in mp['frames'].items() if v.get('a') is not None}
     lo, hi = min(fr), max(fr)
+    far_pull = None
+    if width:   # 먼 쪽 깊이 보정(2026-11-18, qitem-20261118124139): 먼 터치라인보다 2m 넘게 나간 선수 점을 카메라 광선을 따라(방향 유지) 터치라인 안 0.5m로 당기고 표시한다.
+        C0 = list(fit['cams'][next(iter(fit['cams']))]['C']); C0[1] += y_shift; hw = width / 2
+
+        def far_pull(o):
+            if o['Y'] < -hw - FAR_PULL_OVER and o['Y'] < C0[1]:
+                t = (-hw + 0.5 - C0[1]) / (o['Y'] - C0[1])
+                o['raw'] = [o['X'], o['Y']]; o['X'] = round(C0[0] + (o['X'] - C0[0]) * t, 2); o['Y'] = round(-hw + 0.5, 2); o['adj'] = 'far_depth'
     suspect_sec = {s['sec'] for s in series if s['median_px'] is None or s['median_px'] > SUSPECT_PX}
     if extra_suspect:   # 골문이 보이는 초(독립 확인에서 골문 쪽 오차가 큼, 2026-11-18)
         suspect_sec |= {int(k) for k, v in json.loads(Path(extra_suspect).read_text()).items() if v}
     drop_sec = {s['sec'] for s in series if s['median_px'] is not None and s['median_px'] > DROP_PX}
     fr = {k: v for k, v in fr.items() if k // 25 not in drop_sec}
+    # 흰 선으로 확인되지 않은 기준 화면(다시 맞춤 뒤 흰 선 잔차 ≥10px 또는 맞은 점 <150)만 쓰는 프레임은 '위치 없음'(2026-11-18, 정확도 우선: 근사로 채우지 않음)
+    bad_anchor = {int(k) for k, v in mp['anchors'].items() if k != '0' and 'v53_refit' in v and (v['v53_refit'].get('after_px', 99) >= 10 or v['v53_refit'].get('n', 0) < 150)}
+    n0 = len(fr)
+    fr = {k: v for k, v in fr.items() if not (v['a'] in bad_anchor and 'kf' not in (v.get('how') or ''))}
+    unverified_frames = n0 - len(fr)
     tracks, _, _, _ = replay(quarter)
     per = {}
     for (seg, tid), dets in tracks.items():
         for fi, b, sc in dets:
             r = fr.get(fi)
             if r:
-                g = ground(anc[r['a']], r['T'], ((b[0] + b[2]) / 2, b[3]))
+                g = gsh(anc[r['a']], r['T'], ((b[0] + b[2]) / 2, b[3]))
                 if g:
-                    per.setdefault(fi, []).append({'k': 'p', 'key': f'{seg}:{tid}', 'id': tid, 'X': round(g[0], 2), 'Y': round(g[1], 2), 's': round(sc, 3)})
-    for f in load_chunks(ROOT / f'analysis/work/full/q{quarter}/ball'):
-        r = fr.get(f['index']); sel = f['modes']['sq420']['ball_selected']
-        if r and sel is not None:
-            b = f['modes']['sq420']['candidates'][sel]['bbox_px']
-            g = ground(anc[r['a']], r['T'], ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+                    o = {'k': 'p', 'key': f'{seg}:{tid}', 'id': tid, 'X': round(g[0], 2), 'Y': round(g[1], 2), 's': round(sc, 3)}
+                    if far_pull is not None:
+                        far_pull(o)
+                    per.setdefault(fi, []).append(o)
+    for i, (b, conf) in ball_picks(quarter).items():   # 공: B2t 2판(앱 기본, 2026-11-18 PM 결정) — 관측(obs)·낮은 신뢰(low). 보간은 넣지 않음
+        r = fr.get(i)
+        if r:
+            g = gsh(anc[r['a']], r['T'], ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
             if g:
-                per.setdefault(f['index'], []).append({'k': 'b', 'X': round(g[0], 2), 'Y': round(g[1], 2)})
+                per.setdefault(i, []).append({'k': 'b', 'X': round(g[0], 2), 'Y': round(g[1], 2), 'conf': conf})
+    manual = {int(k) for k, v in mp['anchors'].items() if 'v54_manual' in v}
+    width_drop, width_info = width_gate(fr, per, 2 * fit['half_len'], width, manual) if width else (set(), {})
     frames = []
     for fi in range(lo, hi + 1):
         r = fr.get(fi)
-        if r is None or any(a <= fi < b for a, b in PROTECTED):
+        if r is None or any(a <= fi < b for a, b in PROTECTED) or fi in width_drop:
             continue
         sus = 1 if (fi // 25 in suspect_sec or any(a <= fi <= b for a, b in suspect_ranges)) else 0
-        frames.append({'i': fi, 'sus': sus, 'v': view_of(anc[r['a']], r['T'], n=4), 'o': per.get(fi, [])})
+        vv = view_of(anc[r['a']], r['T'], n=4)
+        frames.append({'i': fi, 'sus': sus, 'v': [[x, round(y + y_shift, 1)] for x, y in vv] if vv else vv, 'o': per.get(fi, [])})
     cam0 = anc[0]
-    L = fit['half_len']; W = round(2 * (cam0['C'][1] + 1.0), 1)
+    L = fit['half_len']; W = round(width, 1) if width else round(2 * (cam0['C'][1] + 1.0), 1)
     d = {'goal_line_to_halfway': round(L, 2), 'length': round(2 * L, 1), 'width': W,
          'box_depth': round(16.5 * fit['box_scale'], 2), 'box_width': round(40.32 * fit.get('box_w_scale', 1.0), 2),
          'goal_area_depth': round(5.5 * fit['box_scale'], 2), 'goal_area_width': round(18.32 * fit.get('box_w_scale', 1.0), 2),
          'spot': round(11.0 * fit['box_scale'], 2), 'arc_r': round(9.15 * fit['box_scale'], 2), 'circle_r': round(fit['circle_r'], 2), 'goal_width': round(2 * fit['goal_half_w'], 2)}
-    doc = {'schema': SCHEMA, 'data_version': 'auto-board-v5.1-field', 'quarter': quarter, 'start_frame': lo, 'end_frame': hi, 'generated': time.strftime('%Y-%m-%d'),
+    doc = {'schema': SCHEMA, 'data_version': data_version, 'quarter': quarter, 'start_frame': lo, 'end_frame': hi, 'generated': time.strftime('%Y-%m-%d'),
            'label': 'EXPERIMENT: pitch coordinates (meters) under ASSUMED dimensions; dev metric only, not human judgment',
            'coordinate': 'origin = center of the goal on the goal line of the goal at the right in 1Q 179s; X = toward the field, Y = toward the camera side touchline',
            'person_point': 'bbox bottom-center back-projected to the ground (approximation, not footpoint)',
-           'ball_point': 'B2 selected ball center back-projected to the ground (wrong if the ball is in the air)',
-           'dims_assumed': d, 'camera': {'X': round(cam0['C'][0], 2), 'Y': round(cam0['C'][1], 2), 'Z': round(cam0['C'][2], 2)},
+           'ball_point': 'B2t (2nd version) selected ball center back-projected to the ground (wrong if the ball is in the air); conf obs = score >= 0.3, low = low-score candidate',
+           'dims_assumed': d, **({'dims_label_ko': dims_label} if dims_label else {}), 'camera': {'X': round(cam0['C'][0], 2), 'Y': round(cam0['C'][1] + y_shift, 2), 'Z': round(cam0['C'][2], 2)}, 'y_shift': y_shift,
            'error_note': note, 'suspect': f'sus=1: 1-second white-line residual > {SUSPECT_PX:g}px or unmeasurable, or a segment whose independent check exceeded about 1 m / was not checked, or a goal is in view (goal side can be off by several meters)',
            'dropped_note': f'seconds with white-line residual > {DROP_PX:g}px are not exported (calibration failed; the app falls back to the screen view)',
            'protected': [[7500, 7749], [15000, 15249]], 'frames': frames}
@@ -197,7 +260,7 @@ def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), no
     keep = [c for c in old.get('clips', []) if c.get('quarter') != quarter]
     ix_p.write_text(json.dumps({'schema': 'lollolfc-auto-board-field-index/3', 'ranges': ranges, 'protected': doc['protected'],
                                 'clips': sorted(keep + clips, key=lambda c: (c['quarter'], c['start_frame']))}, ensure_ascii=False, indent=1), encoding='utf-8')
-    print({'dropped_seconds': len(drop_sec), 'files': len(clips), 'frames': len(frames), 'objects': sum(len(f['o']) for f in frames), 'suspect_frames': sum(f['sus'] for f in frames), 'bytes': total})
+    print({'dropped_seconds': len(drop_sec), 'unverified_anchor_frames': unverified_frames, 'width_gate': width_info, 'files': len(clips), 'frames': len(frames), 'objects': sum(len(f['o']) for f in frames), 'suspect_frames': sum(f['sus'] for f in frames), 'bytes': total})
 
 
 def main():
@@ -211,10 +274,15 @@ def main():
     ap.add_argument('--quarter', type=int, default=1)
     ap.add_argument('--goal-suspect', help='골문이 보이는 초 JSON(goalvis.py) — 그 초를 보정 의심으로')
     ap.add_argument('--out', default=str(ROOT / 'app' / 'auto-v5'))
+    ap.add_argument('--width', type=float, help='경기장 폭(m) 지정(사용자 제공 치수). 없으면 카메라 Y + 1m 가정')
+    ap.add_argument('--y-shift', type=float, default=0.0, help='판 Y = 맞춤 Y + 이 값(경기장 폭 중심이 골문 중심선과 어긋날 때)')
+    ap.add_argument('--dims-label', help='앱 표기용 치수 출처(예: 사용자 제공 치수(대략 95×56m))')
+    ap.add_argument('--data-version', default='auto-board-v5.1-field')
     a = ap.parse_args()
     if a.map:
         rng = [tuple(int(v) for v in r.split('-')) for r in a.suspect_ranges.split(',') if r]
-        export_map(a.fit, a.map, a.series, a.out, quarter=a.quarter, suspect_ranges=rng, note=a.note, extra_suspect=a.goal_suspect)
+        export_map(a.fit, a.map, a.series, a.out, quarter=a.quarter, suspect_ranges=rng, note=a.note, extra_suspect=a.goal_suspect,
+                   width=a.width, dims_label=a.dims_label, data_version=a.data_version, y_shift=a.y_shift)
     else:
         export(a.fit, a.homog, a.series, a.out)
 

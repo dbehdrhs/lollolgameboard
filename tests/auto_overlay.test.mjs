@@ -96,18 +96,25 @@ test('status distinguishes no-data reasons and shows data version', () => {
   assert.doesNotMatch(A.statusText({mode: 'analysis', enabled: true, hit: {seg, doc}, frame: 0, index, quarter: 1}), /처리했으나/);
 });
 
-test('optional modes: B2t balls, extended tracking ids, smoothing; defaults stay basic', () => {
+test('ball modes (B2t 2nd version default, B2 comparison), extended tracking ids, smoothing', () => {
   const seg = {start_frame: 0, frames: [{i: 0, o: [
     {k: 'p', id: 3, id2: 2, src: 'det', x: .1, y: .1, sx: .12, sy: .11}, {k: 'p', id: 4, src: 'interp', x: .2, y: .2},
-    {k: 'b', src: 'det', x: .5, y: .5}, {k: 'b', src: 'interp', x: .5, y: .5}, {k: 'b', src: 'det', alt: 'b2t', x: .6, y: .6}]}]};
-  assert.deepEqual(A.objectsFor(seg, 0).map(o => `${o.k}${o.src}${o.alt || ''}`), ['pdet', 'pinterp', 'bdet', 'binterp']);
-  assert.deepEqual(A.objectsFor(seg, 0, {ballMode: 'b2t'}).map(o => `${o.k}${o.src}${o.alt || ''}`), ['pdet', 'pinterp', 'bdetb2t']);
-  assert.deepEqual(A.objectsFor(seg, 0, {trackMode: 'ext'}).map(o => `${o.k}${o.src}`), ['pdet', 'bdet', 'binterp']);
+    {k: 'b', src: 'det', x: .5, y: .5}, {k: 'b', src: 'interp', x: .5, y: .5}, {k: 'b', src: 'det', alt: 'b2t', x: .6, y: .6}, {k: 'b', src: 'interp', alt: 'b2t', b2t_src: 'gap_interp', x: .6, y: .6}]}]};
+  assert.deepEqual(A.objectsFor(seg, 0, {ballMode: 'b2'}).map(o => `${o.k}${o.src}${o.alt || ''}`), ['pdet', 'pinterp', 'bdet', 'binterp']);
+  assert.deepEqual(A.objectsFor(seg, 0, {ballMode: 'b2t'}).map(o => `${o.k}${o.src}${o.alt || ''}`), ['pdet', 'pinterp', 'bdetb2t', 'binterpb2t']);
+  assert.deepEqual(A.objectsFor(seg, 0, {ballMode: 'b2t', showInterp: false}).map(o => `${o.k}${o.src}${o.alt || ''}`), ['pdet', 'bdetb2t']);
+  assert.deepEqual(A.objectsFor(seg, 0, {trackMode: 'ext', ballMode: 'b2'}).map(o => `${o.k}${o.src}`), ['pdet', 'bdet', 'binterp']);
   const p = seg.frames[0].o[0];
   assert.deepEqual(A.displayXY(p, true), [.12, .11]); assert.deepEqual(A.displayXY(p, false), [.1, .1]);
   assert.equal(A.markerLabel(p, 'ext'), '확장추적2'); assert.equal(A.markerLabel(p), '추적3');
-  assert.equal(A.optionBadge({ballMode: 'b2', trackMode: 'base'}), '');
+  assert.equal(A.optionBadge({ballMode: 'b2t', trackMode: 'base'}), '');
+  assert.match(A.optionBadge({ballMode: 'b2', trackMode: 'base'}), /공 비교 보기\(B2/);
   assert.match(A.optionBadge({ballMode: 'b2t', trackMode: 'ext'}), /판정 전 · 확장 옵션은 기본값 아님/);
+  assert.match(A.ballTitle({k: 'b', b2t_src: 'track_lowscore_candidate', s: 0.12, alt: 'b2t'}), /낮은 신뢰/);
+  assert.match(A.ballTitle({k: 'b', b2t_src: 'B2_score', s: 0.5, alt: 'b2t'}), /관측/);
+  assert.equal(A.resolvePrefs({}).ballMode, 'b2t');
+  assert.equal(A.resolvePrefs({ballMode: 'b2', smooth: false}).ballMode, 'b2t');       // 다른 설정과 함께 저장된 예전 기본값
+  assert.equal(A.resolvePrefs({ballMode: 'b2', ballModeSet: true}).ballMode, 'b2');    // 사용자가 직접 비교 보기를 고름
   assert.doesNotMatch(A.optionBadge({teamColor: true}), /기본값 아님/);
 });
 

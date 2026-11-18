@@ -128,7 +128,7 @@ def select(frames, motions):
         gate = min(40.0, max(12.0, 3 * size) + 3 * gap)
         best = None
         for i, c in enumerate(f['candidates']):
-            if c['raw_class'] != 'sports_ball' or not (LOW_FLOOR <= c['score'] < ANCHOR) or c.get('in_ignore_region'):
+            if c['raw_class'] != 'sports_ball' or not (LOW_FLOOR <= c['score'] < ANCHOR) or c.get('in_ignore_region') or c.get('struct_reject'):   # struct_reject: board_export 구조 규칙(배경·몸 안·고정점·화면 끝)
                 continue
             cc = center(c['bbox_px'])
             if math.hypot(cc[0] - pred[0], cc[1] - pred[1]) <= gate and (best is None or c['score'] > f['candidates'][best]['score']):

@@ -43,15 +43,16 @@ export function frameOf(seg, frame) {
 }
 
 // 표시할 객체. 기본: 관측(det, 기본 B2 공) + 설정에 따라 보간(interp)·추적 예측(est).
-// 확장 옵션(판정 전, 기본 아님): ballMode='b2t'면 B2t 공(alt)만, trackMode='ext'면 확장 추적 번호(id2)로 표시하고
+// 공: 기본 ballMode='b2t' 2판(2026-11-18 PM 결정, reviewer 재측정 3 기준: 더한 공 정밀도 80.7%) = 관측·낮은 신뢰(점선)·보간 등급.
+// 'b2' = 비교 보기(점수 ≥0.3 B2와 그 보간).
+// 확장 옵션(판정 전, 기본 아님): trackMode='ext'면 확장 추적 번호(id2)로 표시하고
 // 기본 추적 기준의 보간·추정 사람 점은 숨긴다(번호 체계가 섞이지 않게).
 export function objectsFor(seg, frame, {showEstimates = false, showInterp = true, ballMode = 'b2', trackMode = 'base'} = {}) {
   const f = frameOf(seg, frame);
   if (!f) return [];
   return f.o.filter(o => {
     if (o.k === 'b') {
-      if (ballMode === 'b2t') return o.alt === 'b2t';
-      if (o.alt) return false;
+      if (ballMode === 'b2t' ? o.alt !== 'b2t' : !!o.alt) return false;
     }
     if (o.k === 'p' && trackMode === 'ext' && o.src !== 'det') return false;
     return o.src === 'det' || (showInterp && o.src === 'interp') || (showEstimates && o.src === 'est');
@@ -63,7 +64,7 @@ export function displayXY(o, smooth) { return smooth && o.sx != null ? [o.sx, o.
 
 export function optionBadge(prefs) {
   const parts = [];
-  if (prefs.ballMode === 'b2t') parts.push('공 확장(B2t, 낮은 점수 후보 포함)');
+  if (prefs.ballMode === 'b2') parts.push('공 비교 보기(B2, 점수 ≥0.3만)');
   if (prefs.trackMode === 'ext') parts.push('추적 확장 연결(iou+dist)');
   if (prefs.teamColor) parts.push(prefs.teamDefaultApplied ? '팀 색 = 자동 추정(상체 색 군집, 기본 켬으로 바뀜 · 팀 색 체크로 끌 수 있음)' : '팀 색 = 자동 추정(상체 색 군집)');
   const ext = parts.filter(t => !t.startsWith('팀 색'));
@@ -156,8 +157,10 @@ export function teamTitle(t, ours, names = null) {
 // 팀 색 기본 켬(2026-11-18, PM 결정). 사용자가 팀 색 체크를 직접 바꾼 적(teamColorSet)이 있으면 그 값을 존중한다.
 // 예전 저장값의 teamColor:false는 다른 설정을 바꿀 때 함께 저장된 기본값일 수 있어 직접 끈 것으로 보지 않는다.
 export function resolvePrefs(saved) {
-  const d = {enabled: true, showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2', trackMode: 'base', teamColor: true, teamGuess: false};
+  const d = {enabled: true, showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2t', trackMode: 'base', teamColor: true, teamGuess: false};
   const p = {...d, ...(saved || {})};
+  // 공 기본 B2t 2판(2026-11-18 PM 결정, reviewer 재측정 3 기준). 저장된 ballMode는 사용자가 공 선택을 직접 바꾼 적(ballModeSet)이 있을 때만 존중한다.
+  if (!p.ballModeSet) p.ballMode = 'b2t';
   if (!p.teamColorSet) { p.teamColor = true; p.teamDefaultApplied = true; }
   return p;
 }
@@ -165,6 +168,12 @@ function readPrefs() {
   try { return resolvePrefs(JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch { return resolvePrefs({}); }
 }
 function writePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* 저장 불가여도 표시는 계속 */ } }
+
+// 공 등급 설명(관측 = 점수 ≥0.3, 낮은 신뢰 = 앞뒤 관측과 이어지는 0.05–0.3 후보, 보간은 별도 문구).
+export function ballTitle(o) {
+  if (o.b2t_src === 'track_lowscore_candidate') return `자동 검출 공 · 낮은 신뢰(점수 ${o.s} < 0.3, 앞뒤 관측과 이어지는 후보 · 5fps 표본) · 사람 판정 전 · 실제 경기장 위치 아님`;
+  return `자동 검출 공 · 관측(점수 ${o.s ?? ''} ≥ 0.3)${o.alt ? ' · B2t' : ' · B2'} · 실제 경기장 위치 아님`;
+}
 
 export function markerLabel(o, trackMode = 'base') {
   if (o.k !== 'p') return '';
@@ -231,7 +240,8 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
       const [px, py] = displayXY(o, prefs.smooth);
       el.style.left = `${px * 100}%`; el.style.top = `${py * 100}%`;
       if (prefs.smooth && o.sx != null) el.classList.add('smoothed');
-      if (o.alt === 'b2t') el.classList.add('alt');
+      if (o.k === 'p' && o.alt) el.classList.add('alt');
+      if (o.k === 'b' && o.b2t_src === 'track_lowscore_candidate') el.classList.add('low');
       const t = useTeams ? teamOf(o, {doc: hit.doc, seg: hit.seg, teamsDoc: tdoc, fixes: tstate?.fixes, frame, useGuess: prefs.teamGuess}) : null;
       if (t) { el.classList.add('team', `team-${t.team}`); if (t.src === 'manual') el.classList.add('team-manual'); if (t.src === 'guess') el.classList.add('team-guess'); teamInfo.set(o.id, t); }
       const label = markerLabel(o, prefs.trackMode);
@@ -239,19 +249,21 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
       const where = o.vis === 'out' ? '화면 밖 추정' : o.vis === 'in' ? '가림 추정(화면 안)' : '';
       el.title = o.src === 'interp' ? (o.k === 'b' ? `보간 공(관측 아님 · ${where} · 높이 불명 · 지면 위치 아닐 수 있음)` : `보간(관측 아님 · ${where} · 같은 추적의 ${o.gap - 1}프레임 공백) · 추적 ${o.id}`)
         : o.src === 'est' ? `추정(추적 예측, 관측 아님 · ${where}) · 추적 ${o.id}`
-        : o.k === 'b' ? '자동 검출 공(B2 선택) · 실제 경기장 위치 아님'
+        : o.k === 'b' ? ballTitle(o)
         : `자동 검출 사람 · 박스 하단 중앙(근사)${t ? '' : ' · 역할·팀 미지정'}${o.id != null ? ` · 추적 ${o.id}` : ''}`;
       if (t) el.title += teamTitle(t, ours, tdoc?.names);
       return el;
     }));
-    layer.hidden = !visible;
-    bannerEl.hidden = !visible;
+    // 2026-11-18 사용자 정정(qitem-20261118124139): 화면 기준 점(판 가운데 사각형)은 작전판에 그리지 않는다. 경기장 좌표 보기만 그린다.
+    // 이 레이어는 상태줄·팀 패널 계산에만 쓴다.
+    layer.hidden = true;
+    bannerEl.hidden = true;
     bannerEl.textContent = visible && prefs.teamColor && prefs.trackMode === 'base' ? BANNER.replace('역할·팀 미지정', '팀 색 = 자동 추정(사람 판정 아님)·수동 지정 가능') : BANNER;
-    pitch.classList.toggle('has-auto', objs.length > 0);
+    pitch.classList.toggle('has-auto', false);
     const fr = hit ? frameOf(hit.seg, frame) : null;
     const vb = visible && prefs.showView && fr ? viewBoxes(fr.v) : null;
     if (viewEl) {
-      viewEl.hidden = !vb;
+      viewEl.hidden = true;   // 화면 시야 사각형도 그리지 않음(경기장 시야는 field_view가 그림)
       if (vb) {
         const set = (el, b) => Object.assign(el.style, {left: b.left + '%', top: b.top + '%', width: (b.width ?? 0) + '%', height: (b.height ?? 0) + '%'});
         for (const k of ['top', 'bottom', 'left', 'right']) set(viewEl.querySelector('.av-' + k), vb.shade[k]);
@@ -259,10 +271,10 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
         Object.assign(viewEl.querySelector('.av-center').style, {left: vb.center.left + '%', top: vb.center.top + '%'});
       }
     }
-    pitch.classList.toggle('auto-view-on', !!vb);
+    pitch.classList.toggle('auto-view-on', false);
     pitch.classList.toggle('auto-on', visible);
     let st = statusText({mode, enabled: prefs.enabled, hit, frame, index, quarter: q, viewMode: view});
-    if (visible && hit && prefs.ballMode === 'b2t' && !hit.doc.b2t_available) st += ' · 확장 공(B2t)은 이 자료에서 지원하지 않음(공 5fps 표본)';
+    if (visible && hit && prefs.ballMode === 'b2t' && !hit.doc.b2t_available) st += ' · 공 B2t 자료 없음(비교 보기 B2로 바꾸면 공이 보임)';
     if (visible && prefs.teamColor) st += prefs.trackMode !== 'base' ? ' · 팀 색은 기본 추적에서만 표시' : tdoc ? ' · 팀 색: 자동 추정(상체 색 군집, 사람 판정 아님) · 추적 번호가 끊기면 같은 사람도 팀이 다시 정해질 수 있음' : ' · 이 쿼터 팀 추정 자료 없음';
     statusEl.textContent = st;
     renderTeamPanel(useTeams && hit ? {doc: hit.doc, seg: hit.seg, teamInfo, ours, names: tdoc?.names} : null);
@@ -296,7 +308,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
   interpEl?.addEventListener('change', () => { prefs.showInterp = interpEl.checked; writePrefs(prefs); render(true); });
   viewToggleEl?.addEventListener('change', () => { prefs.showView = viewToggleEl.checked; writePrefs(prefs); render(true); });
   smoothEl?.addEventListener('change', () => { prefs.smooth = smoothEl.checked; writePrefs(prefs); render(true); });
-  ballModeEl?.addEventListener('change', () => { prefs.ballMode = ballModeEl.value === 'b2t' ? 'b2t' : 'b2'; writePrefs(prefs); render(true); });
+  ballModeEl?.addEventListener('change', () => { prefs.ballMode = ballModeEl.value === 'b2t' ? 'b2t' : 'b2'; prefs.ballModeSet = true; writePrefs(prefs); render(true); });
   trackModeEl?.addEventListener('change', () => { prefs.trackMode = trackModeEl.value === 'ext' ? 'ext' : 'base'; writePrefs(prefs); render(true); });
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });   // 재생 중에는 rVFC(표시 프레임)만 사용
