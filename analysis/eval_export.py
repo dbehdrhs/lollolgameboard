@@ -110,7 +110,7 @@ def frame_objects(f, variant, info, sel):
     return objs
 
 
-def main(det_folder, out_folder):
+def main(det_folder, out_folder, task='qitem-20261116134804-45842e032a443b23'):
     det_folder, out = Path(det_folder), Path(out_folder)
     out.mkdir(parents=True, exist_ok=True)
     d = json.loads((det_folder / 'detections.json').read_text(encoding='utf-8'))
@@ -123,7 +123,7 @@ def main(det_folder, out_folder):
     runtime = X.runtime_from_load(load, 'Chrome headless (Windows), analysis_probe detect --allow-validation 1')
     stamp = time.strftime('%Y-%m-%dT%H:%M:%S%z')
     src_sha = hashlib.sha256((det_folder / 'detections.json').read_bytes()).hexdigest()
-    report = {'task': 'qitem-20261116134804-45842e032a443b23', 'created': stamp, 'video': d['cfg']['video'], 'quarter': d['cfg']['quarter'],
+    report = {'task': task, 'created': stamp, 'video': d['cfg']['video'], 'quarter': d['cfg']['quarter'],
               'frames': [frames[0]['index'], frames[-1]['index']], 'frame_count': len(frames), 'detections_sha256': src_sha,
               'runtime': runtime, 'data_version': BE.DATA_VERSION, 'tuning_on_this_interval': 'none (rules and parameters fixed before this run)',
               'segments': [(s[0]['index'], s[-1]['index'], why) for s, why in BE.segments(frames, motions)],
@@ -139,7 +139,7 @@ def main(det_folder, out_folder):
         doc['created'] = stamp
         doc['source_detections_sha256'] = src_sha
         doc['person_point_note'] = X.BOTTOM_CENTER_NOTE
-        name = f'predictions_q1_300_310_{variant}.json'
+        name = f"predictions_q{d['cfg']['quarter']}_300_310_{variant}.json"
         (out / name).write_text(json.dumps(doc, ensure_ascii=False), encoding='utf-8')
         errs = P.validate(doc)
         report['files'][name] = {'validate': errs or 'OK', 'sha256': hashlib.sha256((out / name).read_bytes()).hexdigest(),
@@ -151,4 +151,4 @@ def main(det_folder, out_folder):
 
 
 if __name__ == '__main__':
-    main(sys.argv[1], sys.argv[2])
+    main(*sys.argv[1:4])

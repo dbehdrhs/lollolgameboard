@@ -107,7 +107,8 @@ test('optional modes: B2t balls, extended tracking ids, smoothing; defaults stay
   assert.deepEqual(A.displayXY(p, true), [.12, .11]); assert.deepEqual(A.displayXY(p, false), [.1, .1]);
   assert.equal(A.markerLabel(p, 'ext'), '확장추적2'); assert.equal(A.markerLabel(p), '추적3');
   assert.equal(A.optionBadge({ballMode: 'b2', trackMode: 'base'}), '');
-  assert.match(A.optionBadge({ballMode: 'b2t', trackMode: 'ext'}), /판정 전 · 기본값 아님/);
+  assert.match(A.optionBadge({ballMode: 'b2t', trackMode: 'ext'}), /판정 전 · 확장 옵션은 기본값 아님/);
+  assert.doesNotMatch(A.optionBadge({teamColor: true}), /기본값 아님/);
 });
 
 test('team: manual fix overrides auto, key includes data version and coordinate segment', () => {
@@ -145,4 +146,12 @@ test('team: split ID picks the time segment; guess view only when asked', () => 
   assert.equal(g.team, 'team2'); assert.equal(g.src, 'guess');
   assert.match(A.teamTitle(g, null), /추정 · 낮은 신뢰/);
   assert.match(A.teamTitle(A.teamOf({k: 'p', id: 5}, {doc, seg, teamsDoc, frame: 150}), null), /시간 구간별 팀/);
+});
+
+test('team colors default ON; an explicit user choice is respected', () => {
+  assert.equal(A.resolvePrefs({}).teamColor, true);
+  assert.equal(A.resolvePrefs({teamColor: false, smooth: false}).teamColor, true);          // 다른 설정과 함께 저장된 예전 기본값
+  assert.equal(A.resolvePrefs({teamColor: false, teamColorSet: true}).teamColor, false);    // 사용자가 직접 끔
+  assert.match(A.optionBadge(A.resolvePrefs({})), /기본 켬으로 바뀜/);
+  assert.doesNotMatch(A.optionBadge({teamColor: true, teamColorSet: true}), /기본 켬으로 바뀜/);
 });

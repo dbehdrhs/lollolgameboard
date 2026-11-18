@@ -239,7 +239,17 @@ def video_name(quarter):
     return next(v['name'] for v in inv if f' {quarter}Q ' in v['name'])
 
 
-ALLOWED = set()   # --allow-validation 1 일 때만 (300.0, 310.0) 추가(1Q 한정). holdout은 어떤 옵션으로도 열지 않는다.
+ALLOWED = set()   # --allow-validation 1 일 때만 (300.0, 310.0) 추가(1Q–4Q detect). holdout은 어떤 옵션으로도 열지 않는다.
+
+
+def validation_allowance(allow, quarter, mode):
+    """--allow-validation 판정. 1 + 쿼터 1–4 + detect일 때만 (300,310)을 연다. holdout (600,610)은 절대 열지 않는다."""
+    if not allow:
+        return set()
+    # PM 결정: 1Q(2026-11-16), 2Q–4Q 확장(2026-11-18, qitem-20261118012836). 독립 평가 산출 전용.
+    if allow != 1 or quarter not in (1, 2, 3, 4) or mode != 'detect':
+        raise SystemExit('--allow-validation 1 은 1Q–4Q detect에서만 쓸 수 있다.')
+    return {(300.0, 310.0)}
 
 
 def check_interval(t0, t1):
@@ -359,7 +369,7 @@ def main():
     ap.add_argument('--items', help='turfring: [{index, points:[[x,y,size]]}] JSON 파일')
     ap.add_argument('--out', help='turfring: 결과 JSON 경로')
     ap.add_argument('--cdp-port', type=int, default=CDP_PORT, help='appcheck: 다른 실행과 겹치지 않는 CDP 포트')
-    ap.add_argument('--allow-validation', type=int, default=0, help='1 = 1Q validation [300,310) 처리 허용(독립 평가 산출 전용). holdout은 항상 금지')
+    ap.add_argument('--allow-validation', type=int, default=0, help='1 = 1Q–4Q validation [300,310) 처리 허용(detect, 독립 평가 산출 전용). holdout은 항상 금지')
     ap.add_argument('--check-script', default='tests/app_board_check.js', help='appcheck: 실행할 점검 식 파일')
     ap.add_argument('--check-arg', default='', help='appcheck: 점검 식의 __CHECK_ARG__ 자리에 넣을 JSON 값')
     ap.add_argument('--widths', default='1440,900,480', help='appcheck: 폭 목록')
@@ -378,11 +388,7 @@ def main():
     ap.add_argument('--save-every', type=int, default=50, help='JPEG 저장 간격(프레임)')
     a = ap.parse_args()
     RUN_PORT[0] = a.server_port
-    if a.allow_validation:
-        # PM 결정(2026-11-16): 독립 평가 산출용으로 1Q validation [300,310)만 명시 옵션으로 허용. 기본은 둘 다 금지.
-        if a.allow_validation != 1 or a.quarter != 1 or a.mode != 'detect':
-            raise SystemExit('--allow-validation 1 은 1Q detect에서만 쓸 수 있다.')
-        ALLOWED.add((300.0, 310.0))
+    ALLOWED.update(validation_allowance(a.allow_validation, a.quarter, a.mode))
     if a.mode == 'appcheck':
         expr = ROOT / a.check_script
         if a.check_arg:

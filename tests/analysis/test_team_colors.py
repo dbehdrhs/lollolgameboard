@@ -48,3 +48,13 @@ class TeamColorsTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SleeveFixTest(unittest.TestCase):
+    def test_white_heavy_red_sample_counts_as_team2(self):
+        import math
+        x = [0.0] * 15; x[0] = math.sqrt(0.3); x[14] = math.sqrt(0.35)
+        self.assertEqual(T.sleeve_fix('team1', x), 'team2')
+        x[14] = math.sqrt(0.2)
+        self.assertEqual(T.sleeve_fix('team1', x), 'team1')
+        self.assertEqual(T.sleeve_fix('gk', [0.0] * 14 + [1.0]), 'gk')

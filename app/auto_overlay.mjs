@@ -65,8 +65,10 @@ export function optionBadge(prefs) {
   const parts = [];
   if (prefs.ballMode === 'b2t') parts.push('공 확장(B2t, 낮은 점수 후보 포함)');
   if (prefs.trackMode === 'ext') parts.push('추적 확장 연결(iou+dist)');
-  if (prefs.teamColor) parts.push('팀 색 = 자동 추정(상체 색 군집)');
-  return parts.length ? `확장 옵션 사용 중: ${parts.join(', ')} · 사람 판정 전 · 기본값 아님` : '';
+  if (prefs.teamColor) parts.push(prefs.teamDefaultApplied ? '팀 색 = 자동 추정(상체 색 군집, 기본 켬으로 바뀜 · 팀 색 체크로 끌 수 있음)' : '팀 색 = 자동 추정(상체 색 군집)');
+  const ext = parts.filter(t => !t.startsWith('팀 색'));
+  if (!parts.length) return '';
+  return ext.length ? `확장 옵션 사용 중: ${parts.join(', ')} · 사람 판정 전 · 확장 옵션은 기본값 아님` : `${parts.join(', ')} · 사람 판정 전`;
 }
 
 // 시야 사각형(작전판 비율 좌표 → % , 판 밖은 잘라냄)과 음영 4조각.
@@ -151,9 +153,16 @@ export function teamTitle(t, ours, names = null) {
   return ` · 팀: ${n(t.team)} (자동 추정${t.conf != null && !t.split ? `, 신뢰도 ${t.conf.toFixed(2)}` : ''}${t.split ? ', 같은 번호 안에서 사람이 바뀌어 시간 구간별 팀' : ''}${why}${t.team === 'unknown' && t.guess ? `, 가장 가까운 색 ${n(t.guess)}` : ''} · 사람 판정 아님)`;
 }
 
+// 팀 색 기본 켬(2026-11-18, PM 결정). 사용자가 팀 색 체크를 직접 바꾼 적(teamColorSet)이 있으면 그 값을 존중한다.
+// 예전 저장값의 teamColor:false는 다른 설정을 바꿀 때 함께 저장된 기본값일 수 있어 직접 끈 것으로 보지 않는다.
+export function resolvePrefs(saved) {
+  const d = {enabled: true, showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2', trackMode: 'base', teamColor: true, teamGuess: false};
+  const p = {...d, ...(saved || {})};
+  if (!p.teamColorSet) { p.teamColor = true; p.teamDefaultApplied = true; }
+  return p;
+}
 function readPrefs() {
-  const d = {enabled: true, showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2', trackMode: 'base', teamColor: false, teamGuess: false};
-  try { return {...d, ...JSON.parse(localStorage.getItem(PREF_KEY) || '{}')}; } catch { return d; }
+  try { return resolvePrefs(JSON.parse(localStorage.getItem(PREF_KEY) || '{}')); } catch { return resolvePrefs({}); }
 }
 function writePrefs(p) { try { localStorage.setItem(PREF_KEY, JSON.stringify(p)); } catch { /* 저장 불가여도 표시는 계속 */ } }
 
@@ -166,7 +175,7 @@ export function markerLabel(o, trackMode = 'base') {
 
 export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enabledEl, estimatesEl, interpEl, viewToggleEl, viewEl, smoothEl, ballModeEl, trackModeEl, badgeEl, getQuarter, getMode, getViewMode = () => '2d', base = '/app/auto/',
                                    teamEl = null, teamPanel = null, getTeams = () => ({settings: null, fixes: {}}), setTeamFix = () => {}}) {
-  const prefs = {showInterp: true, showView: true, smooth: true, ballMode: 'b2', trackMode: 'base', teamColor: false, ...readPrefs()};
+  const prefs = readPrefs();
   let index = null, docs = [], loading = new Map(), lastKey = '', lastFrame = null, teamRev = 0;
   const teamDocs = new Map();   // 쿼터 → teams-qN.json(없으면 null)
   if (teamEl) teamEl.checked = prefs.teamColor;
@@ -277,7 +286,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
     setTeamFix(key, b.dataset.team === 'auto' ? null : b.dataset.team);
     teamRev++; render(true);
   }));
-  teamEl?.addEventListener('change', () => { prefs.teamColor = teamEl.checked; writePrefs(prefs); render(true); });
+  teamEl?.addEventListener('change', () => { prefs.teamColor = teamEl.checked; prefs.teamColorSet = true; delete prefs.teamDefaultApplied; writePrefs(prefs); render(true); });
   if (teamPanel?.guessEl) { teamPanel.guessEl.checked = prefs.teamGuess; teamPanel.guessEl.addEventListener('change', () => { prefs.teamGuess = teamPanel.guessEl.checked; writePrefs(prefs); render(true); }); }
 
   function tick(now, metadata) { render(false, presentedFrame(metadata)); video.requestVideoFrameCallback(tick); }

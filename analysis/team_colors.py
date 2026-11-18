@@ -160,6 +160,13 @@ def kmeans(xs, ws, k, iters=60, seed=7, restarts=8):
     return best
 
 
+WHITE_SLEEVE = 0.3   # 빨강(team1)으로 판정된 표본이라도 흰색 비율이 이 이상이면 흰 상의 + 빨강 소매로 보고 team2로 센다(dev 표본 12장 중 약 10장, 2026-11-18)
+
+
+def sleeve_fix(label, x):
+    return 'team2' if label == 'team1' and x[14] * x[14] >= WHITE_SLEEVE else label
+
+
 SPLIT_MARGIN, SPLIT_MIN_RUN = 0.15, 3   # 구간 분리: 표본 여유 0.15 미만은 애매(제외), 같은 판정 연속 3개 이상만 구간으로 인정
 GK_RULES = {'yellow': lambda h: h[1] >= 0.35, 'blue': lambda h: h[7] + h[8] >= 0.5 and h[14] < 0.15 and h[0] + h[11] < 0.1}
 
@@ -237,7 +244,8 @@ def cluster(quarters, feats_dir, out_dir, k=3, vote_min=0.6, margin_min=0.08, sp
         votes = {}
         for x in samples:
             j = min(range(k), key=lambda j: dist(x, cs[j]))
-            votes[name[j]] = votes.get(name[j], 0) + 1
+            lab_ = sleeve_fix(name[j], x)
+            votes[lab_] = votes.get(lab_, 0) + 1
         top, n = max(votes.items(), key=lambda t: t[1])
         ratio = n / len(samples)
         m = [sum(c) / len(samples) for c in zip(*samples)]
@@ -261,7 +269,7 @@ def cluster(quarters, feats_dir, out_dir, k=3, vote_min=0.6, margin_min=0.08, sp
                 dd = sorted((dist(x, cs[j]), j) for j in range(k))
                 if (dd[1][0] - dd[0][0]) / max(1e-9, dd[1][0] + dd[0][0]) < SPLIT_MARGIN:
                     continue                       # 애매한 표본은 구간 판단에서 뺀다
-                labs.append((f_, name[dd[0][1]]))
+                labs.append((f_, sleeve_fix(name[dd[0][1]], x)))
             segs = split_runs(labs, *spans[kk], min_run=SPLIT_MIN_RUN)
             if segs:
                 rec = {**rec, 'team': 'split', 'segments': segs, 'why': 'mixed_split'}
