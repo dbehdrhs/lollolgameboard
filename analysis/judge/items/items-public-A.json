@@ -1,0 +1,409 @@
+{
+ "schema": "lollolfc-judge-items/1",
+ "bundle": "A",
+ "bundle_name": "A-ball-selection",
+ "choices": [
+  "ball",
+  "not_ball",
+  "cannot_tell"
+ ],
+ "ball_state": [
+  "ground",
+  "air",
+  "unknown"
+ ],
+ "order_seed": "20261116-A",
+ "items": [
+  {
+   "id": "A-60f4df5896",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 1100,
+   "pts_ticks": 563200,
+   "sample_id": "q1-tuning-44",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-44.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     999.23,
+     130.96,
+     1009.39,
+     140.2
+    ],
+    "center_px": [
+     1004.31,
+     135.58
+    ]
+   }
+  },
+  {
+   "id": "A-d51c08ecc0",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 2Q (26.11.1).mp4",
+   "quarter": 2,
+   "frame_index": 950,
+   "pts_ticks": 486400,
+   "sample_id": "q2-tuning-38",
+   "sample_image": "qa/vision-accuracy/frames/q2-tuning-38.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     370.26,
+     316.33,
+     376.95,
+     321.11
+    ],
+    "center_px": [
+     373.61,
+     318.72
+    ]
+   }
+  },
+  {
+   "id": "A-ef44248370",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 3Q (26.11.1).mp4",
+   "quarter": 3,
+   "frame_index": 900,
+   "pts_ticks": 460800,
+   "sample_id": "q3-tuning-36",
+   "sample_image": "qa/vision-accuracy/frames/q3-tuning-36.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     224.82,
+     262.43,
+     230.82,
+     266.88
+    ],
+    "center_px": [
+     227.82,
+     264.65
+    ]
+   }
+  },
+  {
+   "id": "A-d1a09e2744",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 2Q (26.11.1).mp4",
+   "quarter": 2,
+   "frame_index": 800,
+   "pts_ticks": 409600,
+   "sample_id": "q2-tuning-32",
+   "sample_image": "qa/vision-accuracy/frames/q2-tuning-32.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     970.51,
+     348.2,
+     976.28,
+     354.46
+    ],
+    "center_px": [
+     973.39,
+     351.33
+    ]
+   }
+  },
+  {
+   "id": "A-e0a2a6df75",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 1050,
+   "pts_ticks": 537600,
+   "sample_id": "q1-tuning-42",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-42.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     486.61,
+     315.63,
+     490.66,
+     320.73
+    ],
+    "center_px": [
+     488.63,
+     318.18
+    ]
+   }
+  },
+  {
+   "id": "A-49de6dc609",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 1125,
+   "pts_ticks": 576000,
+   "sample_id": "q1-tuning-45",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-45.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     1155.06,
+     123.16,
+     1164.59,
+     132.01
+    ],
+    "center_px": [
+     1159.82,
+     127.58
+    ]
+   }
+  },
+  {
+   "id": "A-2d1400d969",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 3Q (26.11.1).mp4",
+   "quarter": 3,
+   "frame_index": 750,
+   "pts_ticks": 384000,
+   "sample_id": "q3-tuning-30",
+   "sample_image": "qa/vision-accuracy/frames/q3-tuning-30.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     45.81,
+     288.19,
+     51.19,
+     291.98
+    ],
+    "center_px": [
+     48.5,
+     290.09
+    ]
+   }
+  },
+  {
+   "id": "A-fa7ea4c02a",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 4Q (26.11.1).mp4",
+   "quarter": 4,
+   "frame_index": 800,
+   "pts_ticks": 409600,
+   "sample_id": "q4-tuning-32",
+   "sample_image": "qa/vision-accuracy/frames/q4-tuning-32.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     295.74,
+     265.34,
+     303,
+     271.24
+    ],
+    "center_px": [
+     299.37,
+     268.29
+    ]
+   }
+  },
+  {
+   "id": "A-a323780b0e",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 4Q (26.11.1).mp4",
+   "quarter": 4,
+   "frame_index": 850,
+   "pts_ticks": 435200,
+   "sample_id": "q4-tuning-34",
+   "sample_image": "qa/vision-accuracy/frames/q4-tuning-34.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     287.01,
+     264.04,
+     294.87,
+     274.71
+    ],
+    "center_px": [
+     290.94,
+     269.38
+    ]
+   }
+  },
+  {
+   "id": "A-e85a6926d5",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 1075,
+   "pts_ticks": 550400,
+   "sample_id": "q1-tuning-43",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-43.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     33.28,
+     293.84,
+     37.37,
+     298.87
+    ],
+    "center_px": [
+     35.33,
+     296.36
+    ]
+   }
+  },
+  {
+   "id": "A-8d3647a766",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 750,
+   "pts_ticks": 384000,
+   "sample_id": "q1-tuning-30",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-30.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     588.3,
+     306.9,
+     593.5,
+     311.67
+    ],
+    "center_px": [
+     590.9,
+     309.28
+    ]
+   }
+  },
+  {
+   "id": "A-fa4fe6553c",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 800,
+   "pts_ticks": 409600,
+   "sample_id": "q1-tuning-32",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-32.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     731.4,
+     315.85,
+     735.92,
+     320.93
+    ],
+    "center_px": [
+     733.66,
+     318.39
+    ]
+   }
+  },
+  {
+   "id": "A-77f88ac9b3",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 4Q (26.11.1).mp4",
+   "quarter": 4,
+   "frame_index": 750,
+   "pts_ticks": 384000,
+   "sample_id": "q4-tuning-30",
+   "sample_image": "qa/vision-accuracy/frames/q4-tuning-30.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     305.89,
+     268.77,
+     310.18,
+     275.37
+    ],
+    "center_px": [
+     308.03,
+     272.07
+    ]
+   }
+  },
+  {
+   "id": "A-7645d02e64",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+   "quarter": 1,
+   "frame_index": 1000,
+   "pts_ticks": 512000,
+   "sample_id": "q1-tuning-40",
+   "sample_image": "qa/vision-accuracy/frames/q1-tuning-40.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     677.56,
+     304.27,
+     683.74,
+     308.86
+    ],
+    "center_px": [
+     680.65,
+     306.56
+    ]
+   }
+  },
+  {
+   "id": "A-bfd0292617",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 4Q (26.11.1).mp4",
+   "quarter": 4,
+   "frame_index": 950,
+   "pts_ticks": 486400,
+   "sample_id": "q4-tuning-38",
+   "sample_image": "qa/vision-accuracy/frames/q4-tuning-38.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     552.58,
+     364.5,
+     559.79,
+     369.52
+    ],
+    "center_px": [
+     556.18,
+     367.01
+    ]
+   }
+  },
+  {
+   "id": "A-e7fe30d5cc",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 2Q (26.11.1).mp4",
+   "quarter": 2,
+   "frame_index": 750,
+   "pts_ticks": 384000,
+   "sample_id": "q2-tuning-30",
+   "sample_image": "qa/vision-accuracy/frames/q2-tuning-30.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     55.89,
+     210.3,
+     63.71,
+     219.97
+    ],
+    "center_px": [
+     59.8,
+     215.13
+    ]
+   }
+  },
+  {
+   "id": "A-07371519b7",
+   "bundle": "A",
+   "video_path": "video/롤롤F.C VS 원스F.C 2Q (26.11.1).mp4",
+   "quarter": 2,
+   "frame_index": 850,
+   "pts_ticks": 435200,
+   "sample_id": "q2-tuning-34",
+   "sample_image": "qa/vision-accuracy/frames/q2-tuning-34.png",
+   "target": {
+    "kind": "box",
+    "bbox_px": [
+     290.25,
+     123.05,
+     300.1,
+     131.68
+    ],
+    "center_px": [
+     295.18,
+     127.37
+    ]
+   }
+  }
+ ]
+}

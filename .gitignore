@@ -1,0 +1,25 @@
+# 원본 경기 영상 (권리·용량)
+video/
+*.mp4
+*.webm
+# 생성 데이터 (scripts로 다시 만듦)
+app/auto/
+app/auto-v5/
+analysis/work/
+# 외부 모델 가중치 (별도 라이선스, 대용량)
+analysis/models/
+*.onnx
+*.pt
+*.pth
+# 학습 환경
+analysis/train/.venv/
+.venv/
+__pycache__/
+*.pyc
+# 사람 판정 데이터
+qa/
+# 에이전트·OpenRig 로컬 설정
+.claude/
+.codex/
+.openrig/
+.mcp.json

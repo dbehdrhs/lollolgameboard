@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ko"><meta charset="utf-8"><title>경기 영상 표본 확인</title>
+<style>body{margin:16px;background:#fff;color:#18262e;font:15px "Malgun Gothic",sans-serif}h1{font-size:20px}#samples{display:grid;grid-template-columns:1fr 1fr;gap:14px}figure{margin:0}canvas{width:100%;display:block}figcaption{padding:7px 0}video{width:1px;height:1px;position:absolute;left:-100px}pre{white-space:pre-wrap;font-size:12px}</style>
+<h1>롤롤FC vs 원스FC · 각 쿼터 00:30 / 01:30 표본</h1>
+<div id="samples"></div><pre id="result">표본 읽는 중</pre>
+<script>
+(async()=>{
+ const results=[];
+ function event(el,name){return new Promise((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('timeout '+name)),15000);el.addEventListener(name,()=>{clearTimeout(timer);resolve();},{once:true});el.addEventListener('error',()=>{clearTimeout(timer);reject(Error('media error '+el.error?.code));},{once:true});});}
+ for(let q=1;q<=4;q++){
+  const filename=`롤롤F.C VS 원스F.C ${q}Q (26.11.1).mp4`;
+  const video=document.createElement('video');video.muted=true;video.preload='auto';video.src='../../video/'+encodeURIComponent(filename);document.body.append(video);
+  try{
+   const loaded=event(video,'loadeddata');video.load();await loaded;
+   for(const t of [30,90]){
+    const seek=event(video,'seeked');video.currentTime=t;await seek;
+    const figure=document.createElement('figure'),canvas=document.createElement('canvas'),caption=document.createElement('figcaption');
+    canvas.width=640;canvas.height=360;canvas.getContext('2d').drawImage(video,0,0,640,360);
+    caption.textContent=`${q}Q · ${t===30?'00:30':'01:30'} (영상 시각)`;
+    figure.append(canvas,caption);document.getElementById('samples').append(figure);
+    results.push({quarter:q,requested:t,observed:video.currentTime,width:video.videoWidth,height:video.videoHeight,status:'decoded'});
+   }
+  }catch(e){results.push({quarter:q,status:'error',message:e.message});}
+  video.removeAttribute('src');video.load();video.remove();
+ }
+ document.getElementById('result').textContent=JSON.stringify(results);
+})();
+</script></html>

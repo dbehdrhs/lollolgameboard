@@ -1,0 +1,35 @@
+{
+ "seed": 20261116,
+ "A": {
+  "items": 17,
+  "B2": 5,
+  "B2t": 17,
+  "merged_same_candidate": 5,
+  "samples_without_selection": [
+   "q2-tuning-36"
+  ]
+ },
+ "B": {
+  "items": 15
+ },
+ "C": {
+  "items": 30,
+  "sampling": {
+   "near_person_feet": {
+    "pool_size": 159,
+    "sampled": 10,
+    "seed": 20261116
+   },
+   "off_turf": {
+    "pool_size": 103,
+    "sampled": 10,
+    "seed": 20261116
+   },
+   "world_static_long": {
+    "pool_size": 119,
+    "sampled": 10,
+    "seed": 20261116
+   }
+  }
+ }
+}

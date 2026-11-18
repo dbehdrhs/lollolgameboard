@@ -1,0 +1,133 @@
+export const VERSION = 1;
+export const MAX_INTERPOLATION_GAP = 2.5;
+export const clone = value => JSON.parse(JSON.stringify(value));
+export const stamp = time => Math.round(time * 25) / 25;
+export const clamp = value => Math.max(0, Math.min(1, value));
+// 자동 팀 구분 설정(사용자 지정): 우리 팀이 어느 색 군집인지, 팀 색. teamFix(쿼터별)는 자동 추적 ID 단위 수동 팀 지정.
+export const TEAM_VALUES = ['team1', 'team2', 'gk', 'other', 'unknown'];
+export const TEAM_FIX_KEY = /^[a-z0-9-]{1,30}\|\d{1,4}:\d{1,6}$/;   // '자료 버전|좌표 구간:추적 ID' (예: auto-board-v4|3:17)
+export function freshTeams() { return {ours: null, colors: {team1: '#4fc3f7', team2: '#ff7043', gk: '#ffe14d', other: '#c9c9c9'}}; }
+// 사용자가 아는 실제 구장 치수(m, 선택). 입력하면 dev가 경기장 보정을 그 값으로 고정해 다시 맞춘다(앱은 저장·표시만).
+export const FIELD_KEYS = ['length', 'width', 'box_depth', 'box_width', 'circle_r'];
+export function freshField() { return Object.fromEntries(FIELD_KEYS.map(k => [k, null])); }
+export function freshProject() {
+  return {version: VERSION, match: 'lollolfc-wons-2026-11-01', teams: freshTeams(), field: freshField(), quarters: Object.fromEntries([1,2,3,4].map(q => [q, {frames: [], scenes: [], tactics: [], camera: {enabled: true, x: .5, y: .5, width: .82, height: .72}, cameraFrames: [], teamFix: {}, fieldCalib: []}]))};
+}
+export function frameAt(quarter, time) {
+  time = stamp(time);
+  const frames = [...quarter.frames].sort((a,b) => a.time-b.time);
+  const exact = frames.find(f => Math.abs(f.time-time) < .021);
+  const previous = [...frames].reverse().find(f => f.time < time-.021);
+  const next = frames.find(f => f.time > time+.021);
+  const result = exact ? clone(exact.positions) : [];
+  const present = new Set(result.map(position => position.id));
+  const interpolate = (left,right) => {
+    if (!left || !right || right.time-left.time > MAX_INTERPOLATION_GAP) return;
+    const rightById = new Map(right.positions.map(position => [position.id,position]));
+    const ratio = (time-left.time)/(right.time-left.time);
+    for (const start of left.positions) {
+      const end = rightById.get(start.id);
+      if (!end || present.has(start.id) || start.team !== end.team || start.number !== end.number) continue;
+      result.push({...clone(start),x:start.x+(end.x-start.x)*ratio,y:start.y+(end.y-start.y)*ratio,predicted:true});
+      present.add(start.id);
+    }
+  };
+  if (exact) interpolate(previous,next); else interpolate(previous,next);
+  if (result.length) return {kind: result.some(position => position.predicted) ? (exact ? 'recorded-with-prediction' : 'interpolated') : 'recorded', positions: result, time: exact?.time ?? time};
+  return {kind: 'empty', positions: [], time};
+}
+export function putFrame(quarter, time, positions) {
+  const t = stamp(time);
+  const next = quarter.frames.filter(f => Math.abs(f.time-t) >= .021);
+  next.push({time:t, positions:clone(positions)});
+  quarter.frames = next.sort((a,b) => a.time-b.time);
+}
+export function makeTactic(quarter, time, positions, name, id) {
+  if (!positions.length) throw Error('먼저 이 시각에 위치를 기록해 주세요.');
+  const tactic = {id, name, anchor:stamp(time), positions:clone(positions), arrows:[]};
+  quarter.tactics.push(tactic);
+  return tactic;
+}
+export class History {
+  constructor(limit=60) { this.limit=limit; this.past=[]; this.future=[]; }
+  push(value) { this.past.push(clone(value)); if(this.past.length>this.limit)this.past.shift(); this.future=[]; }
+  undo(value) { if(!this.past.length)return null; this.future.push(clone(value)); return this.past.pop(); }
+  redo(value) { if(!this.future.length)return null; this.past.push(clone(value)); return this.future.pop(); }
+  clear() {this.past=[];this.future=[];}
+}
+const object = value => value && typeof value==='object' && !Array.isArray(value);
+const check = (value, message) => { if(!value) throw Error(message); };
+function text(value, max, name, empty=true) {
+  check(typeof value==='string' && value.length<=max && (empty || value.trim()), `${name} 형식이 잘못됐습니다.`);
+  return value;
+}
+function id(value) { check(typeof value==='string' && /^[a-zA-Z0-9_-]{1,80}$/.test(value), 'ID 형식이 잘못됐습니다.'); return value; }
+function number(value,min,max,label) { check(typeof value==='number' && Number.isFinite(value) && value>=min && value<=max, `${label} 범위를 확인해 주세요.`);return value; }
+function angle(value,label) { return value == null ? null : number(value,0,360,label); }
+function list(value,max,label) {check(Array.isArray(value)&&value.length<=max,`${label} 개수/형식이 잘못됐습니다.`);return value;}
+function unique(items, field) {check(new Set(items.map(v=>v[field])).size===items.length,'중복된 ID 또는 시각이 있습니다.');return items;}
+function positions(value) {
+  return unique(list(value,60,'위치').map(p=>{
+    check(object(p),'위치 항목이 잘못됐습니다.');
+    check(['home','away','ball'].includes(p.team),'팀을 확인해 주세요.');
+    const label=text(p.number,3,'번호',false);
+    check(p.team==='ball'?label==='공':/^\d{1,2}$/.test(label),'선수 번호는 두 자리 숫자여야 합니다.');
+    return {id:id(p.id),team:p.team,number:label,x:number(p.x,0,1,'가로 좌표'),y:number(p.y,0,1,'세로 좌표'),predicted:p.predicted===true,heading:angle(p.heading,'진행 방향'),gaze:angle(p.gaze,'시야 방향')};
+  }),'id');
+}
+export function camera(value) {
+  const source = value || {};
+  return {enabled: source.enabled !== false, x: number(source.x ?? .5, 0, 1, '카메라 가로 위치'), y: number(source.y ?? .5, 0, 1, '카메라 세로 위치'), width: number(source.width ?? .82, .1, 1, '카메라 가로 범위'), height: number(source.height ?? .72, .1, 1, '카메라 세로 범위')};
+}
+export function cameraAt(quarter, time) {
+  const t = stamp(time);
+  const exact = (quarter.cameraFrames || []).find(frame => Math.abs(frame.time - t) < .021);
+  return {kind: exact ? 'recorded' : 'default', time: exact?.time ?? t, ...clone(exact || quarter.camera)};
+}
+function teams(value) {
+  const t = freshTeams();
+  if (value == null) return t;
+  check(object(value), '팀 설정 형식이 잘못됐습니다.');
+  check(value.ours == null || ['team1', 'team2'].includes(value.ours), '우리 팀 지정이 잘못됐습니다.');
+  t.ours = value.ours ?? null;
+  for (const k of ['team1', 'team2', 'gk', 'other']) {
+    const c = value.colors?.[k];
+    if (c != null) { check(typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c), '팀 색 형식이 잘못됐습니다.'); t.colors[k] = c; }
+  }
+  return t;
+}
+function teamFix(value) {
+  if (value == null) return {};
+  check(object(value) && Object.keys(value).length <= 20000, '팀 지정 기록 형식이 잘못됐습니다.');
+  const out = {};
+  for (const [k, v] of Object.entries(value)) { check(TEAM_FIX_KEY.test(k) && TEAM_VALUES.includes(v), '팀 지정 기록 항목이 잘못됐습니다.'); out[k] = v; }
+  return out;
+}
+export function validateProject(raw, videos) {
+  check(object(raw)&&raw.version===VERSION&&raw.match==='lollolfc-wons-2026-11-01'&&object(raw.quarters),'이 예제의 프로젝트 JSON이 아닙니다.');
+  const project=freshProject();
+  project.teams=teams(raw.teams);
+  project.field=freshField();
+  if(raw.field!=null){check(object(raw.field),'구장 치수 형식이 잘못됐습니다.');for(const k of FIELD_KEYS){const v=raw.field[k];if(v!=null)project.field[k]=number(v,1,200,'구장 치수');}}
+  check(Object.keys(raw.quarters).length===4,'쿼터 1–4 정보가 필요합니다.');
+  for(const q of [1,2,3,4]) {
+    const source=raw.quarters[q];check(object(source),'쿼터 정보가 없습니다.');
+    const duration=videos.find(v=>v.quarter===q)?.duration || 7200;
+    const time=v=>number(v,0,duration+.1,'영상 시각');
+    project.quarters[q]={
+      camera: camera(source.camera),
+      teamFix: teamFix(source.teamFix),
+      fieldCalib: list(source.fieldCalib || [], 200, '재보정 기록').map(c => { check(object(c), '재보정 기록 형식 오류'); return {time: time(c.time), points: list(c.points, 30, '재보정 점').map(p => { check(object(p), '재보정 점 형식 오류'); return {name: text(p.name, 60, '기준점 이름', false), x: number(p.x, 0, 1280, '화면 x'), y: number(p.y, 0, 720, '화면 y')}; })}; }),
+      cameraFrames: unique(list(source.cameraFrames || [], 5000, '카메라 기록').map(frame => { check(object(frame), '카메라 기록 형식 오류'); return {time: time(frame.time), ...camera(frame)}; }), 'time').sort((a,b) => a.time-b.time),
+      frames:unique(list(source.frames,5000,'위치 기록').map(f=>{check(object(f),'키프레임 형식 오류');return {time:time(f.time),positions:positions(f.positions)};}),'time').sort((a,b)=>a.time-b.time),
+      scenes:unique(list(source.scenes,1000,'장면').map(s=>{check(object(s),'장면 형식 오류');return {id:id(s.id),time:time(s.time),title:text(s.title,100,'장면 이름',false),tag:text(s.tag,30,'태그'),note:text(s.note,2000,'메모')};}),'id'),
+      tactics:unique(list(source.tactics,200,'작전').map(t=>{
+        check(object(t),'작전 형식 오류');
+        return {id:id(t.id),name:text(t.name,100,'작전 이름',false),anchor:time(t.anchor),positions:positions(t.positions),arrows:list(t.arrows,200,'동선').map(a=>{
+          check(object(a),'동선 형식 오류');return {x1:number(a.x1,0,1,'동선'),y1:number(a.y1,0,1,'동선'),x2:number(a.x2,0,1,'동선'),y2:number(a.y2,0,1,'동선')};
+        })};
+      }),'id')
+    };
+  }
+  return project;
+}

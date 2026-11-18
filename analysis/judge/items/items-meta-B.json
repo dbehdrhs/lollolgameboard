@@ -1,0 +1,305 @@
+{
+ "bundle": "B",
+ "meta": {
+  "B-6838ec046d": {
+   "review_id": "R11",
+   "clip": "q2_29_39",
+   "track": 11,
+   "lost_frames": 12,
+   "iou": 0.056,
+   "dist_over_height": 0.88,
+   "height_ratio": 1.109,
+   "torso_rgb_before": [
+    181.1,
+    178.7,
+    183.9
+   ],
+   "torso_rgb_after": [
+    171.1,
+    86.5,
+    91
+   ],
+   "torso_rgb_distance": 131.3
+  },
+  "B-ed920c6dba": {
+   "review_id": "R12",
+   "clip": "q2_29_39",
+   "track": 10,
+   "lost_frames": 5,
+   "iou": 0.315,
+   "dist_over_height": 0.444,
+   "height_ratio": 1.022,
+   "torso_rgb_before": [
+    129.1,
+    146,
+    140.6
+   ],
+   "torso_rgb_after": [
+    153,
+    100.2,
+    95.9
+   ],
+   "torso_rgb_distance": 68.3
+  },
+  "B-c55b59696e": {
+   "review_id": "R13",
+   "clip": "q2_29_39",
+   "track": 11,
+   "lost_frames": 12,
+   "iou": 0.0,
+   "dist_over_height": 0.536,
+   "height_ratio": 0.843,
+   "torso_rgb_before": [
+    192.6,
+    113,
+    114.6
+   ],
+   "torso_rgb_after": [
+    137.9,
+    80.5,
+    61.5
+   ],
+   "torso_rgb_distance": 82.9
+  },
+  "B-a4e291d830": {
+   "review_id": "R14",
+   "clip": "q2_29_39",
+   "track": 13,
+   "lost_frames": 16,
+   "iou": 0.0,
+   "dist_over_height": 1.575,
+   "height_ratio": 1.499,
+   "torso_rgb_before": [
+    154,
+    61.6,
+    52.3
+   ],
+   "torso_rgb_after": [
+    134.9,
+    103.1,
+    102.4
+   ],
+   "torso_rgb_distance": 67.8
+  },
+  "B-eb297ef3ea": {
+   "review_id": "R15",
+   "clip": "q2_29_39",
+   "track": 16,
+   "lost_frames": 2,
+   "iou": 0.0,
+   "dist_over_height": 0.788,
+   "height_ratio": 0.69,
+   "torso_rgb_before": [
+    142.5,
+    150.7,
+    156.4
+   ],
+   "torso_rgb_after": [
+    141.8,
+    79,
+    54.6
+   ],
+   "torso_rgb_distance": 124.5
+  },
+  "B-528d912549": {
+   "review_id": "R17",
+   "clip": "q2_29_39",
+   "track": 20,
+   "lost_frames": 7,
+   "iou": 0.475,
+   "dist_over_height": 0.189,
+   "height_ratio": 1.043,
+   "torso_rgb_before": [
+    178.3,
+    135.4,
+    127.4
+   ],
+   "torso_rgb_after": [
+    121.5,
+    74.2,
+    74.5
+   ],
+   "torso_rgb_distance": 98.8
+  },
+  "B-6ab06c06f1": {
+   "review_id": "R18",
+   "clip": "q2_29_39",
+   "track": 24,
+   "lost_frames": 6,
+   "iou": 0.597,
+   "dist_over_height": 0.097,
+   "height_ratio": 1.025,
+   "torso_rgb_before": [
+    187,
+    185.5,
+    197.1
+   ],
+   "torso_rgb_after": [
+    116.3,
+    122.9,
+    141.5
+   ],
+   "torso_rgb_distance": 109.6
+  },
+  "B-b1dee14a9b": {
+   "review_id": "R20",
+   "clip": "q2_29_39",
+   "track": 28,
+   "lost_frames": 7,
+   "iou": 0.695,
+   "dist_over_height": 0.091,
+   "height_ratio": 1.106,
+   "torso_rgb_before": [
+    162,
+    158.4,
+    173
+   ],
+   "torso_rgb_after": [
+    232.5,
+    115.7,
+    125.4
+   ],
+   "torso_rgb_distance": 95.2
+  },
+  "B-484a73d618": {
+   "review_id": "R22",
+   "clip": "q3_29_39",
+   "track": 20,
+   "lost_frames": 10,
+   "iou": 0.008,
+   "dist_over_height": 0.684,
+   "height_ratio": 1.274,
+   "torso_rgb_before": [
+    193.4,
+    144,
+    151.8
+   ],
+   "torso_rgb_after": [
+    180.8,
+    68.8,
+    72.7
+   ],
+   "torso_rgb_distance": 109.9
+  },
+  "B-82e1d91f31": {
+   "review_id": "R23",
+   "clip": "q3_29_39",
+   "track": 9,
+   "lost_frames": 11,
+   "iou": 0.0,
+   "dist_over_height": 0.204,
+   "height_ratio": 0.724,
+   "torso_rgb_before": [
+    170.5,
+    104.8,
+    93.7
+   ],
+   "torso_rgb_after": [
+    100.5,
+    101.7,
+    87.5
+   ],
+   "torso_rgb_distance": 70.3
+  },
+  "B-2397498759": {
+   "review_id": "R26",
+   "clip": "q4_29_39",
+   "track": 7,
+   "lost_frames": 14,
+   "iou": 0.15,
+   "dist_over_height": 0.615,
+   "height_ratio": 1.269,
+   "torso_rgb_before": [
+    155.4,
+    167.9,
+    194.6
+   ],
+   "torso_rgb_after": [
+    162.3,
+    92.7,
+    95.8
+   ],
+   "torso_rgb_distance": 124.4
+  },
+  "B-1e2c62d58f": {
+   "review_id": "R29",
+   "clip": "q4_29_39",
+   "track": 8,
+   "lost_frames": 12,
+   "iou": 0.025,
+   "dist_over_height": 0.408,
+   "height_ratio": 1.246,
+   "torso_rgb_before": [
+    114.5,
+    132.4,
+    158
+   ],
+   "torso_rgb_after": [
+    164,
+    156.9,
+    186.4
+   ],
+   "torso_rgb_distance": 62.1
+  },
+  "B-6f9a69690e": {
+   "review_id": "R33",
+   "clip": "q4_29_39",
+   "track": 23,
+   "lost_frames": 13,
+   "iou": 0.259,
+   "dist_over_height": 0.634,
+   "height_ratio": 1.498,
+   "torso_rgb_before": [
+    157.1,
+    129.8,
+    127.6
+   ],
+   "torso_rgb_after": [
+    132.6,
+    78.6,
+    73.5
+   ],
+   "torso_rgb_distance": 78.4
+  },
+  "B-f337e32295": {
+   "review_id": "R34",
+   "clip": "q4_29_39",
+   "track": 12,
+   "lost_frames": 5,
+   "iou": 0.705,
+   "dist_over_height": 0.066,
+   "height_ratio": 1.052,
+   "torso_rgb_before": [
+    185.6,
+    158.1,
+    176.6
+   ],
+   "torso_rgb_after": [
+    138.1,
+    91.4,
+    100.6
+   ],
+   "torso_rgb_distance": 111.7
+  },
+  "B-611f360366": {
+   "review_id": "R5",
+   "clip": "q1_40_50",
+   "track": 18,
+   "lost_frames": 6,
+   "iou": 0.0,
+   "dist_over_height": 0.635,
+   "height_ratio": 1.064,
+   "torso_rgb_before": [
+    108.3,
+    131.3,
+    92.1
+   ],
+   "torso_rgb_after": [
+    204.3,
+    171.3,
+    162.6
+   ],
+   "torso_rgb_distance": 125.6
+  }
+ }
+}

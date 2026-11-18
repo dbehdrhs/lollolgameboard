@@ -1,0 +1,42 @@
+﻿[
+    {
+        "name":  "롤롤F.C VS 원스F.C 1Q (26.11.1).mp4",
+        "bytes":  363946931,
+        "duration100ns":  14245209375,
+        "width":  1280,
+        "height":  720,
+        "frameRate1000":  25000,
+        "videoCodec":  "{34363248-0000-0010-8000-00AA00389B71}",
+        "relativePath":  "video/롤롤F.C VS 원스F.C 1Q (26.11.1).mp4"
+    },
+    {
+        "name":  "롤롤F.C VS 원스F.C 2Q (26.11.1).mp4",
+        "bytes":  378164762,
+        "duration100ns":  14452564062,
+        "width":  1280,
+        "height":  720,
+        "frameRate1000":  25000,
+        "videoCodec":  "{34363248-0000-0010-8000-00AA00389B71}",
+        "relativePath":  "video/롤롤F.C VS 원스F.C 2Q (26.11.1).mp4"
+    },
+    {
+        "name":  "롤롤F.C VS 원스F.C 3Q (26.11.1).mp4",
+        "bytes":  342519371,
+        "duration100ns":  13306194531,
+        "width":  1280,
+        "height":  720,
+        "frameRate1000":  25000,
+        "videoCodec":  "{34363248-0000-0010-8000-00AA00389B71}",
+        "relativePath":  "video/롤롤F.C VS 원스F.C 3Q (26.11.1).mp4"
+    },
+    {
+        "name":  "롤롤F.C VS 원스F.C 4Q (26.11.1).mp4",
+        "bytes":  353474149,
+        "duration100ns":  13598998437,
+        "width":  1280,
+        "height":  720,
+        "frameRate1000":  25000,
+        "videoCodec":  "{34363248-0000-0010-8000-00AA00389B71}",
+        "relativePath":  "video/롤롤F.C VS 원스F.C 4Q (26.11.1).mp4"
+    }
+]

@@ -1,0 +1,202 @@
+{
+ "bundle": "A",
+ "meta": {
+  "A-8d3647a766": {
+   "rules": [
+    "B2",
+    "B2t"
+   ],
+   "selection_source": "B2_score",
+   "score": 0.63506,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2.json",
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_29_39"
+  },
+  "A-fa4fe6553c": {
+   "rules": [
+    "B2",
+    "B2t"
+   ],
+   "selection_source": "B2_score",
+   "score": 0.61894,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2.json",
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_29_39"
+  },
+  "A-7645d02e64": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.14925,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_40_50"
+  },
+  "A-e0a2a6df75": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.09545,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_40_50"
+  },
+  "A-e85a6926d5": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.22953,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_40_50"
+  },
+  "A-60f4df5896": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.14215,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_40_50"
+  },
+  "A-49de6dc609": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.2028,
+   "source_files": [
+    "predictions_tuningpts_q1_full+sq420ball+B2t.json"
+   ],
+   "clip": "q1_40_50"
+  },
+  "A-e7fe30d5cc": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.13302,
+   "source_files": [
+    "predictions_tuningpts_q2_full+sq420ball+B2t.json"
+   ],
+   "clip": "q2_29_39"
+  },
+  "A-d1a09e2744": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.24517,
+   "source_files": [
+    "predictions_tuningpts_q2_full+sq420ball+B2t.json"
+   ],
+   "clip": "q2_29_39"
+  },
+  "A-07371519b7": {
+   "rules": [
+    "B2",
+    "B2t"
+   ],
+   "selection_source": "B2_score",
+   "score": 0.35972,
+   "source_files": [
+    "predictions_tuningpts_q2_full+sq420ball+B2.json",
+    "predictions_tuningpts_q2_full+sq420ball+B2t.json"
+   ],
+   "clip": "q2_29_39"
+  },
+  "A-d51c08ecc0": {
+   "rules": [
+    "B2",
+    "B2t"
+   ],
+   "selection_source": "B2_score",
+   "score": 0.35157,
+   "source_files": [
+    "predictions_tuningpts_q2_full+sq420ball+B2.json",
+    "predictions_tuningpts_q2_full+sq420ball+B2t.json"
+   ],
+   "clip": "q2_29_39"
+  },
+  "A-2d1400d969": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.28668,
+   "source_files": [
+    "predictions_tuningpts_q3_full+sq420ball+B2t.json"
+   ],
+   "clip": "q3_29_39"
+  },
+  "A-ef44248370": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.1825,
+   "source_files": [
+    "predictions_tuningpts_q3_full+sq420ball+B2t.json"
+   ],
+   "clip": "q3_29_39"
+  },
+  "A-77f88ac9b3": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.10845,
+   "source_files": [
+    "predictions_tuningpts_q4_full+sq420ball+B2t.json"
+   ],
+   "clip": "q4_29_39"
+  },
+  "A-fa7ea4c02a": {
+   "rules": [
+    "B2",
+    "B2t"
+   ],
+   "selection_source": "B2_score",
+   "score": 0.33152,
+   "source_files": [
+    "predictions_tuningpts_q4_full+sq420ball+B2.json",
+    "predictions_tuningpts_q4_full+sq420ball+B2t.json"
+   ],
+   "clip": "q4_29_39"
+  },
+  "A-a323780b0e": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.12555,
+   "source_files": [
+    "predictions_tuningpts_q4_full+sq420ball+B2t.json"
+   ],
+   "clip": "q4_29_39"
+  },
+  "A-bfd0292617": {
+   "rules": [
+    "B2t"
+   ],
+   "selection_source": "track_lowscore_candidate",
+   "score": 0.06101,
+   "source_files": [
+    "predictions_tuningpts_q4_full+sq420ball+B2t.json"
+   ],
+   "clip": "q4_29_39"
+  }
+ }
+}

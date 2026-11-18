@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>롤롤FC 사람 판정 도구</title>
+<style>
+ :root{--bg:#14171c;--panel:#1e232b;--line:#333b47;--text:#e8ecf1;--muted:#9aa5b4;--accent:#ffd400;--ok:#4cd07d;--bad:#ff6b6b}
+ *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 system-ui,"Malgun Gothic",sans-serif}
+ header{display:flex;flex-wrap:wrap;gap:12px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+ header h1{font-size:17px;margin:0 8px 0 0} .tabs button{margin-right:4px} .muted{color:var(--muted)}
+ button{background:#2b323d;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;cursor:pointer}
+ button:hover{border-color:#5a6676} button[aria-pressed=true]{background:#3d4a5c;border-color:var(--accent)} button:disabled{opacity:.4;cursor:default}
+ main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:12px;padding:12px 16px}
+ @media (max-width:1000px){main{grid-template-columns:1fr}}
+ .stage{position:relative} #frame{width:100%;height:auto;background:#000;border-radius:6px;display:block}
+ .bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+ aside{display:flex;flex-direction:column;gap:10px} .card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px}
+ #zoom{width:100%;background:#000;border-radius:6px;image-rendering:pixelated}
+ .choices button{display:block;width:100%;text-align:left;margin:4px 0;padding:9px 10px;font-size:16px}
+ .choices kbd,.states kbd{background:#0d0f12;border:1px solid var(--line);border-radius:4px;padding:0 5px;margin-right:6px}
+ .states{display:flex;gap:6px} .states button{flex:1}
+ textarea{width:100%;min-height:60px;background:#0f1216;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px;font:inherit}
+ #status.ok{color:var(--ok)} #status.bad{color:var(--bad)} #pts.bad{color:var(--bad)} #pts.ok{color:var(--ok)}
+ .q{font-size:16px;font-weight:600;margin:0 0 6px}
+ .help{font-size:13px} .help td{padding:1px 6px 1px 0}
+</style>
+</head>
+<body>
+<header>
+ <h1>롤롤FC 사람 판정</h1>
+ <div class="tabs" role="group" aria-label="판정 묶음"><button data-bundle="A">A 공 선택</button><button data-bundle="B">B 같은 사람?</button><button data-bundle="C">C 공 확인</button></div>
+ <span id="progress" class="muted"></span>
+ <span id="status" role="status">불러오는 중</span>
+ <span style="flex:1"></span>
+ <button id="export" title="판정 기록 JSON 파일로 내려받기">내보내기</button>
+</header>
+<main>
+ <section>
+  <div class="stage"><canvas id="frame" width="1280" height="720" aria-label="현재 프레임"></canvas></div>
+  <div class="bar">
+   <button id="prevItem" title="이전 항목 (P)">◀ 이전 항목</button>
+   <span id="itemNo" class="muted"></span>
+   <button id="nextItem" title="다음 항목 (N / Enter)">다음 항목 ▶</button>
+   <span style="flex:1"></span>
+   <button id="fm5" title="5프레임 뒤로 (Shift+←)">−5</button><button id="fm1" title="1프레임 뒤로 (←)">−1</button>
+   <button id="fbase" title="기준 프레임 (Home)">기준</button>
+   <button id="fp1" title="1프레임 앞으로 (→)">+1</button><button id="fp5" title="5프레임 앞으로 (Shift+→)">+5</button>
+   <button id="jumpBefore" hidden>끊기기 전</button><button id="jumpAfter" hidden>이어진 후</button>
+   <button id="play" title="기준 앞뒤 1초 재생 (Space)">앞뒤 재생</button>
+  </div>
+  <div class="bar muted"><span id="frameInfo"></span><span id="pts"></span></div>
+ </section>
+ <aside>
+  <div class="card"><canvas id="zoom" width="320" height="240" aria-label="확대 보기"></canvas><div class="muted" style="font-size:13px">확대 보기(4배) · Z: 확대 끄기/켜기 · B: 박스 선 숨기기/보이기 <button id="toggleBoxes" style="padding:2px 8px">박스 숨기기</button></div></div>
+  <div class="card">
+   <p class="q" id="question"></p>
+   <div class="choices" id="choices"></div>
+   <div id="stateBox" hidden><div class="muted" style="margin:6px 0 4px">공이 보이는 상태 <span style="font-size:13px">(선택 사항 · 고르지 않아도 판정은 저장됨)</span></div><div class="states" id="states"></div></div>
+  </div>
+  <div class="card"><label for="note" class="muted">메모(선택)</label><textarea id="note" placeholder="예: 공이 선수 발에 가려 일부만 보임"></textarea></div>
+  <div class="card help muted">
+   <table><tr><td>1 / 2 / 3</td><td>판정 선택</td></tr><tr><td>Q / W / E</td><td>공 상태: 지면 / 공중 / 불명 (선택 사항)</td></tr><tr><td>B</td><td>박스 선 숨기기/보이기</td></tr>
+   <tr><td>← →</td><td>1프레임 이동 (Shift: 5프레임)</td></tr><tr><td>Home</td><td>기준 프레임</td></tr>
+   <tr><td>N, Enter / P</td><td>다음(안 한 것) / 이전 항목</td></tr><tr><td>Space</td><td>앞뒤 1초 재생</td></tr></table>
+   판정은 누르는 즉시 저장됩니다. 창을 닫았다가 다시 열어도 이어서 할 수 있습니다.
+  </div>
+ </aside>
+</main>
+<video id="video" muted playsinline preload="auto" hidden></video>
+<script type="module" src="./judge.mjs"></script>
+</body>
+</html>
