@@ -1,0 +1,42 @@
+### orch-deployed
+ISSUE             CURRENT  DECISION                                                                               SEAT     PRIORITY  QITEM
+gh:owner/repo#1   -        dispatch                                                                               dev@rig  routine   qitem-gh-owner-repo-65e817eec8-1
+gh:owner/repo#2   -        dispatch                                                                               dev@rig  routine   qitem-gh-owner-repo-65e817eec8-2
+gh:owner/repo#3   -        unrouted: role/assignee conflict: agent:reviewer → rev@rig, assignee gh-dev → dev@rig  -        -         -
+gh:owner/repo#4   -        dispatch                                                                               pm@rig   routine   qitem-gh-owner-repo-65e817eec8-4
+gh:owner/repo#5   -        unrouted: multiple role labels: agent:dev,agent:pm                                     -        -         -
+gh:owner/repo#6   -        held:needs-user                                                                        -        -         -
+gh:owner/repo#7   -        unrouted: label READY missing                                                          -        -         -
+gh:owner/repo#8   -        dispatch                                                                               rev@rig  routine   qitem-gh-owner-repo-65e817eec8-8
+gh:owner/repo#9   -        unrouted: no role label; assignee not in assignee_seats: someone                       -        -         -
+gh:owner/repo#10  -        dispatch                                                                               rev@rig  urgent    qitem-gh-owner-repo-65e817eec8-10
+gh:owner/repo#11  -        unrouted: no role label or assignee                                                    -        -         -
+gh:owner/repo#12  -        unrouted: multiple priority labels: P0,P1                                              -        -         -
+gh:owner/repo#13  -        dispatch                                                                               dev@rig  routine   qitem-gh-owner-repo-65e817eec8-13
+gh:owner/repo#14  -        held:needs-user                                                                        -        -         -
+dry-run: fetched=14 (queue and state unchanged)
+-- run 1
+fetched=14 dispatched=6 unrouted=6 held=2 failed(total)=0
+ rows [('-10', 'rev@rig', 'urgent'), ('-13', 'dev@rig', 'routine'), ('8-1', 'dev@rig', 'routine'), ('8-2', 'dev@rig', 'routine'), ('8-4', 'pm@rig', 'routine'), ('8-8', 'rev@rig', 'routine')]
+  ISSUE STATE SEAT PRIO
+  gh:owner/repo#1 dispatched dev@rig routine
+  gh:owner/repo#2 dispatched dev@rig routine
+  gh:owner/repo#3 unrouted - -
+  gh:owner/repo#4 dispatched pm@rig routine
+  gh:owner/repo#5 unrouted - -
+  gh:owner/repo#6 held - -
+  gh:owner/repo#7 unrouted - -
+  gh:owner/repo#8 dispatched rev@rig routine
+  gh:owner/repo#9 unrouted - -
+  gh:owner/repo#10 dispatched rev@rig urgent
+  gh:owner/repo#11 unrouted - -
+  gh:owner/repo#12 unrouted - -
+  gh:owner/repo#13 dispatched dev@rig routine
+  gh:owner/repo#14 held - -
+-- needs-user 뗌(#14), 배정된 #1에 역할 변경+needs-user, #2에 역할 2개
+fetched=14 dispatched=1 unrouted=6 held=1 failed(total)=0
+  new creates 1
+  creates after another run 1
+  gh:owner/repo#1 dispatched dev@rig qitem-gh-owner-repo-65e817eec8-1
+  gh:owner/repo#2 dispatched dev@rig qitem-gh-owner-repo-65e817eec8-2
+  gh:owner/repo#14 dispatched pm@rig qitem-gh-owner-repo-65e817eec8-14

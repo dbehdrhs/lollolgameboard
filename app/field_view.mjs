@@ -55,14 +55,52 @@ export function clipToPitch(poly, d, margin = 1) {
   }
   return out;
 }
+// 지평선 너머 점 정리(#17): 화면 테두리를 호모그래피로 지면에 투영하면 지평선보다 위쪽 점은 카메라 뒤로 뒤집혀 찍힌다.
+// 그대로 자르면 시야가 X자로 꼬이고 부채꼴 끝이 카메라 옆에 잡힌다. 이 자료는 Y+가 카메라 쪽이고 카메라는 가까운 터치라인 밖에서
+// 경기장 쪽(Y−)을 본다. 그래서 카메라보다 Y가 작은 점만 '앞'으로 남기고, 끊긴 자리는 바로 옆 앞쪽 점의 카메라 방향으로
+// 멀리(far m) 늘려 시야가 먼 쪽으로 뻗게 한다. 앞쪽 점이 3개 미만이면 시야 없음.
+export function frontView(cam, poly, far = 200) {
+  if (!poly || poly.length < 3) return [];
+  const ok = poly.map(p => p[1] < cam[1]);
+  if (ok.filter(Boolean).length < 3) return [];
+  if (ok.every(Boolean)) return poly.map(p => [p[0], p[1]]);
+  const n = poly.length, out = [];
+  const farOf = p => { const dx = p[0] - cam[0], dy = p[1] - cam[1], r = Math.hypot(dx, dy) || 1e-9; return [cam[0] + dx / r * far, cam[1] + dy / r * far]; };
+  for (let i = 0; i < n; i++) {
+    if (!ok[i]) continue;
+    if (!ok[(i - 1 + n) % n]) out.push(farOf(poly[i]));
+    out.push([poly[i][0], poly[i][1]]);
+    if (!ok[(i + 1) % n]) out.push(farOf(poly[i]));
+  }
+  return out;
+}
 // 카메라에서 본 시야 양 끝(방위각 최소·최대) 꼭짓점: 카메라에서 퍼지는 부채꼴 선을 그린다.
-export function fanEnds(cam, poly) {
+// farFrac>0이면 카메라에서 가장 먼 꼭짓점 거리의 farFrac 이상인 꼭짓점만 본다(#17: 화면 아래 모서리는 카메라 기울기 때문에
+// 방위가 먼 쪽 경계보다 바깥으로 벌어져, 그 방향으로 늘린 선이 시야 밖으로 나간다).
+export function fanEnds(cam, poly, farFrac = 0) {
   if (!poly.length) return [];
+  if (farFrac > 0) {
+    const dist = p => Math.hypot(p[0] - cam[0], p[1] - cam[1]), m = Math.max(...poly.map(dist));
+    poly = poly.filter(p => dist(p) >= m * farFrac);
+  }
   const ang = p => Math.atan2(p[1] - cam[1], p[0] - cam[0]);
   const ref = ang(poly[0]); const rel = p => { let a = ang(p) - ref; while (a > Math.PI) a -= 2 * Math.PI; while (a < -Math.PI) a += 2 * Math.PI; return a; };
   let lo = poly[0], hi = poly[0];
   for (const p of poly) { if (rel(p) < rel(lo)) lo = p; if (rel(p) > rel(hi)) hi = p; }
   return [lo, hi];
+}
+
+// 부채꼴 선(#17 "카메라 각도는 직선으로"): 카메라에서 시야 양 끝 방향으로 곧게 뻗어 경기장(+margin m) 먼 쪽 경계에서 끝나는 점.
+// 화면 아래 모서리처럼 카메라 가까이에서 끝나지 않게 한다. 경기장과 만나지 않으면 원래 점을 쓴다.
+export function rayExit(cam, p, d, margin = 1) {
+  const dx = p[0] - cam[0], dy = p[1] - cam[1];
+  let t0 = -Infinity, t1 = Infinity;
+  for (const [o, v, lo, hi] of [[cam[0], dx, -margin, d.length + margin], [cam[1], dy, -d.width / 2 - margin, d.width / 2 + margin]]) {
+    if (Math.abs(v) < 1e-12) { if (o < lo || o > hi) return [p[0], p[1]]; continue; }
+    const a = (lo - o) / v, b = (hi - o) / v;
+    t0 = Math.max(t0, Math.min(a, b)); t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t1 > 0 && t1 >= t0 ? [cam[0] + dx * t1, cam[1] + dy * t1] : [p[0], p[1]];
 }
 
 export function frameOfField(doc, frame) {
@@ -293,11 +331,12 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     if (!on) { layer.replaceChildren(); return; }
     const d = doc.dims_assumed;
     const vpoly = svg.querySelector('.field-view');
-    const vis = clipToPitch(f.v || [], d, 1);   // 시야: 경기장(+1m)에서 자름. 지평선 너머는 먼 터치라인에서 끝난다
+    const camXY = [doc.camera.X, doc.camera.Y];
+    const vis = clipToPitch(frontView(camXY, f.v || []), d, 1);   // 시야: 카메라 뒤로 뒤집힌 점(지평선 너머)을 빼고 경기장(+1m)에서 자름
     const P = ([X, Y]) => toBoard(X, Y, d).map(v => (v * 100).toFixed(2)).join(',');
     vpoly.setAttribute('points', vis.map(P).join(' '));
-    const camXY = [doc.camera.X, doc.camera.Y], ends = fanEnds(camXY, vis);
-    svg.querySelector('.field-fan').setAttribute('points', ends.length ? [ends[0], camXY, ends[1]].map(P).join(' ') : '');
+    const ends = fanEnds(camXY, vis, 0.5);   // 먼 쪽 꼭짓점 기준: 선이 시야의 먼 쪽 양 끝을 지난다
+    svg.querySelector('.field-fan').setAttribute('points', ends.length ? [rayExit(camXY, ends[0], d, 1), camXY, rayExit(camXY, ends[1], d, 1)].map(P).join(' ') : '');
     const ts = getTeams(), ours = ts?.settings?.ours ?? null;
     const frameAt = i => { const g = docFor(q, i); return g && g !== GAP ? frameOfField(g, i) : null; };
     layer.replaceChildren(...motionObjects(frameAt, frame, f).filter(o => o.X > -8 && o.X < d.length + 8 && Math.abs(o.Y) < d.width / 2 + 8).map(o => {

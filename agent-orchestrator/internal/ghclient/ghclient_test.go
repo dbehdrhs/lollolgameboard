@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 const tok = "ghp_" + "TESTTOKEN0123456789abcdefABCDEF" // split so secret scanners do not flag this fake test token
@@ -122,5 +123,70 @@ func TestPageLimit(t *testing.T) {
 	_, err := (&Client{BaseURL: srv.URL, MaxPages: 3}).ListReady(context.Background(), "a", "b", "READY")
 	if !errors.Is(err, ErrTooManyPages) {
 		t.Fatal(err)
+	}
+}
+
+func TestCommentsAndLabelWrites(t *testing.T) {
+	var srv *httptest.Server
+	var calls []string
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+tok {
+			t.Errorf("missing auth on %s", r.URL)
+		}
+		calls = append(calls, r.Method+" "+r.URL.EscapedPath())
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/repos/acme/board/issues/7/comments":
+			if r.URL.Query().Get("page") == "" && r.URL.Query().Get("since") != "2026-11-25T14:00:00Z" {
+				t.Errorf("since=%q", r.URL.Query().Get("since"))
+			}
+			if r.URL.Query().Get("page") == "" {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/repos/acme/board/issues/7/comments?page=2>; rel="next"`, srv.URL))
+				fmt.Fprint(w, `[{"id":11,"body":"a","created_at":"2026-11-25T14:20:34Z"}]`)
+				return
+			}
+			fmt.Fprint(w, `[{"id":12,"body":"b","created_at":"2026-11-25T14:30:00Z"}]`)
+		case r.Method == "POST" && r.URL.Path == "/repos/acme/board/issues/7/labels":
+			fmt.Fprint(w, `[]`)
+		case r.Method == "DELETE":
+			w.WriteHeader(404) // already absent → success
+			fmt.Fprint(w, `{"message":"Label does not exist"}`)
+		case r.Method == "POST" && r.URL.Path == "/repos/acme/board/labels":
+			w.WriteHeader(422)
+			fmt.Fprint(w, `{"message":"Validation Failed","errors":[{"code":"already_exists"}]}`)
+		default:
+			t.Errorf("unexpected %s %s", r.Method, r.URL)
+		}
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: tok}
+	ctx := context.Background()
+	since, _ := time.Parse(time.RFC3339, "2026-11-25T14:00:00Z")
+	cs, err := c.ListComments(ctx, "acme", "board", 7, since)
+	if err != nil || len(cs) != 2 || cs[0].ID != 11 || cs[1].ID != 12 || cs[1].CreatedAt.IsZero() {
+		t.Fatalf("comments %+v %v", cs, err)
+	}
+	if err := c.AddLabels(ctx, "acme", "board", 7, []string{"progress"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.RemoveLabel(ctx, "acme", "board", 7, "READY"); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.EnsureLabel(ctx, "acme", "board", "progress", "fbca04", "d"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(calls, "\n"), "DELETE /repos/acme/board/issues/7/labels/READY") {
+		t.Fatalf("calls %v", calls)
+	}
+}
+
+func TestCommentsRefuseForeignLink(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", `<https://evil.example/x?page=2>; rel="next"`)
+		fmt.Fprint(w, `[]`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: tok}
+	if _, err := c.ListComments(context.Background(), "acme", "board", 7, time.Time{}); !errors.Is(err, ErrForeignOrigin) {
+		t.Fatalf("err %v", err)
 	}
 }

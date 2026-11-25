@@ -46,13 +46,26 @@ func sanitize(s string) string {
 // included; uniqueness comes from the hash, not from the readable part.
 // The readable part is truncated to keep the id within MaxIDLen.
 func QitemID(owner, repo string, number, generation int) string {
+	tail := ""
+	if generation > 0 {
+		tail = fmt.Sprintf("-r%d", generation)
+	}
+	return qitemID(owner, repo, number, tail)
+}
+
+// HandoffQitemID is the id of the round opened by one handoff comment:
+// qitem-gh-{owner}-{repo}-{hash10}-{number}-h{commentID}. The same handoff
+// always maps to the same id, so a lost create response or a restart
+// recovers the same row instead of creating a second one.
+func HandoffQitemID(owner, repo string, number int, commentID int64) string {
+	return qitemID(owner, repo, number, fmt.Sprintf("-h%d", commentID))
+}
+
+func qitemID(owner, repo string, number int, tail string) string {
 	lo, lr := strings.ToLower(owner), strings.ToLower(repo)
 	sum := sha256.Sum256([]byte(lo + "/" + lr))
 	h := hex.EncodeToString(sum[:])[:10]
-	suffix := fmt.Sprintf("-%s-%d", h, number)
-	if generation > 0 {
-		suffix += fmt.Sprintf("-r%d", generation)
-	}
+	suffix := fmt.Sprintf("-%s-%d", h, number) + tail
 	name := sanitize(lo) + "-" + sanitize(lr)
 	if budget := MaxIDLen - len(idPrefix) - len(suffix); len(name) > budget {
 		name = strings.TrimRight(name[:budget], "-")
@@ -68,51 +81,105 @@ func QitemID(owner, repo string, number, generation int) string {
 type Decision struct {
 	Seat     string
 	Priority string
-	Reason   string // non-empty => unrouted
+	Reason   string // non-empty => not dispatchable now (unrouted, or held when Held)
+	Held     bool   // true => held by the hold label (needs-user); not an error
+}
+
+// HoldLabel holds a READY issue until a person removes it.
+const HoldLabel = "needs-user"
+
+// LabelEq is the single label-name comparison rule: surrounding whitespace
+// is ignored and case is folded (GitHub label names are unique per repo
+// regardless of case), but inner characters must match exactly —
+// "agent: dev" is NOT "agent:dev".
+func LabelEq(a, b string) bool {
+	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
 func hasLabel(labels []string, want string) bool {
 	for _, l := range labels {
-		if strings.EqualFold(l, want) {
+		if LabelEq(l, want) {
 			return true
 		}
 	}
 	return false
 }
 
-// Route applies assignee→seat and priority-label rules. Any ambiguity
-// yields an unrouted decision; there is no default seat.
+// Route decides the seat for one issue. Any ambiguity yields an unrouted
+// decision; there is no default seat.
+//
+//  1. READY missing → unrouted.
+//  2. needs-user present → held (re-evaluated every poll; dispatched once removed).
+//  3. Role labels (role_label_seats): more than one distinct role label → unrouted.
+//  4. Exactly one role label → its seat. Assignees that ARE in assignee_seats
+//     must map to that same seat, otherwise unrouted (role/assignee conflict).
+//     Assignees not in assignee_seats are people, not seats, and are ignored.
+//  5. No role label → the strict assignee rule (every assignee mapped, one seat).
+//  6. More than one priority label → unrouted.
 func Route(cfg *config.Config, iss ghclient.Issue) Decision {
 	if !hasLabel(iss.Labels, cfg.ReadyLabel) {
 		return Decision{Reason: "label " + cfg.ReadyLabel + " missing"}
 	}
-	if len(iss.Assignees) == 0 {
-		return Decision{Reason: "no assignee"}
+	if hasLabel(iss.Labels, HoldLabel) {
+		return Decision{Reason: HoldLabel, Held: true}
 	}
-	seats := map[string]bool{}
-	var unmapped []string
-	for _, a := range iss.Assignees {
-		seat, ok := lookupFold(cfg.AssigneeSeats, a)
+	var roleLabels []string
+	roleSeat := ""
+	for _, l := range iss.Labels {
+		seat, ok := lookupLabel(cfg.RoleLabelSeats, l)
 		if !ok {
-			unmapped = append(unmapped, a)
 			continue
 		}
-		seats[seat] = true
+		dup := false
+		for _, r := range roleLabels {
+			dup = dup || LabelEq(r, l)
+		}
+		if !dup {
+			roleLabels = append(roleLabels, strings.TrimSpace(l))
+			roleSeat = seat
+		}
 	}
-	if len(unmapped) > 0 {
-		return Decision{Reason: "assignee not in assignee_seats: " + strings.Join(unmapped, ",")}
+	if len(roleLabels) > 1 {
+		return Decision{Reason: "multiple role labels: " + strings.Join(roleLabels, ",")}
 	}
-	if len(seats) > 1 {
-		return Decision{Reason: "assignees map to multiple seats: " + strings.Join(keys(seats), ",")}
-	}
+
 	var seat string
-	for s := range seats {
-		seat = s
+	if len(roleLabels) == 1 {
+		seat = roleSeat
+		for _, a := range iss.Assignees {
+			if as, ok := lookupFold(cfg.AssigneeSeats, a); ok && as != seat {
+				return Decision{Reason: fmt.Sprintf("role/assignee conflict: %s → %s, assignee %s → %s", roleLabels[0], seat, a, as)}
+			}
+		}
+	} else {
+		if len(iss.Assignees) == 0 {
+			return Decision{Reason: "no role label or assignee"}
+		}
+		seats := map[string]bool{}
+		var unmapped []string
+		for _, a := range iss.Assignees {
+			s, ok := lookupFold(cfg.AssigneeSeats, a)
+			if !ok {
+				unmapped = append(unmapped, a)
+				continue
+			}
+			seats[s] = true
+		}
+		if len(unmapped) > 0 {
+			return Decision{Reason: "no role label; assignee not in assignee_seats: " + strings.Join(unmapped, ",")}
+		}
+		if len(seats) > 1 {
+			return Decision{Reason: "assignees map to multiple seats: " + strings.Join(keys(seats), ",")}
+		}
+		for s := range seats {
+			seat = s
+		}
 	}
+
 	var plabels []string
 	priority := "routine"
 	for _, l := range iss.Labels {
-		if p, ok := lookupFold(cfg.PriorityLabels, l); ok {
+		if p, ok := lookupLabel(cfg.PriorityLabels, l); ok {
 			plabels = append(plabels, l)
 			priority = p
 		}
@@ -121,6 +188,16 @@ func Route(cfg *config.Config, iss ghclient.Issue) Decision {
 		return Decision{Reason: "multiple priority labels: " + strings.Join(plabels, ",")}
 	}
 	return Decision{Seat: seat, Priority: priority}
+}
+
+// lookupLabel finds a label in a label-keyed map using LabelEq.
+func lookupLabel(m map[string]string, label string) (string, bool) {
+	for k, v := range m {
+		if LabelEq(k, label) {
+			return v, true
+		}
+	}
+	return "", false
 }
 
 func lookupFold(m map[string]string, k string) (string, bool) {

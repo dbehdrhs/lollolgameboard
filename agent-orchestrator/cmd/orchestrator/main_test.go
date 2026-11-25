@@ -110,7 +110,7 @@ func cli(t *testing.T, args ...string) (int, string, string) {
 
 func TestEndToEndRunStatusLogsAndNoTokenLeak(t *testing.T) {
 	cfg, rigDir, _ := setup(t)
-	if code, out, errs := cli(t, "-config", cfg, "run", "--dry-run"); code != 0 || !strings.Contains(out, "dispatch") || !strings.Contains(out, "no assignee") {
+	if code, out, errs := cli(t, "-config", cfg, "run", "--dry-run"); code != 0 || !strings.Contains(out, "dispatch") || !strings.Contains(out, "no role label or assignee") {
 		t.Fatalf("dry-run %d\n%s\n%s", code, out, errs)
 	}
 	if _, err := os.Stat(filepath.Join(rigDir, "calls.log")); err == nil {

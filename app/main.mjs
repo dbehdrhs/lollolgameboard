@@ -191,7 +191,10 @@ calibOverlay.addEventListener('pointerdown',e=>{e.preventDefault();const p=video
 $('calib-undo').onclick=()=>mutate(()=>{const c=calibEntry();if(c){c.points.pop();if(!c.points.length)qdata().fieldCalib=qdata().fieldCalib.filter(x=>x!==c);}});
 // 팀 색을 작전판 패널 CSS 변수로: 자동 마커·경기장 마커·수동 토큰·범례가 같은 색을 쓴다(팀 색 표시를 꺼도 수동 토큰·범례는 이 색)
 function syncTeamColors(){const host=document.querySelector('.board-panel');if(!host)return;for(const [k,c] of Object.entries(project.teams?.colors||{}))host.style.setProperty(`--team-${k}`,c);}
-function renderTeamSettings(){const t=project.teams;$('team-ours').value=t?.ours||'';for(const k of ['team1','team2','gk','other'])if(document.activeElement!==$('team-color-'+k))$('team-color-'+k).value=t?.colors?.[k]||'#ffffff';syncTeamColors();}
+// 팀 설정 패널 이름: 범례와 같은 롤롤FC/상대. 사용자가 지정한 이름(project.teams.names)이 있으면 그 이름.
+const DEFAULT_TEAM_NAMES={team1:'롤롤FC',team2:'상대'};
+function renderTeamNames(){const n=project.teams?.names||{};for(const el of document.querySelectorAll('#auto-team-panel [data-team-name]'))el.textContent=n[el.dataset.teamName]||DEFAULT_TEAM_NAMES[el.dataset.teamName];}
+function renderTeamSettings(){const t=project.teams;renderTeamNames();$('team-ours').value=t?.ours||'';for(const k of ['team1','team2','gk','other'])if(document.activeElement!==$('team-color-'+k))$('team-color-'+k).value=t?.colors?.[k]||'#ffffff';syncTeamColors();}
 $('team-ours').onchange=e=>mutate(()=>{project.teams.ours=e.target.value||null;});
 for(const k of ['team1','team2','gk','other'])$('team-color-'+k).onchange=e=>mutate(()=>{project.teams.colors[k]=e.target.value;});
 start();

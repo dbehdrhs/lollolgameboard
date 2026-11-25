@@ -39,8 +39,19 @@ type Config struct {
 	TokenEnv   string   `json:"token_env"`   // env var NAME; value is never persisted
 	ReadyLabel string   `json:"ready_label"` // default READY
 
+	// WriteTokenEnv names the env var holding a token with Issues write
+	// permission. Empty or unset at runtime => label sync is off; routing and
+	// round dispatch still work with the read token.
+	WriteTokenEnv string `json:"write_token_env"`
+	// InProgressLabel replaces ReadyLabel once the round's seat claims its row
+	// (default "progress"). Handoff restores ReadyLabel.
+	InProgressLabel string `json:"in_progress_label"`
+
 	// AssigneeSeats maps a GitHub login to an OpenRig seat (session name).
 	AssigneeSeats map[string]string `json:"assignee_seats"`
+	// RoleLabelSeats maps a role label (e.g. "agent:dev") to an OpenRig seat.
+	// At least one of AssigneeSeats / RoleLabelSeats must be set.
+	RoleLabelSeats map[string]string `json:"role_label_seats"`
 	// PriorityLabels maps an issue label to a queue priority.
 	PriorityLabels map[string]string `json:"priority_labels"`
 
@@ -72,6 +83,9 @@ func (c *Config) Defaults() {
 	}
 	if c.ReadyLabel == "" {
 		c.ReadyLabel = "READY"
+	}
+	if c.InProgressLabel == "" {
+		c.InProgressLabel = "progress"
 	}
 	if c.PriorityLabels == nil {
 		c.PriorityLabels = map[string]string{"P0": "critical", "P1": "urgent", "P2": "routine"}
@@ -122,8 +136,28 @@ func (c *Config) Validate() error {
 	if c.SourceSession == "" {
 		errs = append(errs, "source_session is required (fixed --source keeps --id retries idempotent)")
 	}
-	if len(c.AssigneeSeats) == 0 {
-		errs = append(errs, "assignee_seats: at least one login → seat mapping is required")
+	if len(c.AssigneeSeats) == 0 && len(c.RoleLabelSeats) == 0 {
+		errs = append(errs, "assignee_seats or role_label_seats: at least one mapping is required")
+	}
+	seenRole := map[string]string{}
+	for label, seat := range c.RoleLabelSeats {
+		l := strings.ToLower(strings.TrimSpace(label))
+		switch {
+		case l == "" || strings.TrimSpace(seat) == "":
+			errs = append(errs, "role_label_seats: empty label or seat")
+		case l == strings.ToLower(strings.TrimSpace(c.ReadyLabel)) || l == "needs-user":
+			errs = append(errs, fmt.Sprintf("role_label_seats[%s]: must not be the ready or needs-user label", label))
+		case seenRole[l] != "":
+			errs = append(errs, fmt.Sprintf("role_label_seats: %q and %q are the same label (case/space-insensitive)", seenRole[l], label))
+		}
+		if l != "" {
+			seenRole[l] = label
+		}
+		for pl := range c.PriorityLabels {
+			if l != "" && strings.EqualFold(strings.TrimSpace(pl), l) {
+				errs = append(errs, fmt.Sprintf("role_label_seats[%s]: also a priority label", label))
+			}
+		}
 	}
 	for login, seat := range c.AssigneeSeats {
 		if strings.TrimSpace(login) == "" || strings.TrimSpace(seat) == "" {
@@ -149,6 +183,21 @@ func (c *Config) Validate() error {
 	}
 	if c.TokenEnv != "" && strings.ContainsAny(c.TokenEnv, " =") {
 		errs = append(errs, "token_env must be an environment variable NAME, not a value")
+	}
+	if c.WriteTokenEnv != "" && strings.ContainsAny(c.WriteTokenEnv, " =") {
+		errs = append(errs, "write_token_env must be an environment variable NAME, not a value")
+	}
+	ip := strings.ToLower(strings.TrimSpace(c.InProgressLabel))
+	switch {
+	case ip == strings.ToLower(strings.TrimSpace(c.ReadyLabel)) || ip == "needs-user":
+		errs = append(errs, "in_progress_label must differ from the ready and needs-user labels")
+	case seenRole[ip] != "":
+		errs = append(errs, "in_progress_label must not be a role label")
+	}
+	for pl := range c.PriorityLabels {
+		if strings.EqualFold(strings.TrimSpace(pl), ip) {
+			errs = append(errs, "in_progress_label must not be a priority label")
+		}
 	}
 	if len(errs) > 0 {
 		return errors.New(strings.Join(errs, "; "))

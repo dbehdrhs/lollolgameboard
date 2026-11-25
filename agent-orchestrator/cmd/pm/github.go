@@ -51,7 +51,7 @@ func (i Issue) LabelNames() []string {
 
 func (i Issue) HasLabel(name string) bool {
 	for _, l := range i.Labels {
-		if l.Name == name {
+		if sameLabel(l.Name, name) {
 			return true
 		}
 	}
@@ -237,5 +237,40 @@ func (c *Client) RemoveLabel(ctx context.Context, n int, label string) error {
 	if ae, ok := err.(*APIError); ok && ae.Status == http.StatusNotFound {
 		return nil
 	}
+	return err
+}
+
+type Comment struct {
+	ID   int64  `json:"id"`
+	Body string `json:"body"`
+}
+
+// ListComments lists an issue's comments, following pagination (same host only)
+// up to maxPages pages.
+func (c *Client) ListComments(ctx context.Context, n, maxPages int) ([]Comment, error) {
+	var all []Comment
+	path := c.repoPath(fmt.Sprintf("/issues/%d/comments?per_page=100", n))
+	abs := ""
+	for page := 0; page < maxPages; page++ {
+		var batch []Comment
+		h, err := c.do(ctx, http.MethodGet, path, abs, nil, &batch)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, batch...)
+		next, err := c.nextLink(h)
+		if err != nil {
+			return nil, err
+		}
+		if next == "" {
+			return all, nil
+		}
+		abs = next
+	}
+	return all, fmt.Errorf("more than %d pages of comments; refusing to guess", maxPages)
+}
+
+func (c *Client) CreateComment(ctx context.Context, n int, body string) error {
+	_, err := c.do(ctx, http.MethodPost, c.repoPath(fmt.Sprintf("/issues/%d/comments", n)), "", map[string]string{"body": body}, nil)
 	return err
 }

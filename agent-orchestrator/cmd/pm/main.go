@@ -14,10 +14,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -40,11 +42,15 @@ func main() {
 const usage = `사용법: pm <명령> [옵션]
 
 명령:
-  create   --title T --spec FILE [--assignee LOGIN] [--priority P0|P1|P2] [--ready]
+  create   --title T --spec FILE [--agent dev|reviewer|pm] [--assignee LOGIN] [--priority P0|P1|P2] [--ready]
+  agent    --issue N --set dev|reviewer|pm   역할 라벨을 이것 하나로 바꾼다(agent:*)
+  handoff  --issue N --to dev|reviewer|pm (--note TEXT | --note-file F)
+                                            인계: 같은 이슈에 '이전 역할 → 새 역할, 사유/남은 일' 댓글을 달고 역할 라벨을 바꾼다
   assign   --issue N --assignee LOGIN        담당자를 이 한 명으로 바꾼다
   priority --issue N --set P0|P1|P2          다른 P 라벨을 떼고 이것만 붙인다
-  ready    --issue N                         READY 규칙을 확인하고 READY를 붙인다
+  ready    --issue N                         READY 규칙(명세·P 1개·역할 1개 또는 담당 1명)을 확인하고 붙인다
   unready  --issue N                         READY를 뗀다
+  start    --issue N                         착수: READY → progress(담당 좌석이 큐 row를 claim했을 때)
   show     --issue N                         상태와 READY 규칙 점검 결과
 
 공통 옵션:
@@ -83,12 +89,20 @@ func run(args []string, getenv func(string) string, readFile func(string) ([]byt
 	prio := fs.String("priority", "", "P0|P1|P2 (create)")
 	set := fs.String("set", "", "P0|P1|P2 (priority)")
 	ready := fs.Bool("ready", false, "mark READY after create (create)")
+	agent := fs.String("agent", "", "dev|reviewer|pm role label (create)")
+	to := fs.String("to", "", "dev|reviewer|pm (handoff)")
+	note := fs.String("note", "", "handoff reason / remaining work (handoff)")
+	noteFile := fs.String("note-file", "", "file with the handoff note (handoff)")
 	allowDup := fs.Bool("allow-duplicate", false, "create even if the same spec already exists")
 	if err := fs.Parse(args[1:]); err != nil {
 		return exitUsage
 	}
 	if !repoRe.MatchString(c.repo) {
 		fmt.Fprintln(stderr, "--repo OWNER/REPO가 필요하다")
+		return exitUsage
+	}
+	if *agent != "" && agentRoles[*agent] == "" {
+		fmt.Fprintln(stderr, "--agent는 dev|reviewer|pm 중 하나다")
 		return exitUsage
 	}
 	if *assignee != "" && !loginRe.MatchString(*assignee) {
@@ -104,7 +118,7 @@ func run(args []string, getenv func(string) string, readFile func(string) ([]byt
 		BaseURL: strings.TrimRight(c.api, "/"),
 		Repo:    c.repo,
 		Token:   token,
-		HTTP:    &http.Client{Timeout: c.timeout},
+		HTTP:    &http.Client{Timeout: c.timeout, CheckRedirect: sameHostRedirect(c.api)},
 		DryRun:  !c.apply,
 		Out:     stdout,
 	}
@@ -121,7 +135,7 @@ func run(args []string, getenv func(string) string, readFile func(string) ([]byt
 	code := exitOK
 	switch cmd {
 	case "create":
-		code, err = cmdCreate(ctx, cl, readFile, *title, *specFile, *assignee, *prio, *ready, *allowDup, stdout, stderr)
+		code, err = cmdCreate(ctx, cl, readFile, *title, *specFile, *agent, *assignee, *prio, *ready, *allowDup, stdout, stderr)
 	case "assign":
 		if !needIssue() || *assignee == "" {
 			fmt.Fprintln(stderr, "assign에는 --issue와 --assignee가 필요하다")
@@ -131,6 +145,34 @@ func run(args []string, getenv func(string) string, readFile func(string) ([]byt
 		if err == nil && c.apply {
 			fmt.Fprintf(stdout, "#%d 담당자 = %s\n", c.issue, *assignee)
 		}
+	case "agent":
+		if !needIssue() || agentRoles[*set] == "" {
+			fmt.Fprintln(stderr, "agent에는 --issue와 --set dev|reviewer|pm이 필요하다")
+			return exitUsage
+		}
+		err = setAgent(ctx, cl, c.issue, agentRoles[*set])
+		if err == nil && c.apply {
+			fmt.Fprintf(stdout, "#%d 역할 = %s\n", c.issue, agentRoles[*set])
+		}
+	case "handoff":
+		if !needIssue() || agentRoles[*to] == "" {
+			fmt.Fprintln(stderr, "handoff에는 --issue와 --to dev|reviewer|pm이 필요하다")
+			return exitUsage
+		}
+		text := *note
+		if *noteFile != "" {
+			b, rerr := readFile(*noteFile)
+			if rerr != nil {
+				fmt.Fprintln(stderr, "--note-file을 읽지 못했다:", rerr)
+				return exitUsage
+			}
+			text = string(b)
+		}
+		if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > 8000 {
+			fmt.Fprintln(stderr, "handoff에는 인계 사유/남은 일(--note 또는 --note-file, 8000자 이하)이 필요하다")
+			return exitUsage
+		}
+		code, err = cmdHandoff(ctx, cl, c.issue, agentRoles[*to], text, stdout, stderr)
 	case "priority":
 		if !needIssue() || !isPriority(*set) {
 			fmt.Fprintln(stderr, "priority에는 --issue와 --set P0|P1|P2가 필요하다")
@@ -145,6 +187,14 @@ func run(args []string, getenv func(string) string, readFile func(string) ([]byt
 			return exitUsage
 		}
 		code, err = cmdReady(ctx, cl, c.issue, stdout, stderr)
+	case "start":
+		if !needIssue() {
+			return exitUsage
+		}
+		err = swapLabel(ctx, cl, c.issue, readyLabel, inProgressLabel)
+		if err == nil && c.apply {
+			fmt.Fprintf(stdout, "#%d 착수: %s → %s\n", c.issue, readyLabel, inProgressLabel)
+		}
 	case "unready":
 		if !needIssue() {
 			return exitUsage
@@ -172,6 +222,43 @@ func run(args []string, getenv func(string) string, readFile func(string) ([]byt
 // setPriority adds the new P label first and only then removes the others, so the
 // issue is never briefly without a priority (the orchestrator would read that as
 // routine and could dispatch it at the wrong priority).
+// sameHostRedirect refuses redirects that leave the API host, so neither the token
+// nor a foreign response body is ever used.
+func sameHostRedirect(api string) func(*http.Request, []*http.Request) error {
+	base, _ := url.Parse(api)
+	return func(req *http.Request, via []*http.Request) error {
+		if base == nil || req.URL.Scheme != base.Scheme || req.URL.Host != base.Host {
+			return fmt.Errorf("redirect to another host refused: %s", req.URL.Host)
+		}
+		if len(via) >= 5 {
+			return fmt.Errorf("too many redirects")
+		}
+		return nil
+	}
+}
+
+// swapLabel replaces from with to: add to first, then remove from, so the issue never
+// briefly has neither. Idempotent when already swapped.
+func swapLabel(ctx context.Context, cl *Client, n int, from, to string) error {
+	is, err := cl.GetIssue(ctx, n)
+	if err != nil {
+		return err
+	}
+	if !is.HasLabel(to) {
+		if err := cl.AddLabels(ctx, n, []string{to}); err != nil {
+			return err
+		}
+	}
+	for _, l := range is.Labels {
+		if sameLabel(l.Name, from) {
+			if err := cl.RemoveLabel(ctx, n, l.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func setPriority(ctx context.Context, cl *Client, n int, p string) error {
 	is, err := cl.GetIssue(ctx, n)
 	if err != nil {
@@ -183,7 +270,7 @@ func setPriority(ctx context.Context, cl *Client, n int, p string) error {
 		}
 	}
 	for _, l := range is.Labels {
-		if isPriority(l.Name) && l.Name != p {
+		if isPriority(l.Name) && !sameLabel(l.Name, p) {
 			if err := cl.RemoveLabel(ctx, n, l.Name); err != nil {
 				return err
 			}
@@ -192,7 +279,103 @@ func setPriority(ctx context.Context, cl *Client, n int, p string) error {
 	return nil
 }
 
-func cmdCreate(ctx context.Context, cl *Client, readFile func(string) ([]byte, error), title, specFile, assignee, prio string, ready, allowDup bool, stdout, stderr io.Writer) (int, error) {
+// setAgent, like setPriority, adds the new role label before removing others so the
+// issue is never briefly without a route.
+func setAgent(ctx context.Context, cl *Client, n int, label string) error {
+	is, err := cl.GetIssue(ctx, n)
+	if err != nil {
+		return err
+	}
+	if !is.HasLabel(label) {
+		if err := cl.AddLabels(ctx, n, []string{label}); err != nil {
+			return err
+		}
+	}
+	for _, l := range is.Labels {
+		if isAgentLabel(l.Name) && !sameLabel(l.Name, label) {
+			if err := cl.RemoveLabel(ctx, n, l.Name); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// cmdHandoff hands an issue to another role on GitHub:
+//  1. post one handoff comment (previous role → new role, reason/remaining work),
+//     skipped only if the latest handoff comment has the same key (a retry);
+//  2. switch the role label (add new first, then remove the others).
+//
+// The comment goes first so the intent is recorded even if the label step fails.
+// Re-running after any partial failure or lost response converges without a duplicate
+// comment. Dispatching to the new seat is not done here: the orchestrator does not
+// re-dispatch an already dispatched issue, so the operator runs
+// `orchestrator redispatch N` once the previous queue row is terminal.
+func cmdHandoff(ctx context.Context, cl *Client, n int, toLabel, note string, stdout, stderr io.Writer) (int, error) {
+	is, err := cl.GetIssue(ctx, n)
+	if err != nil {
+		return exitErr, err
+	}
+	if len(is.PullRequest) > 0 {
+		fmt.Fprintln(stderr, "PR은 인계 대상이 아니다")
+		return exitRefused, nil
+	}
+	var from []string
+	for _, l := range is.Labels {
+		if isAgentLabel(l.Name) {
+			from = append(from, strings.TrimSpace(l.Name))
+		}
+	}
+	fromText := strings.Join(from, ", ")
+	if fromText == "" {
+		fromText = "(역할 없음)"
+	}
+	key := handoffKey(cl.Repo, n, toLabel, note)
+	marker := handoffMarker(toLabel, key)
+	posted := false
+	if cl.Token != "" || !cl.DryRun {
+		comments, err := cl.ListComments(ctx, n, maxListPages)
+		if err != nil {
+			return exitErr, fmt.Errorf("인계 댓글 중복 확인 실패(아무것도 바꾸지 않았다): %w", err)
+		}
+		// Only the latest handoff comment decides whether this is a retry.
+		last := ""
+		for _, cm := range comments {
+			if strings.Contains(cm.Body, handoffPrefix) {
+				last = cm.Body
+			}
+		}
+		posted = last != "" && strings.Contains(last, "key="+key)
+	}
+	if posted {
+		fmt.Fprintf(stdout, "#%d 인계 댓글은 이미 있다(다시 달지 않는다)\n", n)
+	} else {
+		body := fmt.Sprintf("**인계** %s → %s\n\n**사유 / 남은 일**\n%s\n\n다음: 이전 큐 row가 끝난 뒤(terminal) `orchestrator redispatch %d`로 새 좌석에 배정한다.\n\n<!-- %s -->\n",
+			fromText, toLabel, strings.TrimSpace(note), n, marker)
+		if err := cl.CreateComment(ctx, n, body); err != nil {
+			return exitErr, fmt.Errorf("%w (결과 불명일 수 있다: 같은 명령을 다시 실행하면 댓글 중복 없이 이어서 한다)", err)
+		}
+	}
+	if err := setAgent(ctx, cl, n, toLabel); err != nil {
+		return exitErr, fmt.Errorf("역할 라벨 교체 실패(댓글은 남았다; 같은 명령을 다시 실행하면 이어서 한다): %w", err)
+	}
+	// The next seat has not started yet: progress goes back to READY (team rule, #19).
+	if is.HasLabel(inProgressLabel) {
+		if err := swapLabel(ctx, cl, n, inProgressLabel, readyLabel); err != nil {
+			return exitErr, fmt.Errorf("progress → READY 되돌리기 실패(같은 명령을 다시 실행하면 이어서 한다): %w", err)
+		}
+	}
+	if !cl.DryRun && posted && fromText == toLabel {
+		fmt.Fprintf(stdout, "#%d 인계는 이미 끝났다(현재 역할 %s)\n다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch %d\n", n, toLabel, n)
+		return exitOK, nil
+	}
+	if !cl.DryRun {
+		fmt.Fprintf(stdout, "#%d 인계: %s → %s\n다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch %d\n", n, fromText, toLabel, n)
+	}
+	return exitOK, nil
+}
+
+func cmdCreate(ctx context.Context, cl *Client, readFile func(string) ([]byte, error), title, specFile, agent, assignee, prio string, ready, allowDup bool, stdout, stderr io.Writer) (int, error) {
 	if strings.TrimSpace(title) == "" || specFile == "" {
 		fmt.Fprintln(stderr, "create에는 --title과 --spec이 필요하다")
 		return exitUsage, nil
@@ -208,8 +391,8 @@ func cmdCreate(ctx context.Context, cl *Client, readFile func(string) ([]byte, e
 	body := string(raw)
 	probs := ValidateSpec(body)
 	if ready {
-		if assignee == "" {
-			probs = append(probs, "--ready에는 --assignee가 필요하다")
+		if agent == "" && assignee == "" {
+			probs = append(probs, "--ready에는 --agent 또는 --assignee가 필요하다")
 		}
 		if prio == "" {
 			probs = append(probs, "--ready에는 --priority가 필요하다")
@@ -244,6 +427,9 @@ func cmdCreate(ctx context.Context, cl *Client, readFile func(string) ([]byte, e
 	if assignee != "" {
 		req.Assignees = []string{assignee}
 	}
+	if agent != "" {
+		req.Labels = append(req.Labels, agentRoles[agent])
+	}
 	if prio != "" {
 		req.Labels = append(req.Labels, prio)
 	}
@@ -275,6 +461,10 @@ func cmdReady(ctx context.Context, cl *Client, n int, stdout, stderr io.Writer) 
 		printProblems(stderr, probs)
 		return exitRefused, nil
 	}
+	if w := ReadyWarnings(is); len(w) > 0 {
+		fmt.Fprintln(stderr, "참고:")
+		printProblems(stderr, w)
+	}
 	if is.HasLabel(readyLabel) {
 		fmt.Fprintf(stdout, "#%d는 이미 READY다\n", n)
 		return exitOK, nil
@@ -303,6 +493,10 @@ func cmdShow(ctx context.Context, cl *Client, n int, stdout io.Writer) error {
 		printProblems(stdout, probs)
 	} else {
 		fmt.Fprintln(stdout, "READY 점검: 됨")
+	}
+	if w := ReadyWarnings(is); len(w) > 0 {
+		fmt.Fprintln(stdout, "참고:")
+		printProblems(stdout, w)
 	}
 	return nil
 }

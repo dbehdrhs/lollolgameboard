@@ -101,6 +101,16 @@ function teams(value) {
     check(typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c), '팀 색 형식이 잘못됐습니다.');
     if (!(migrate && OLD_TEAM_DEFAULTS[k] && c.toLowerCase() === OLD_TEAM_DEFAULTS[k])) t.colors[k] = c;
   }
+  // 사용자가 지정한 팀 이름(선택). 없으면 화면 기본 이름(롤롤FC/상대)을 쓴다. 자료 키(team1/team2)는 그대로다.
+  if (value.names != null) {
+    check(object(value.names), '팀 이름 형식이 잘못됐습니다.');
+    for (const k of ['team1', 'team2']) {
+      const n = value.names[k];
+      if (n == null) continue;
+      check(typeof n === 'string' && n.trim().length > 0 && n.trim().length <= 40, '팀 이름은 1–40자여야 합니다.');
+      (t.names ??= {})[k] = n.trim();
+    }
+  }
   return t;
 }
 function teamFix(value) {

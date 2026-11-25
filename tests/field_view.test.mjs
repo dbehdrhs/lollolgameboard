@@ -202,3 +202,48 @@ test('fieldStatus: goal-check excluded seconds get their own reason; warning nam
   assert.match(V.fieldStatus({enabled: true, quarter: 3, frame: 2600, doc: null, f: null, index, loaded: true}), /보정이 실패/);
   assert.match(V.FIELD_WARNING, /v5\.5d\(3·4Q\)/);
 });
+
+// #17(2026-11-25): 지평선 위쪽 화면 테두리가 카메라 뒤로 뒤집혀 시야가 X자로 꼬이고 부채꼴이 카메라 옆에서 끝나던 문제.
+const cross17 = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+function selfCross17(poly) {
+  const n = poly.length, x = (p1, p2, p3, p4) => cross17(p3, p4, p1) * cross17(p3, p4, p2) < -1e-9 && cross17(p1, p2, p3) * cross17(p1, p2, p4) < -1e-9;
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) if (!(i === 0 && j === n - 1) && x(poly[i], poly[(i + 1) % n], poly[j], poly[(j + 1) % n])) return true;
+  return false;
+}
+test('field #17: points flipped behind the camera are dropped, view is not twisted, fan lines run straight to the far side', () => {
+  const d = {length: 95, width: 56}, cam = [47.91, 30.3];
+  // 3Q 7165프레임(4:46.6) 실제 자료: 16점 중 6점이 카메라 뒤(Y > 30.3)로 뒤집혀 있다.
+  const raw = [[-39.9, 50.2], [52.1, 28.1], [49.8, 27.1], [47.5, 25.8], [45.1, 24.7], [44.5, 21.2], [43, 15.3], [32.5, -23.8], [28.6, -63.2], [69.5, -62.7], [107.8, -42.5], [13.8, 48.9], [-2.2, 45.3], [-38.7, 54.9], [-39, 53.5], [-39.4, 51.9]];
+  assert.ok(selfCross17(V.clipToPitch(raw, d, 1)), '고치기 전: 꼬인 시야(재현)');
+  const before = V.fanEnds(cam, V.clipToPitch(raw, d, 1));
+  assert.ok(before.every(([, Y]) => Y > 28), '고치기 전: 부채꼴 두 끝이 모두 가까운 터치라인(재현)');
+  const front = V.frontView(cam, raw);
+  assert.ok(front.every(([, Y]) => Y < cam[1]), '카메라 뒤 점 없음');
+  const vis = V.clipToPitch(front, d, 1);
+  assert.ok(vis.length >= 4 && !selfCross17(vis), '꼬이지 않음');
+  assert.ok(vis.some(([, Y]) => Math.abs(Y + 29) < 1e-6), '먼 터치라인까지 닿음');
+  const ends = V.fanEnds(cam, vis, 0.5), rays = ends.map(e => V.rayExit(cam, e, d, 1));
+  // 선은 시야의 먼 쪽 꼭짓점을 지나고, 끝점은 시야 가까이(3m 안)에 있다(가까운 아래 모서리 방향으로 늘려 시야 밖으로 벌어지지 않음).
+  for (const [k, r] of rays.entries()) {
+    const e = ends[k], c = (e[0] - cam[0]) * (r[1] - cam[1]) - (e[1] - cam[1]) * (r[0] - cam[0]);
+    assert.ok(Math.abs(c) < 1e-6, '카메라·꼭짓점·끝점이 한 직선');
+    assert.ok(Math.min(...vis.map(p => Math.hypot(p[0] - r[0], p[1] - r[1]))) < 3, `부채꼴 끝이 시야 가까이: ${r}`);
+  }
+  const wide = V.fanEnds(cam, vis).map(e => V.rayExit(cam, e, d, 1));   // 고치기 전 방식(모든 꼭짓점)은 시야 밖으로 벌어짐(재현)
+  assert.ok(wide.some(r => Math.min(...vis.map(p => Math.hypot(p[0] - r[0], p[1] - r[1]))) > 3));
+  for (const [X, Y] of rays) assert.ok(Math.abs(Y + 29) < 1e-6 || Math.abs(X + 1) < 1e-6 || Math.abs(X - 96) < 1e-6, `부채꼴 끝이 먼 쪽 경계: ${X},${Y}`);
+  assert.ok(rays[0][0] !== rays[1][0], '두 선이 서로 다른 방향');
+  // 정상 프레임은 그대로 둔다.
+  const ok = [[10, 20], [60, 20], [80, -60], [-20, -60]];
+  assert.deepEqual(V.frontView(cam, ok), ok);
+  // 앞쪽 점이 3개 미만이면 시야 없음.
+  assert.deepEqual(V.frontView(cam, [[0, 40], [10, 50], [20, 10], [30, 60]]), []);
+});
+test('field #17: rayExit extends the ray from the camera to the far pitch boundary', () => {
+  const d = {length: 95, width: 56}, cam = [47.91, 30.3];
+  const [X, Y] = V.rayExit(cam, [47.91, 20], d, 1);            // 정면: 먼 터치라인(+1m)
+  assert.ok(Math.abs(X - 47.91) < 1e-9 && Math.abs(Y + 29) < 1e-9);
+  const s = V.rayExit(cam, [57.6, 26.9], d, 1);                 // 1Q 7165 오른쪽 아래 모서리 → 왼쪽 골라인 쪽 경계
+  assert.ok(Math.abs(s[0] - 96) < 1e-9 && s[1] < 26.9);
+  assert.deepEqual(V.rayExit(cam, [47.91, 40], d, 1), [47.91, 40]);   // 경기장 반대쪽(카메라 뒤)은 늘리지 않음
+});

@@ -65,7 +65,11 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if cfg.TokenEnv != "" {
 		token = os.Getenv(cfg.TokenEnv)
 	}
-	red := logx.NewRedactor(token)
+	wtoken := ""
+	if cfg.WriteTokenEnv != "" {
+		wtoken = os.Getenv(cfg.WriteTokenEnv)
+	}
+	red := logx.NewRedactor(token, wtoken)
 	lg, err := logx.New(cfg.LogDir, red)
 	if err != nil {
 		fmt.Fprintln(stderr, "error: log dir:", err)
@@ -83,14 +87,23 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if cfg.TokenEnv != "" {
 		drop = append(drop, cfg.TokenEnv)
 	}
+	if cfg.WriteTokenEnv != "" {
+		drop = append(drop, cfg.WriteTokenEnv)
+	}
+	gh := &ghclient.Client{BaseURL: cfg.GitHubAPI, Token: token, MaxPages: cfg.MaxPages,
+		HTTP: &http.Client{Timeout: cfg.GitHubTimeout.Duration}}
 	o := &core.Orchestrator{
-		Cfg: cfg,
-		GH: &ghclient.Client{BaseURL: cfg.GitHubAPI, Token: token, MaxPages: cfg.MaxPages,
-			HTTP: &http.Client{Timeout: cfg.GitHubTimeout.Duration}},
+		Cfg:          cfg,
+		GH:           gh,
+		Comments:     gh,
 		Rig:          rigq.Client{Runner: rigq.ExecRunner{Bin: cfg.RigBin, DropEnv: drop}},
 		Store:        store.Store{Dir: cfg.StateDir},
 		Log:          lg,
 		SeatIdentity: seat,
+	}
+	if wtoken != "" {
+		o.Labels = &ghclient.Client{BaseURL: cfg.GitHubAPI, Token: wtoken, MaxPages: cfg.MaxPages,
+			HTTP: &http.Client{Timeout: cfg.GitHubTimeout.Duration}}
 	}
 	cmd, cargs := rest[0], rest[1:]
 	switch cmd {
@@ -189,10 +202,12 @@ func printReport(w io.Writer, rep core.Report, dry bool) {
 		for _, p := range rep.Plans {
 			dec := "dispatch"
 			switch {
+			case p.Current == store.Dispatched || p.Current == store.Failed:
+				dec = "keep (" + p.Current + ")" // never re-dispatched on re-label
+			case p.Held:
+				dec = "held:" + p.Reason
 			case p.Reason != "":
 				dec = "unrouted: " + p.Reason
-			case p.Current == store.Dispatched || p.Current == store.Failed:
-				dec = "keep (" + p.Current + ")"
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", p.Key, dash(p.Current), dec, dash(p.Seat), dash(p.Priority), dash(p.QitemID))
 		}
@@ -200,7 +215,8 @@ func printReport(w io.Writer, rep core.Report, dry bool) {
 		fmt.Fprintf(w, "dry-run: fetched=%d (queue and state unchanged)\n", rep.Fetched)
 		return
 	}
-	fmt.Fprintf(w, "fetched=%d dispatched=%d unrouted=%d failed(total)=%d\n", rep.Fetched, rep.Dispatched, rep.Unrouted, rep.Failed)
+	fmt.Fprintf(w, "fetched=%d dispatched=%d rounds=%d label_sync=%d unrouted=%d held=%d failed(total)=%d\n",
+		rep.Fetched, rep.Dispatched, rep.Rounds, rep.LabelSync, rep.Unrouted, rep.Held, rep.Failed)
 }
 
 func dash(s string) string {
@@ -250,8 +266,11 @@ func cmdStatus(o *core.Orchestrator, args []string, stdout, stderr io.Writer) in
 		_ = enc.Encode(out)
 		return 0
 	}
+	if o.Labels == nil {
+		fmt.Fprintf(stdout, "라벨 동기화 꺼짐(%s → %s): write_token_env 미설정 또는 값 없음\n", o.Cfg.ReadyLabel, o.Cfg.InProgressLabel)
+	}
 	tw := tabwriter.NewWriter(stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(tw, "ISSUE\tSTATE\tSEAT\tPRIO\tQITEM\tTRIES\tQUEUE\tCLOSURE\tNOTE")
+	fmt.Fprintln(tw, "ISSUE\tSTATE\tROUND\tSEAT\tPRIO\tQITEM\tTRIES\tQUEUE\tSTARTED\tCLOSURE\tNOTE")
 	for _, e := range entries {
 		q := dash(e.QueueState)
 		if rigq.Closed(e.QueueState) {
@@ -264,14 +283,40 @@ func cmdStatus(o *core.Orchestrator, args []string, stdout, stderr io.Writer) in
 		if note == "" {
 			note = e.LastError
 		}
+		if note == "" && e.Wait != "" {
+			note = "대기: " + e.Wait
+		}
+		round, started := "-", "-"
+		if n := len(e.Rounds); n > 0 {
+			r := e.Rounds[n-1]
+			round = fmt.Sprintf("%d %s→%s", r.N, shortSeat(r.PrevSeat), shortSeat(r.Seat))
+			started = "no"
+			if r.Started {
+				started = "yes"
+			}
+			if r.LabelSync == "done" {
+				started += "+label"
+			}
+		}
 		if len(note) > 80 {
 			note = note[:80] + "…"
 		}
-		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\n", e.Key, e.State, dash(e.Seat), dash(e.Priority),
-			dash(e.QitemID), e.Attempts, q, dash(e.ClosureReason), strings.ReplaceAll(note, "\n", " "))
+		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", e.Key, e.State, round, dash(e.Seat), dash(e.Priority),
+			dash(e.QitemID), e.Attempts, q, started, dash(e.ClosureReason), strings.ReplaceAll(note, "\n", " "))
 	}
 	tw.Flush()
 	return 0
+}
+
+// shortSeat drops the @rig suffix for the ROUND column.
+func shortSeat(s string) string {
+	if s == "" {
+		return "-"
+	}
+	if i := strings.Index(s, "@"); i > 0 {
+		return s[:i]
+	}
+	return s
 }
 
 func cmdLogs(cfg *config.Config, args []string, stdout, stderr io.Writer) int {

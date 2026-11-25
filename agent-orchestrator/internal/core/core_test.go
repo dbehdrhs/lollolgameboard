@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"lollolfc.local/agent-orchestrator/internal/ghclient"
 	"lollolfc.local/agent-orchestrator/internal/lock"
 	"lollolfc.local/agent-orchestrator/internal/store"
 )
@@ -664,4 +665,143 @@ func TestLeftoverCtxCancelKeepsDispatching(t *testing.T) {
 	if e := h.entry(1); e.State != store.Dispatching {
 		t.Fatalf("want dispatching after cancel, got %+v", e)
 	}
+}
+
+func TestRoleLabelRouting(t *testing.T) {
+	h := newHarness(t)
+	type want struct{ seat, reason string }
+	cases := []struct {
+		name string
+		iss  ghclientIssue
+		want want
+	}{
+		{"role only", mk(nil, "agent:dev"), want{seat: "dev-developer@lollolfc"}},
+		{"role only reviewer", mk(nil, "agent:reviewer"), want{seat: "product-reviewer@lollolfc"}},
+		{"role only pm", mk(nil, "agent:pm"), want{seat: "pm-lead@lollolfc"}},
+		{"assignee only", mk([]string{"rev-gh"}), want{seat: "product-reviewer@lollolfc"}},
+		{"role and assignee agree", mk([]string{"dev-gh"}, "agent:dev"), want{seat: "dev-developer@lollolfc"}},
+		{"role and assignee conflict", mk([]string{"rev-gh"}, "agent:dev"), want{reason: "role/assignee conflict"}},
+		{"role + one agreeing + one conflicting assignee", mk([]string{"dev-gh", "rev-gh"}, "agent:dev"), want{reason: "role/assignee conflict"}},
+		{"role + unmapped human assignee", mk([]string{"some-human"}, "agent:pm"), want{seat: "pm-lead@lollolfc"}},
+		{"two role labels", mk(nil, "agent:dev", "agent:reviewer"), want{reason: "multiple role labels"}},
+		{"two role labels even with assignee", mk([]string{"dev-gh"}, "agent:dev", "agent:pm"), want{reason: "multiple role labels"}},
+		{"same role label twice (case)", mk(nil, "agent:dev", "Agent:Dev"), want{seat: "dev-developer@lollolfc"}},
+		{"case folded", mk(nil, "AGENT:DEV"), want{seat: "dev-developer@lollolfc"}},
+		{"surrounding spaces trimmed", mk(nil, " agent:reviewer "), want{seat: "product-reviewer@lollolfc"}},
+		{"inner space is a different label", mk(nil, "agent: dev"), want{reason: "no role label or assignee"}},
+		{"different separator is a different label", mk(nil, "agent-dev"), want{reason: "no role label or assignee"}},
+		{"neither", mk(nil), want{reason: "no role label or assignee"}},
+		{"no role, unmapped assignee", mk([]string{"stranger"}), want{reason: "assignee not in assignee_seats"}},
+		{"role but priority conflict", mk(nil, "agent:dev", "P0", "P1"), want{reason: "multiple priority labels"}},
+	}
+	for _, c := range cases {
+		d := Route(h.cfg, c.iss)
+		if c.want.seat != "" && (d.Reason != "" || d.Seat != c.want.seat) {
+			t.Errorf("%s: %+v want seat %s", c.name, d, c.want.seat)
+		}
+		if c.want.reason != "" && (d.Seat != "" || d.Held || !strings.Contains(d.Reason, c.want.reason)) {
+			t.Errorf("%s: %+v want reason containing %q", c.name, d, c.want.reason)
+		}
+	}
+	// READY is still required, role label or not.
+	noReady := mk(nil, "agent:dev")
+	noReady.Labels = []string{"agent:dev"}
+	if d := Route(h.cfg, noReady); d.Seat != "" || !strings.Contains(d.Reason, "READY missing") {
+		t.Errorf("no READY: %+v", d)
+	}
+	// READY matching follows the same rule (case/space-insensitive).
+	sp := mk(nil, "agent:dev")
+	sp.Labels = []string{" ready ", "agent:dev"}
+	if d := Route(h.cfg, sp); d.Seat != "dev-developer@lollolfc" {
+		t.Errorf("ready fold: %+v", d)
+	}
+}
+
+func TestRoleOnlyConfigWithoutAssigneeSeats(t *testing.T) {
+	h := newHarness(t)
+	h.cfg.AssigneeSeats = nil
+	if d := Route(h.cfg, mk([]string{"owner-human"}, "agent:dev")); d.Seat != "dev-developer@lollolfc" {
+		t.Fatalf("%+v", d)
+	}
+	if d := Route(h.cfg, mk([]string{"owner-human"})); d.Seat != "" {
+		t.Fatalf("assignee without mapping must not route: %+v", d)
+	}
+}
+
+func TestRoleRoutingDispatchesEndToEnd(t *testing.T) {
+	h := newHarness(t)
+	h.gh.set("acme/board",
+		mk2(1, nil, "agent:dev"),
+		mk2(2, []string{"dev-gh"}, "agent:reviewer"),
+		mk2(3, nil, "agent:dev", "agent:pm"),
+	)
+	rep := h.runOnce()
+	if rep.Dispatched != 1 || rep.Unrouted != 2 {
+		t.Fatalf("%+v", rep)
+	}
+	if e := h.entry(1); e.State != store.Dispatched || e.Seat != "dev-developer@lollolfc" || e.Payload.Destination != "dev-developer@lollolfc" {
+		t.Fatalf("#1 %+v", e)
+	}
+	for _, n := range []int{2, 3} {
+		if e := h.entry(n); e.State != store.Unrouted || e.QitemID != "" {
+			t.Fatalf("#%d %+v", n, e)
+		}
+	}
+}
+
+func TestNeedsUserHeldThenReleased(t *testing.T) {
+	h := newHarness(t)
+	h.gh.set("acme/board", mk2(1, nil, "agent:dev", "needs-user"), mk2(2, []string{"dev-gh"}, "Needs-User "))
+	rep := h.runOnce()
+	if rep.Held != 2 || rep.Dispatched != 0 || rep.Unrouted != 0 || h.rig.rowCount() != 0 {
+		t.Fatalf("held run: %+v rows=%d", rep, h.rig.rowCount())
+	}
+	for _, n := range []int{1, 2} {
+		if e := h.entry(n); e.State != store.Held || e.Reason != "held:needs-user" || e.QitemID != "" {
+			t.Fatalf("#%d %+v", n, e)
+		}
+	}
+	// Still held on the next poll: nothing created.
+	if rep := h.runOnce(); rep.Held != 2 || h.rig.rowCount() != 0 {
+		t.Fatalf("second held run: %+v", rep)
+	}
+	// Label removed on #1 only → dispatched next poll, exactly once.
+	h.gh.set("acme/board", mk2(1, nil, "agent:dev"), mk2(2, []string{"dev-gh"}, "needs-user"))
+	rep = h.runOnce()
+	if rep.Dispatched != 1 || rep.Held != 1 || h.rig.rowCount() != 1 {
+		t.Fatalf("release run: %+v rows=%d", rep, h.rig.rowCount())
+	}
+	if e := h.entry(1); e.State != store.Dispatched || e.Reason != "" || e.Seat != "dev-developer@lollolfc" {
+		t.Fatalf("#1 %+v", e)
+	}
+	h.runOnce()
+	if h.rig.rowCount() != 1 {
+		t.Fatalf("re-created: rows=%d", h.rig.rowCount())
+	}
+}
+
+func TestNeedsUserOrRelabelAfterDispatchNeverRedispatches(t *testing.T) {
+	h := newHarness(t)
+	h.gh.set("acme/board", mk2(1, nil, "agent:dev"))
+	h.runOnce()
+	first := h.entry(1)
+	// Re-labelled to another role, then also needs-user: stays dispatched, no new row.
+	for _, labels := range [][]string{{"agent:reviewer"}, {"agent:reviewer", "needs-user"}, {"agent:dev", "agent:pm"}} {
+		h.gh.set("acme/board", mk2(1, nil, labels...))
+		h.runOnce()
+		e := h.entry(1)
+		if e.State != store.Dispatched || e.QitemID != first.QitemID || e.Seat != "dev-developer@lollolfc" || h.rig.rowCount() != 1 {
+			t.Fatalf("labels %v: %+v rows=%d", labels, e, h.rig.rowCount())
+		}
+	}
+	if len(h.rig.createCalls) != 1 {
+		t.Fatalf("creates=%v", h.rig.createCalls)
+	}
+}
+
+type ghclientIssue = ghclient.Issue
+
+func mk(assignees []string, labels ...string) ghclient.Issue { return issue(1, assignees, labels...) }
+func mk2(n int, assignees []string, labels ...string) ghclient.Issue {
+	return issue(n, assignees, labels...)
 }

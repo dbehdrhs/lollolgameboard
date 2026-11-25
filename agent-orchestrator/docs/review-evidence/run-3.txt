@@ -1,0 +1,12 @@
+vet-ok
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.022s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.009s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.194s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.010s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.005s
+PASS lines: 58
+pm-vet-ok
+pm PASS: 21

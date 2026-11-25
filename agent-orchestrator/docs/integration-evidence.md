@@ -62,3 +62,8 @@
   - `rig queue transitions` 기록은 두 줄뿐이다: 06:04:22.226Z pending, 06:05:06.663Z done(PM이 닫음). 재전송 때문에 생긴 상태 변화나 두 번째 생성 기록은 없다.
   - PM은 재전송을 직접 다시 해 보지는 않았다. 위 두 확인은 "재전송이 새 row를 만들거나 기존 row를 바꾸지 않았다"는 보고와 맞는다.
 - **결론:** 같은 source·destination·payload로 다시 보내면 기존 row가 그대로 돌아온다. 이것이 `docs/rig-interface.md`의 소스 근거와 실제 daemon에서 맞는다. 다른 payload로 다시 보낼 때(409 qitem_id_reuse로 예상)는 실측하지 않았다.
+
+## 9. bin/pm 다시 빌드 (PM, 2026-11-25 10:12Z)
+- reviewer 권고에 따라 다시 빌드했다. 운영 bin/pm(19:02, sha 앞 16자 2155c66151fbd1d9)은 옛 라벨 비교를 써서 orchestrator와 판단이 엇갈렸다.
+- 최신 cmd/pm 소스(테스트 21/21)로 다시 빌드했다: `CGO_ENABLED=0 go build -trimpath`, go1.27.4, 캐시는 프로젝트 밖. 새 sha256은 `6b3483c986b87f5c81536d75b74a5f69ca200ecf837f5e0e9ba3cb02dfbc5455`다.
+- bin/pm은 상주하는 프로세스가 아니다(실행 중인 것 없음을 확인). 그래서 교체해도 운영에 영향이 없다. bin/orchestrator(PID 414955)는 건드리지 않았다.

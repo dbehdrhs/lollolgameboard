@@ -77,6 +77,11 @@ test('team palette: old default colors migrate once, custom colors and records a
  const c=freshProject();c.teams={colors:{team1:'#00ff00',team2:'#ff7043'}};   // 사용자 색은 그대로, 이전 기본색만 바뀜
  assert.deepEqual([validateProject(c,videos).teams.colors.team1,validateProject(c,videos).teams.colors.team2],['#00ff00','#ffffff']);
  const again=validateProject(v,videos);assert.deepEqual(again.teams.colors,v.teams.colors);   // 두 번째는 바뀌는 것 없음
+ // 사용자 지정 팀 이름(선택): 보존·검증. 없으면 names 없음(화면 기본 롤롤FC/상대). 자료 키는 그대로.
+ const named=freshProject();named.teams.names={team1:' 우리FC ',team2:'원스FC'};
+ assert.deepEqual(validateProject(clone(named),videos).teams.names,{team1:'우리FC',team2:'원스FC'});
+ assert.equal(validateProject(clone(freshProject()),videos).teams.names,undefined);
+ for(const bad of [{team1:''},{team1:'x'.repeat(41)},{team1:3},'롤롤'])assert.throws(()=>{const b=freshProject();b.teams.names=bad;validateProject(b,videos);});
  const chosen=freshProject();chosen.teams={palette:2,colors:{team1:'#4fc3f7',team2:'#ff7043'}};   // 이전 뒤 사용자가 일부러 고른 파랑·주황은 그대로
  assert.deepEqual([validateProject(chosen,videos).teams.colors.team1,validateProject(chosen,videos).teams.colors.team2],['#4fc3f7','#ff7043']);
 });

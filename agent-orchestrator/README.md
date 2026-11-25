@@ -13,11 +13,13 @@ WSL에서 Go 없이 `./bin/orchestrator`, `./bin/pm`으로 바로 실행할 수 
 ```sh
 cd agent-orchestrator
 export GOTOOLCHAIN=local GOPROXY=off            # 다운로드 금지
-export GOCACHE=$PWD/.gocache/build GOMODCACHE=$PWD/.gocache/mod GOPATH=$PWD/.gocache/path
+C=$(mktemp -d)                                   # 캐시는 /tmp에 둔다. 프로젝트 안에 .gocache를 남기지 않는다
+export GOCACHE=$C/build GOMODCACHE=$C/mod GOPATH=$C/path
 GO=/tmp/lollolfc-go.p17Zsyk5/go/bin/go          # 이번 작업용 임시 컴파일러(설치 아님)
-$GO build -o bin/orchestrator ./cmd/orchestrator
 $GO test ./...
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $GO build -trimpath -o bin/orchestrator.new ./cmd/orchestrator
 ```
+실행 중인 `bin/orchestrator`는 덮어쓰지 않는다. 새 파일은 `bin/orchestrator.new`로 만들고 아래 '재시작' 절차로 바꾼다.
 
 ## 설정
 `config.example.json`을 `config.json`으로 복사해 고친다. 예제의 좌석 값은 이 프로젝트에서 확인된 실제 좌석을 기본값으로 넣었다: 담당 `dev-developer@lollolfc`, `product-reviewer@lollolfc`, 출처 `external-lollolfc-orchestrator`. **자리표시자는 `OWNER/REPO`(저장소)와 `gh-user-dev`, `gh-user-reviewer`(GitHub 로그인)뿐이다.** `ORCH_GITHUB_TOKEN`은 토큰 값이 아니라 환경변수 이름이다. 실제 저장소, 로그인, 토큰 제공 방식은 사용자가 정한다. 상대 경로(`state_dir`, `log_dir`)는 설정 파일 위치 기준이다.
@@ -26,19 +28,53 @@ $GO test ./...
 |---|---|
 | `repos` | 조회할 `owner/repo` 목록 |
 | `token_env` | GitHub 토큰이 든 **환경변수 이름**. 값은 설정·상태·로그·큐 본문 어디에도 쓰지 않는다. 비우면 비인증 호출 |
-| `assignee_seats` | GitHub 로그인 → 좌석. **담당자 → 좌석이 유일한 배정 규칙**이다 |
+| `write_token_env` | **라벨 쓰기용** 토큰의 환경변수 이름(예: `ORCH_GITHUB_WRITE_TOKEN`, 이 저장소만·Issues 읽기/쓰기). 비었거나 값이 없으면 라벨 동기화만 꺼지고(status 첫 줄에 표시) 배정·회차는 그대로 동작한다 |
+| `in_progress_label` | 착수 라벨(기본 `progress`). READY·`needs-user`·역할·우선순위 라벨과 같을 수 없다 |
+| `role_label_seats` | 역할 라벨 → 좌석. 예: `agent:dev→dev-developer@lollolfc`, `agent:reviewer→product-reviewer@lollolfc`, `agent:pm→pm-lead@lollolfc` |
+| `assignee_seats` | GitHub 로그인 → 좌석(기존 규칙, 호환). `role_label_seats`와 **둘 중 하나 이상** 있어야 한다 |
 | `priority_labels` | 라벨 → 큐 priority. 기본 `P0→critical, P1→urgent, P2→routine`, 없으면 routine |
 | `source_session` | 모든 create의 `--source`. **항상 같은 값**이어야 같은 `--id` 재전송이 멱등이다 |
 | `max_attempts`, `backoff_base`, `backoff_max` | 전송 재시도 상한과 지수 백오프 |
 | `github_timeout`, `rig_timeout` | 호출마다의 타임아웃 |
 | `work_timeout` | 배정 뒤 이 시간 안에 끝나지 않으면 `OVERDUE` 표시(새 row는 만들지 않음). 닫힌 row(canceled/denied/failed)는 overdue가 아니며 status에 `closed:<state> (not completed)`로 보인다 |
 
-배정하지 않는 경우(`unrouted`, 이유가 status에 남음): 담당자 없음 · 매핑에 없는 담당자가 하나라도 있음 · 담당자들이 서로 다른 좌석 · 우선순위 라벨 2개 이상. 기본 좌석으로 보내지 않는다.
+### 배정 규칙
+1. **READY가 없으면 배정하지 않는다**(READY = 배정 승인).
+2. `needs-user` 라벨이 있으면 READY여도 **보류**(`held`, 이유 `held:needs-user`). 매 회차 다시 보고, 라벨이 떨어지면 그 회차에 배정한다.
+3. 역할 라벨이 **2개 이상** → `unrouted`.
+4. 역할 라벨이 **정확히 1개** → 그 좌석. 이때 `assignee_seats`에 있는 담당자는 같은 좌석이어야 한다. 다르면 `unrouted`(`role/assignee conflict`). `assignee_seats`에 없는 담당자(사람 계정 등)는 좌석이 아니므로 무시한다.
+5. 역할 라벨이 없으면 기존 담당자 규칙(엄격): 담당자 없음 · 매핑에 없는 담당자가 하나라도 있음 · 담당자들이 서로 다른 좌석 → `unrouted`.
+6. 우선순위 라벨 2개 이상 → `unrouted`. 기본 좌석으로 보내는 일은 없다.
+7. **이미 배정(dispatched)된 이슈는 라벨만 바뀌어서는(역할 변경, needs-user 부착) 다시 배정하지 않는다.** 다음 좌석은 아래 '회차' 규칙(인계 댓글)으로 자동 배정되고, 그 밖에는 row를 닫고 `redispatch`한다.
+
+### 회차: 개발 ↔ 리뷰 왕복 자동 배정 (#19)
+한 이슈의 인계 하나(= `bin/pm handoff`가 단 **v2 인계 댓글** `<!-- pm-handoff: v2 to=agent:<역할> key=… -->` 하나)가 새 회차 하나, 즉 새 큐 row 하나가 된다. 아래가 **모두** 맞는 폴링에서 한 번만 만든다. 댓글·라벨·row 종료가 어떤 순서로 도착하든 같다.
+1. 이슈가 열려 있고 READY가 있으며 `needs-user`가 없다.
+2. 현재 회차의 row가 `done`/`handed-off`다. 진행 중이면 기다린다. `canceled` 등으로 닫혔으면 자동 회차 없이 redispatch를 기다린다.
+3. 그 row가 배정된 뒤 생긴, 아직 소비하지 않은 v2 인계 댓글이 있다. 여러 개면 가장 최근 것만 쓴다.
+4. 그 댓글의 `to=`가 지금 이슈의 역할 라벨 1개와 같다.
+
+- 일반 댓글, 옛 표식(`to=` 없음), 라벨만 바꾼 편집, 과거 댓글 재조회로는 회차가 늘지 않는다. 같은 역할·같은 사유라도 댓글 ID가 다르면 새 회차다.
+- 회차 row ID: `qitem-gh-{owner}-{repo}-{hash10}-{number}-h{댓글ID}`. 같은 인계는 언제나 같은 ID이므로, 응답 유실이나 재시작이 나도 같은 row로 복구된다(기존 show 확인·같은 ID 재전송).
+- 소비 기록: `handoff_seen_id`(쓴 댓글 ID), 그리고 `handoff_baseline_at` 이전에 생긴 댓글. **수동 `redispatch`는 그 시점까지의 인계를 모두 소비한 것으로 기록한다.** 그래서 자동과 수동이 같은 인계로 row를 두 번 만들지 않는다. 자동 회차 row가 열려 있으면 redispatch는 거절된다.
+- **도입 기준선:** 새 버전을 처음 실행하면, 배정 기록이 있는 이슈는 그때까지의 인계 댓글을 모두 소비한 것으로 둔다(#17 같은 이미 처리한 인계를 다시 실행하지 않는다). 도입 전에 달렸지만 아직 배정되지 않은 인계는 status에 `도입 전 인계 댓글 N … 기준선으로 소비됨 — 필요하면 redispatch`로 보인다.
+- 댓글은 현재 회차 row가 끝났고 READY인 이슈에서만, row 배정 시각 이후 것만(`since`) 조회한다. 같은 API origin 밖의 링크는 따라가지 않는다.
+
+### 착수 라벨 READY → progress
+- 회차 row가 큐에서 기다리는(pending) 동안에는 `READY`를 그대로 둔다.
+- 담당 좌석이 claim해 row가 `in-progress`가 되면, orchestrator가 `progress`을 붙이고 `READY`를 뗀다. 역할 라벨은 그대로 둔다. 회차마다 한 번만 하고, 기록은 state에 남는다. 붙이기 → 떼기 순서로 하며, 떼기에 실패하면 다음 폴링에서 다시 한다. `progress` 라벨이 저장소에 없으면 만든다.
+- READY 목록에서 빠져도 저장된 qitem ID로 row 상태를 계속 추적한다.
+- 다른 담당자로 넘길 때는 `bin/pm handoff`가 역할 라벨을 바꾸고 `progress`을 `READY`로 되돌린다(pm-workflow 7-1절). 그러면 다음 회차가 위 규칙대로 만들어진다.
+- 지난 회차의 늦은 상태가 새 회차의 READY를 덮어쓰지 않도록, **현재 회차** row가 **지금** in-progress이고, 이슈가 READY이며, 역할이 그 회차 좌석과 같을 때만 바꾼다. 아니면 `skipped:<이유>`로 기록하고 손대지 않는다(예: `pm start`로 이미 `progress`인 경우).
+- 쓰기에는 `write_token_env`의 토큰만 쓴다. 읽기 토큰(`token_env`)은 쓰기에 쓰지 않는다.
+
+**라벨 이름 비교**(READY·역할·needs-user·우선순위 모두 같은 규칙): 앞뒤 공백은 무시하고 대소문자는 구분하지 않는다(GitHub 라벨 이름은 저장소 안에서 대소문자 무관하게 유일). 가운데 글자는 정확히 같아야 한다. `AGENT:DEV`, ` agent:dev `는 `agent:dev`와 같고 `agent: dev`, `agent-dev`는 다르다. 설정에서 대소문자·공백만 다른 역할 라벨 2개, READY·`needs-user`·우선순위 라벨과 겹치는 역할 라벨은 거부한다.
 
 ## 실행
 **외부(비좌석) WSL 셸**에서 실행한다. 관리 좌석 셸(`OPENRIG_SESSION_NAME` 있음)에서 그 좌석이 `source_session`과 다르면, 출처가 바뀌어 중복 방지가 깨지므로 배정을 거절한다(exit 4). 좌석 신원을 숨기거나 바꾸지 않는다.
 ```sh
 export ORCH_GITHUB_TOKEN=...          # 사용자가 정한 방식으로. 파일에 쓰지 않는다
+export ORCH_GITHUB_WRITE_TOKEN=...    # 선택: READY→progress 라벨 동기화. 없으면 동기화만 꺼진다
 bin/orchestrator -config config.json run --once --dry-run   # 미리 보기: 큐·상태 변경 없음
 bin/orchestrator -config config.json run --once             # 한 번 배정(기본)
 bin/orchestrator -config config.json status                 # 이슈별 상태 표
@@ -54,12 +90,16 @@ bin/orchestrator -config config.json run --interval 5m      # 주기 실행: 사
 
 ## 상태 흐름
 ```
-(새 이슈) ─route 실패→ unrouted ──(PM이 담당·라벨 수정)──┐
+(새 이슈) ─needs-user→ held ──(라벨 제거)──→ 다음 회차에 다시 route
+         ─route 실패→ unrouted ──(PM이 담당·라벨 수정)──┐
      └─route 성공→ pending(payload 저장) → dispatching(저장 후 전송) → dispatched → 큐 상태 추적(pending/in-progress/.../done)
                                               │ 응답 유실·타임아웃 → show로 확인 → 같은 ID로 재전송
                                               └ 상한 초과·영구 거절 → failed ──retry──→ dispatching(같은 ID)
 dispatched(완료·닫힘 확인) ──redispatch──→ pending(generation+1, ID -r{n})
+dispatched(row done/handed-off) + 새 v2 인계 댓글(to=현재 역할) ──자동──→ pending(generation+1, ID -h{댓글ID}) → … (회차 +1)
 ```
+- `status` 열: `ROUND`(회차 번호 이전좌석→다음좌석), `STARTED`(실제 착수 여부, `+label`은 progress 전환 완료), `NOTE`의 `대기: …`(이전 회차 진행 중 / needs-user 보류 / 인계 댓글 없음 / 인계 대상≠역할 라벨 / 댓글 조회 실패 / 이전 회차 row가 완료 없이 닫힘). 전체 회차 목록은 `status --issue N --json`의 `rounds`에 있다.
+- 로그 이벤트: `round_baseline`, `round_wait`, `round_created`(회차·댓글 ID·이전/다음 좌석·qitem), `label_sync`, `label_sync_skipped`, `label_sync_failed`, `comments_failed`.
 - qitemId: `qitem-gh-{owner}-{repo}-{hash10}-{number}[-r{n}]`. hash10은 `owner/repo`(소문자)의 SHA-256 앞 10자로, 저장소 이름 경계가 섞여도 충돌하지 않는다.
 - 이슈 편집(`updated_at` 변경), READY 제거 후 재부착으로는 다시 배정하지 않는다.
 
@@ -69,9 +109,18 @@ dispatched(완료·닫힘 확인) ──redispatch──→ pending(generation+1
 3. **재시작·응답 유실**: 전송 전 `dispatching`과 payload를 원자적으로 저장. 다음 회차에 `rig queue show`로 먼저 확인한다. 새 create는 이슈가 **이번 조회에서 READY이고 같은 좌석으로 라우팅될 때만** 보낸다. 아니면 show만 하고 보류(이유가 status에 보임).
 4. **redispatch 가드**: 기존 row가 완료(`done`/`handed-off`) 또는 닫힘(`canceled`/`denied`/`failed`)으로 확인될 때만 새 ID를 만든다. 열린 row(pending, in-progress, blocked, parked 등)면 거절한다. failed인데 row 존재가 불확실하면 `retry`(같은 ID)를 쓰라고 거절한다.
 
+## 재시작(새 실행 파일로 바꾸기)
+운영자(외부 조정자)가 **주기 실행 중인 그 셸에서** 한다. 토큰 환경변수가 그 셸에 있으므로 새 셸을 열지 않는다. 인증 값이나 `/proc/<pid>/environ`은 출력하지 않는다.
+```sh
+# 1) 실행 중인 화면에서 Ctrl+C (현재 회차를 마치고 잠금을 푼다)
+mv bin/orchestrator.new bin/orchestrator
+bin/orchestrator -config config.json run --interval 5m   # 2) 이전과 같은 명령
+```
+상태와 잠금은 파일에 남는다. 같은 이슈는 같은 `--id`로만 보내므로 재시작해도 중복 배정이 생기지 않는다. 다른 사람(dev, PM)은 실행 중인 프로세스를 죽이거나 그 환경을 읽지 않는다.
+
 ## 운영 메모
 - 상태: `state/state.json`(임시 파일 + fsync + rename). 파싱할 수 없으면 덮어쓰지 않고 멈춘다. 복구는 사람이 파일을 보고 고치거나 옮긴다. 파일을 지워도 같은 ID로만 보내므로 row는 늘지 않는다(단 unrouted/failed 기록은 사라진다).
 - 로그: `logs/orchestrator.jsonl`. 토큰 값, `Authorization`, `Bearer …`, `ghp_…`, `github_pat_…`는 `[REDACTED]`로 바뀐다.
-- 자식 `rig` 프로세스에는 `token_env`, `GITHUB_TOKEN`, `GH_TOKEN`을 넘기지 않는다.
+- 자식 `rig` 프로세스에는 `token_env`, `write_token_env`, `GITHUB_TOKEN`, `GH_TOKEN`을 넘기지 않는다. 두 토큰 값 모두 로그에서 가린다.
 - GitHub 페이지 링크·리다이렉트가 설정한 API origin을 벗어나면 따라가지 않는다(토큰 유출 방지).
 - `/mnt/c`(drvfs)에서도 flock과 전체 테스트가 통과했다. 다만 drvfs는 파일 권한(0600)을 무시하므로, 다른 사용자와 공유하는 PC라면 `state_dir`/`log_dir`를 Linux 경로(예: `~/.local/state/agent-orchestrator`)에 둔다.

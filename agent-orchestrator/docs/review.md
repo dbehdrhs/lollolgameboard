@@ -110,3 +110,139 @@
 - race 미실행
 - 실제 daemon의 같은 `--id` 재전송 미실측
 - `bin/pm`이 없고, `bin/orchestrator`는 수정 전 빌드다. 외부 조정자가 다시 빌드해야 한다.
+
+---
+
+## 역할 라벨 라우팅 검증 (2026-11-25, row `qitem-20261125100547-2359a4b3`) — **통과. 다만 운영 `bin/pm`은 옛 빌드라 다시 빌드해야 한다**
+
+- 증거(`docs/review-evidence/`):
+  - `run-3.txt`: 테스트
+  - `role7/`
+    - `run7.sh`, `out-src.txt`, `out-deployed.txt`: 라우팅 e2e
+    - `cfgdiff.txt`: 설정 검증 비교
+    - `pmdiff*.txt`: pm 비교
+- 운영 프로세스, 그 환경(/proc environ), `config.json`(라벨 키 이름만 읽음), state, logs는 건드리지 않았다. 실제 GitHub와 큐에도 쓰지 않았다.
+- 시험은 모두 임시 폴더, 가짜 GitHub(127.0.0.1), 가짜 rig로 했다. 운영 바이너리는 **복사본**으로 실행했다.
+
+### 1. 테스트
+- gofmt 깨끗, vet ok
+- 루트 8개 패키지 ok, `--- PASS` 58
+- cmd/pm vet ok, PASS 21
+
+### 2. 라우팅 순서(e2e 14건, 현재 소스 빌드와 운영 바이너리 복사본 둘 다)
+
+| # | 라벨 / 담당 | 결과 |
+|---|---|---|
+| 1 | READY, agent:dev | dev 배정 |
+| 2 | + 담당 gh-dev(같은 좌석) | dev 배정 |
+| 3 | agent:reviewer + 담당 gh-dev(다른 좌석) | unrouted: role/assignee conflict |
+| 4 | agent:pm + 매핑 없는 담당 | pm 배정(무시, PM 결정 2) |
+| 5 | agent:dev + agent:pm | unrouted: multiple role labels |
+| 6 | **needs-user** + 역할 충돌 | **held:needs-user**(충돌보다 먼저, PM 결정 3) |
+| 7 | READY 없음 | unrouted |
+| 8 | 역할 없음 + 매핑 담당 | rev 배정(기존 엄격 규칙) |
+| 9 | 역할 없음 + 매핑 없는 담당 | unrouted |
+| 10 | ` ready `, `AGENT:Reviewer `, `p1` | rev 배정, urgent(공백·대소문자 무시) |
+| 11 | `agent: dev`(가운데 공백) | 역할로 보지 않음 → unrouted |
+| 12 | P0 + P1 | unrouted: multiple priority labels |
+| 13 | agent:dev + Agent:Dev | 같은 역할 1개 → dev 배정 |
+| 14 | `Needs-User` | held |
+
+- **그다음 회차:**
+  - #14의 needs-user를 떼자 **create가 1번** 일어났다(pm 배정). 한 번 더 돌려도 create가 늘지 않았다.
+  - 이미 배정된 #1에 역할 변경과 needs-user를, #2에 역할 2개를 붙였다. 둘 다 **새 create 0**이고 원래 row를 유지했다.
+- 운영 바이너리 복사본과 현재 소스 빌드의 출력이 **완전히 같다**(diff 0).
+
+### 3. 라벨 비교 규칙
+- orchestrator `core.LabelEq`와 cmd/pm `sameLabel`은 같은 식이다: `strings.EqualFold(TrimSpace(a), TrimSpace(b))`.
+  - READY, 역할, 우선순위, needs-user 모두 이 함수를 거친다(코드 확인 + e2e #10·#11·#13·#14).
+- 차이 하나: orchestrator는 우선순위·역할 라벨을 설정에서 읽고, cmd/pm은 P0–P2와 agent:dev/reviewer/pm을 코드에 고정한다. 운영 설정이 같은 값(아래)이라 지금은 일치한다. 설정을 바꾸면 pm도 함께 바꿔야 한다.
+- cmd/pm은 READY에 우선순위 라벨 '정확히 1개'를 요구한다. orchestrator는 없으면 routine으로 둔다. pm이 더 엄격할 뿐 충돌은 아니다.
+
+### 4. 운영 바이너리
+- **실행 중 PID 414955**(19:03:14 시작)의 실행 파일 = 디스크의 `bin/orchestrator`(sha256 앞 16자 `8a49a62da375a246`, `/proc/414955/exe`와 같음). SPEC에 적힌 PID 401655는 이미 없다.
+- `bin/orchestrator.new`는 없다. dev EVIDENCE에 따르면 bin/ 밖으로 옮겼다.
+- **현재 소스와의 차이(orchestrator):**
+  - 같은 플래그로 다시 빌드했다(`-trimpath`, `CGO_ENABLED=0`). sha가 `80008382…`로 달라 바이트는 다르다.
+  - 19:02:46 빌드 뒤에 바뀐 소스는 `internal/config/config.go`(19:02:51)와 테스트뿐이다.
+  - 읽을 수 있는 문자열 차이는 0이다.
+  - **동작 차이는 설정 검증 1곳뿐임을 확인했다**(`cfgdiff.txt`): 역할 라벨 키가 우선순위 라벨과 대소문자·공백만 다를 때(`p1`, ` P1 `), 새 소스는 거부하고 운영 바이너리는 통과시킨다.
+    - 정확히 같은 경우(`P1`)와 대소문자 중복 역할 키는 둘 다 거부한다.
+    - 운영 config의 키는 `agent:dev`, `agent:reviewer`, `agent:pm`, 우선순위는 `P0`, `P1`, `P2`다. 둘 다 정상으로 읽는다. **영향 없음.**
+  - 라우팅 e2e 14건의 동작도 같다.
+- **`bin/pm`(19:02:46)은 최신 소스와 다르다.** 소스가 19:05:32에 바뀌었다. 동작 차이(`pmdiff2.txt`):
+
+  | 이슈 라벨 | 운영 bin/pm | 현재 소스 pm | orchestrator가 실제로 하는 일 |
+  |---|---|---|---|
+  | ` agent:DEV `, `agent:pm`, P1 | READY 됨 | 안 됨(역할 2개) | unrouted(역할 2개) |
+  | `Agent:Dev `, `p2` + 담당 | 안 됨(우선순위 0개) | 됨 | 배정 |
+  | ` p0 `, `P1`, agent:dev | READY 됨 | 안 됨(우선순위 2개) | unrouted(우선순위 2개) |
+  | `Needs-User ` | 경고 없음 | 'orchestrator가 보류한다' 안내 | held |
+
+  - 운영 `bin/pm`은 옛 라벨 비교(대소문자·공백 구분)를 쓴다. 그래서 orchestrator와 판단이 엇갈린다.
+  - 결과는 안전한 쪽이다. 잘못 배정되지는 않고, unrouted나 held로 멈춘다. 하지만 PM이 'READY 됨'을 보고도 배정이 안 되는 경우가 생긴다.
+  - **권고:** 현재 소스로 `bin/pm`을 다시 빌드한다(외부 조정자 소유). `bin/orchestrator`는 다시 빌드하지 않아도 운영에 영향이 없다. 다음 교체 때 함께 맞추면 된다.
+
+### 남은 것
+- race는 여전히 미실행이다.
+- 실제 GitHub 라벨 응답 형식은 가짜 서버로만 확인했다.
+
+## pm handoff(인계 댓글 + 역할 교체) 검증 (2026-11-25, row `qitem-20261125124028-f13e5449`) — **통과. 결함 없음, 사소한 권고 3개**
+
+- 증거는 `docs/review-evidence/handoff/`에 있다.
+  - `run_pm.sh`, `out-pm.txt`: pm e2e 23건.
+  - `run_orch.sh`, `out-orch.txt`: orchestrator 흐름.
+  - `fake_gh_h.py`: 상태가 있는 가짜 GitHub. 고장을 주입할 수 있다.
+  - `foreign.py`: 다른 호스트 역할을 하는 서버.
+  - `tests.txt`: 테스트와 재빌드 결과.
+  - `w-*/`: 요청 기록과 최종 상태.
+- 운영 `bin/pm`과 `bin/orchestrator`는 **복사본**으로 돌렸다. 가짜 GitHub(127.0.0.1)와 가짜 rig, 임시 state를 썼다.
+- 운영 프로세스, config, state, logs, 실제 GitHub, 실제 큐는 건드리지 않았다.
+
+### 1. 중복 방지와 복구 (운영 bin/pm 922065d8 → 가짜 GitHub)
+
+| # | 상황 | 1회차 | 다시 실행 |
+|---|---|---|---|
+| 1 | 정상 인계 dev→reviewer | 쓰기 3(댓글, 라벨 추가, 라벨 제거), exit 0 | 쓰기 0. 앞뒤 공백만 다른 내용도 쓰기 0 |
+| 2 | 댓글은 저장됐는데 응답이 502 | exit 1, 라벨 그대로, '결과 불명일 수 있다' 안내 | 댓글 **1개 유지**, 라벨 교체 완료 |
+| 3 | 댓글은 저장됐는데 응답 없이 연결 끊김(EOF) | exit 1, 라벨 그대로 | 댓글 1개, 라벨 교체 완료 |
+| 4 | 라벨 추가 500 | exit 1, 댓글 1개, 라벨 그대로 | 댓글 1개, 라벨 교체 완료 |
+| 5 | 옛 라벨 제거 500 | exit 1, **역할 2개 중간 상태** | 남은 쓰기 1(제거)로 완료 |
+| 6 | 다른 내용으로 두 번 / 같은 내용인데 대상이 다름 | 댓글 2개 / 3개(다른 인계로 본다, 명세대로) | — |
+| 7 | 댓글 150개 뒤에 인계 | 표식이 2쪽에 놓인다 | `page=2`까지 읽고 **쓰기 0** |
+| 8 | 다음 쪽 링크가 다른 호스트 | exit 1, **쓰기 0**. 그 호스트로 요청 0 | — |
+| 11 | 댓글 목록 500 | exit 1, 쓰기 0('아무것도 바꾸지 않았다') | — |
+| 12 | 댓글 2001개(20쪽 초과) | exit 1, 쓰기 0(추측하지 않고 멈춤) | — |
+| 10 | DRY-RUN(토큰 있음/없음) | 쓰기 0, 댓글 본문 미리 보기 출력 | — |
+| 13 | `--to Reviewer`, `--to qa`, note 없음, note가 8000바이트 초과, 토큰 없이 `--apply` | 모두 exit 2, 쓰기 0 | — |
+
+- 순서는 명세대로다: 댓글 → 새 라벨 추가 → 옛 라벨 제거. 표식은 (repo, 이슈, 대상 역할, 앞뒤 공백을 뺀 내용)의 해시다. 이전 역할은 표식에 들어가지 않아서 중간 상태에서 다시 실행해도 같은 표식이 된다.
+- 댓글 본문에는 '이전 → 새 역할', 사유와 남은 일, 다음 단계(redispatch), 숨은 표식이 들어간다.
+
+### 2. 중간 상태(역할 2개)를 orchestrator는 배정하지 않는다 (운영 bin/orchestrator 8a49a62d 복사본)
+- 처음부터 agent:dev와 agent:reviewer가 함께 붙은 #2: `unrouted: multiple role labels`, create 0.
+- dev에 배정된 #1에서 라벨 제거를 실패시켜 역할 2개로 멈췄다. 이때 run의 새 create는 0이다. 원래 row를 유지한다.
+- redispatch 뒤 다음 run 전에 다시 역할 2개가 되면: `unrouted`, create 0. 역할을 하나로 고친 다음 run에서 create가 1번 일어났다.
+
+### 3. 인계 뒤 흐름
+- **이전 row가 열려 있으면 거부한다.** pending, in-progress, parked, blocked 모두 `redispatch` exit 1이고 '열린 row를 먼저 닫으라'고 안내한다. 라벨이 바뀌어도 run은 자동으로 다시 배정하지 않는다(create 0).
+- **terminal(done)이면** `redispatch`가 `-r1` 예약을 한다. 그 뒤 run 3회에서 create는 **정확히 1번**, 좌석은 **rev@rig**(새 역할)였다. 다시 redispatch하면 새 row가 열려 있어 거부한다.
+- 한 번 더(reviewer→pm, r1 done) 인계하자 `-r2`가 **pm@rig**에 1번 배정됐다.
+- 가짜 rig 호출 23회 모두 좌석 환경변수와 토큰 환경변수가 없었다.
+
+### 4. 토큰과 다른 호스트
+- 모든 pm 출력(47줄)에 토큰 문자열은 0회 나왔다.
+- 가짜 GitHub는 토큰 요청 109회를 받았다. 토큰 없는 2회는 토큰 없는 DRY-RUN이다.
+- 다음 쪽 링크가 다른 호스트를 가리키면 따라가지 않고 오류로 멈춘다(#8).
+- 이슈 조회가 다른 호스트로 307 리다이렉트되면(#9) Go가 따라가지만 **Authorization은 떼고 보낸다**(foreign.log: `auth_present:false`).
+
+### 5. 바이너리
+- `bin/pm` sha256은 `922065d8b9339f76…`이다. 현재 소스를 같은 플래그(`CGO_ENABLED=0 -trimpath`)로 다시 빌드한 결과와 **바이트까지 같다**. 즉 운영 pm이 최신 소스다(앞 검증의 '옛 빌드' 문제는 해결됐다).
+- `--help`에 handoff가 나온다.
+- cmd/pm: gofmt 깨끗, vet ok, `--- PASS` 25/25.
+
+### 권고(모두 사소함, 결함 아님)
+1. **다른 호스트로 리다이렉트된 응답을 그대로 쓴다(#9).** 토큰은 새지 않는다. 하지만 다른 호스트가 준 이슈 내용으로 '이전 역할'을 적었다(이 시험에서는 '(역할 없음)'). 댓글 목록 조회가 리다이렉트되면 표식을 못 찾아 댓글이 중복될 수도 있다. 페이지 링크처럼 `http.Client.CheckRedirect`에서 다른 호스트를 거부하면 일관된다. 실제 api.github.com에서는 일어날 가능성이 낮다.
+2. **이미 끝난 인계를 다시 실행하면 출력이 혼란스럽다.** 'agent:reviewer → agent:reviewer'라고 찍힌다. 쓰기가 0이니 동작은 맞다. 다만 '이미 agent:reviewer다'처럼 출력하는 편이 낫다. 같은 역할로 다른 내용을 넘기면 'X → X' 댓글이 달리는데, 추가 설명으로 쓸 수 있으니 막을 필요는 없다.
+3. **'8000자 이하'는 실제로 바이트 기준이다**(`len(text)`). 한글은 약 2666자에서 거부된다. 문구를 '8000바이트'로 고치거나 `utf8.RuneCountInString`으로 세면 된다.
+4. 그대로 남은 것: race는 미실행이다(cgo 없음). 실제 GitHub의 댓글 페이지 응답과 리다이렉트 동작은 가짜 서버로만 확인했다.

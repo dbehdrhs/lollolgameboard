@@ -83,6 +83,30 @@
 1. 담당자가 여러 명이면 그중 하나만 매핑되어 있어도 **unrouted를 유지한다**(엄격). READY 규칙(`cmd/pm`)이 담당자를 정확히 1명으로 요구하므로 흐름과 맞다.
 2. drvfs(/mnt/c)는 0600 권한을 무시한다. 상태 파일과 로그에는 토큰이 없고(저장하지 않고, 로그에서는 지운다) 이 PC는 1인용이라 **기본 state_dir는 프로젝트 안에 그대로 둔다.** 공유 PC로 쓸 때는 README 안내대로 Linux 경로(예: ~/.local/state/agent-orchestrator)를 쓴다.
 
+## 역할 라벨 라우팅 (사용자 승인, 2026-11-25, qitem-20261125100014-30815cbc6866cd56)
+- **READY는 그대로 '배정 승인'이다.** READY가 없으면 배정하지 않는다.
+- 역할 라벨로 좌석을 정한다(설정 `role_label_seats`).
+  - `agent:dev` → `dev-developer@lollolfc`
+  - `agent:reviewer` → `product-reviewer@lollolfc`
+  - `agent:pm` → `pm-lead@lollolfc`
+- 기존 assignee → 좌석 매핑도 계속 쓴다(호환).
+  - 역할 라벨과 assignee가 모두 있고 가리키는 좌석이 같으면 배정한다.
+  - **둘이 다른 좌석을 가리키면 `unrouted`(보류)다.**
+  - 역할 라벨이 2개 이상이어도 `unrouted`다.
+- 이슈에 `needs-user` 라벨이 있으면 READY여도 보류한다(`held:needs-user`). 이 라벨이 떨어지면 다음 회차에 배정한다.
+- 기존 이슈에는 라벨을 붙이지 않는다. 운영자는 저장소 라벨을 만들고 검증하는 것까지만 한다. READY 저장소 라벨은 이미 만들었다(11-25 10:00Z).
+- **운영 중:** orchestrator가 이미 돌고 있다. PID 401655(11-25 18:50 KST 시작), `./bin/orchestrator -config config.json run --interval 5m`, 저장소 dbehdrhs/lollolgameboard, 부모 bash 399004에 토큰 환경변수가 있다.
+  - 재시작할 때 그 셸의 인증 환경을 보존한다.
+  - **재시작은 외부 조정자가 맡는다**(qitem-20261125100043). 인증 정보나 /proc environ은 아무도 출력하지 않는다.
+  - 새 실행 파일은 `bin/orchestrator.new`로 빌드한다. 운영자(외부 조정자)가 같은 셸에서 Ctrl+C로 멈춘 뒤 `mv bin/orchestrator.new bin/orchestrator`를 하고 같은 명령으로 다시 시작한다.
+  - 운영 `config.json`에 `role_label_seats`를 넣는 일은 새 바이너리로 재시작할 때 함께 한다. 지금 돌고 있는 옛 바이너리는 이 필드를 모르기 때문이다. 외부 조정자가 맡는다.
+  - 상태와 잠금은 파일에 남으므로 재시작해도 중복 배정이 생기지 않는다. dev와 PM은 실행 중인 프로세스를 죽이거나 그 환경을 읽지 않는다.
+
+## PM 결정 (11-25 10:10Z, dev 질문 3건 수용)
+1. **라벨 비교:** 앞뒤 공백과 대소문자는 무시하고, 가운데 글자는 정확히 같아야 한다. `AGENT:DEV`는 `agent:dev`와 같고, `agent: dev`는 다르다. READY·우선순위·needs-user에도 같은 규칙을 쓴다. cmd/pm도 같은 규칙으로 맞췄다.
+2. **역할 라벨이 있으면, assignee_seats에 없는 사람 담당자는 무시한다.** 매핑된 담당자가 다른 좌석을 가리킬 때만 충돌로 본다. 역할 라벨이 없으면 기존 엄격 규칙(PM 결정 1)을 따른다.
+3. `needs-user` 보류(held)는 역할 충돌보다 먼저 판정한다.
+
 ## 사용자 결정 필요 (기록, 새로 묻지 않음)
 1. Go 설치 여부. 설치하지 않으면 빌드와 테스트를 실행했다는 증거를 만들 수 없다.
 2. 대상 GitHub 저장소와 토큰 제공 방식

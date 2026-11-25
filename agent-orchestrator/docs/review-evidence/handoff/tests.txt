@@ -1,0 +1,11 @@
+gofmt: []
+vet ok
+25
+ok  	lollolfc.local/agent-orchestrator/cmd/pm	0.021s
+922065d8b9339f76
+922065d8b9339f76
+21:40:02 ../../bin/pm
+21:39:21 github.go
+21:39:21 main.go
+21:39:53 main_test.go
+21:39:21 spec.go

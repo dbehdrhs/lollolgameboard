@@ -1,0 +1,47 @@
+#1 인계: agent:dev → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1
+#1 인계 댓글은 이미 있다(다시 달지 않는다)
+#1 인계: agent:reviewer → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1
+#1 인계 댓글은 이미 있다(다시 달지 않는다)
+#1 인계: agent:reviewer → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1
+오류: github POST /repos/OWNER/REPO/issues/2/comments: HTTP 502: Bad Gateway (결과 불명일 수 있다: 같은 명령을 다시 실행하면 댓글 중복 없이 이어서 한다)
+#2 인계 댓글은 이미 있다(다시 달지 않는다)
+#2 인계: agent:dev → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2
+오류: github POST /repos/OWNER/REPO/issues/3/comments: Post "http://127.0.0.1:18811/repos/OWNER/REPO/issues/3/comments": EOF (결과 불명일 수 있다: 같은 명령을 다시 실행하면 댓글 중복 없이 이어서 한다)
+#3 인계 댓글은 이미 있다(다시 달지 않는다)
+#3 인계: agent:dev → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 3
+오류: 역할 라벨 교체 실패(댓글은 남았다; 같은 명령을 다시 실행하면 이어서 한다): github POST /repos/OWNER/REPO/issues/4/labels: HTTP 500: label add failed
+#4 인계 댓글은 이미 있다(다시 달지 않는다)
+#4 인계: agent:dev → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 4
+오류: 역할 라벨 교체 실패(댓글은 남았다; 같은 명령을 다시 실행하면 이어서 한다): github DELETE /repos/OWNER/REPO/issues/5/labels/agent:dev: HTTP 500: label delete failed
+#5 인계 댓글은 이미 있다(다시 달지 않는다)
+#5 인계: agent:dev, agent:reviewer → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 5
+#6 인계: agent:dev → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 6
+#6 인계: agent:reviewer → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 6
+#6 인계: agent:reviewer → agent:pm
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 6
+#7 인계: agent:dev → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 7
+#7 인계 댓글은 이미 있다(다시 달지 않는다)
+#7 인계: agent:reviewer → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 7
+오류: 인계 댓글 중복 확인 실패(아무것도 바꾸지 않았다): pagination link points to another host; refusing to follow
+#9 인계: (역할 없음) → agent:reviewer
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 9
+DRY-RUN POST /repos/OWNER/REPO/issues/10/comments {"body":"**인계** agent:dev → agent:reviewer\n\n**사유 / 남은 일**\n구현 끝. 남은 일: 독립 검증(e2e)\n\n다음: 이전 큐 row가 끝난 뒤(terminal) `orchestrator redispatch 10`로 새 좌석에 배정한다.\n\n\u003c!-- pm-handoff: d3ad4ada8320cbdc --\u003e\n"}
+DRY-RUN POST /repos/OWNER/REPO/issues/10/labels {"labels":["agent:reviewer"]}
+DRY-RUN DELETE /repos/OWNER/REPO/issues/10/labels/agent:dev 
+오류: 인계 댓글 중복 확인 실패(아무것도 바꾸지 않았다): github GET /repos/OWNER/REPO/issues/11/comments?per_page=100: HTTP 500: boom
+오류: 인계 댓글 중복 확인 실패(아무것도 바꾸지 않았다): more than 20 pages of comments; refusing to guess
+handoff에는 --issue와 --to dev|reviewer|pm이 필요하다
+handoff에는 --issue와 --to dev|reviewer|pm이 필요하다
+handoff에는 인계 사유/남은 일(--note 또는 --note-file, 8000자 이하)이 필요하다
+handoff에는 인계 사유/남은 일(--note 또는 --note-file, 8000자 이하)이 필요하다

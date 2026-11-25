@@ -23,7 +23,7 @@
 .pitch .auto-layer{position:absolute;inset:0;z-index:2;pointer-events:none}
 .auto-marker{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:50%;border:2px solid #ffd34d;background:rgba(255,211,77,.12);box-shadow:0 0 0 1px rgba(20,20,10,.55)}
 .auto-marker.person::after{content:attr(data-label);position:absolute;left:12px;top:-9px;font-size:9px;color:#ffe9a8;text-shadow:0 1px 2px #000;white-space:nowrap}
-.auto-marker.ball{width:9px;height:9px;border:2px solid #ffffff;background:transparent;border-radius:50%;box-shadow:0 0 0 2px rgba(255,64,160,.85)}
+.auto-marker.ball{width:9px;height:9px;border:2px solid #ffffff;background:transparent;border-radius:50%;box-shadow:0 0 0 2px rgba(0,212,255,.85)}
 .auto-marker.est{border-style:dashed;border-color:#b9b9b9;background:transparent;opacity:.7}
 .auto-marker.legend{position:relative;display:inline-block;transform:none;margin-right:5px;vertical-align:middle}
 .auto-marker.legend::after{content:none}
@@ -46,7 +46,7 @@
 .auto-view .av-center{position:absolute;transform:translate(-50%,-50%);color:#ffe9a8;font-size:16px;line-height:1;text-shadow:0 1px 2px #000}
 .pitch.auto-view-on #camera-mask{display:none}
 .auto-marker.interp{border-style:dotted;background:transparent;opacity:.75}
-.auto-marker.ball.interp{box-shadow:0 0 0 2px rgba(255,64,160,.4);border-style:dotted}
+.auto-marker.ball.interp{box-shadow:0 0 0 2px rgba(0,212,255,.4);border-style:dotted}
 .auto-marker.ball.interp::after{content:'?';position:absolute;left:8px;top:-9px;font-size:9px;color:#ffc0e0;text-shadow:0 1px 2px #000}
 .auto-marker.pending{border-color:#ff9f60}
 .auto-marker.pending::after{color:#ffc79e!important}
@@ -106,7 +106,7 @@
 
 .speed-table{border-collapse:collapse;font-size:12px;margin:4px 8px 4px 0}.speed-table td,.speed-table th{border:1px solid rgba(255,255,255,.15);padding:2px 6px;text-align:right}.speed-table th{font-weight:600}
 
-.auto-marker.ball.low{border-style:dashed;opacity:.55;box-shadow:0 0 0 2px rgba(255,64,160,.45)}
+.auto-marker.ball.low{border-style:dashed;opacity:.55;box-shadow:0 0 0 2px rgba(0,212,255,.45)}
 
 .field-fan{fill:none;stroke:rgba(120,230,140,.85);stroke-width:.35}
 .field-marker.field-adj{outline:1px dashed rgba(255,255,255,.8);outline-offset:1px}

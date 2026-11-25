@@ -1,0 +1,14 @@
+pm-deployed #1: READY 점검: 됨 
+pm-deployed #2: READY 점검: 안 됨   - 우선순위 라벨(P0/P1/P2)이 정확히 1개여야 한다(지금 0개) 
+pm-deployed #3: READY 점검: 안 됨   - 우선순위 라벨(P0/P1/P2)이 정확히 1개여야 한다(지금 0개) 
+pm-deployed #4: READY 점검: 됨 
+pm-deployed #5: READY 점검: 안 됨   - 역할 라벨 1개 또는 담당자 정확히 1명이 필요하다(역할 0개, 담당 0명) 
+pm-deployed #6: READY 점검: 안 됨   - 역할 라벨 1개 또는 담당자 정확히 1명이 필요하다(역할 0개, 담당 2명) 
+pm-deployed #7: READY 점검: 됨 
+pm-src #1: READY 점검: 안 됨   - 역할 라벨(agent:dev/reviewer/pm)은 1개만 붙인다(지금 2개) 
+pm-src #2: READY 점검: 됨 참고:   - 역할 라벨과 담당자가 함께 있다. 두 좌석이 다르면 orchestrator가 unrouted로 보류한다 
+pm-src #3: READY 점검: 안 됨   - 우선순위 라벨(P0/P1/P2)이 정확히 1개여야 한다(지금 0개) 
+pm-src #4: READY 점검: 안 됨   - 우선순위 라벨(P0/P1/P2)이 정확히 1개여야 한다(지금 2개) 
+pm-src #5: READY 점검: 안 됨   - 역할 라벨 1개 또는 담당자 정확히 1명이 필요하다(역할 0개, 담당 0명) 
+pm-src #6: READY 점검: 안 됨   - 역할 라벨 1개 또는 담당자 정확히 1명이 필요하다(역할 0개, 담당 2명) 
+pm-src #7: READY 점검: 됨 

@@ -144,6 +144,11 @@ export function teamName(team, ours, names = null) {
   }
   return team === 'gk' ? '골키퍼 후보(팀 모름)' : team === 'other' ? '기타(심판·코치 등)' : '불명';
 }
+// 사용자가 지정한 팀 이름(project.teams.names)이 자료 이름(teams-qN.json names)보다 앞선다. 키(team1/team2)는 그대로.
+export function mergeTeamNames(dataNames, userNames) {
+  if (!userNames) return dataNames ?? null;
+  return {...(dataNames || {}), ...Object.fromEntries(Object.entries(userNames).filter(([, v]) => typeof v === 'string' && v))};
+}
 export function teamTitle(t, ours, names = null) {
   if (!t) return '';
   const n = x => teamName(x, ours, names);
@@ -232,6 +237,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
     const objs = hit ? objectsFor(hit.seg, frame, prefs) : [];
     const useTeams = visible && prefs.teamColor && prefs.trackMode === 'base';
     const tstate = useTeams ? getTeams() : null, tdoc = useTeams ? teamsDocFor(q) : null, ours = tstate?.settings?.ours ?? null;
+    const tnames = mergeTeamNames(tdoc?.names, tstate?.settings?.names);
     if (useTeams && tstate?.settings?.colors) for (const [k, c] of Object.entries(tstate.settings.colors)) pitch.style.setProperty(`--team-${k}`, c);
     const teamInfo = new Map();
     layer.replaceChildren(...objs.map(o => {
@@ -251,7 +257,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
         : o.src === 'est' ? `추정(추적 예측, 관측 아님 · ${where}) · 추적 ${o.id}`
         : o.k === 'b' ? ballTitle(o)
         : `자동 검출 사람 · 박스 하단 중앙(근사)${t ? '' : ' · 역할·팀 미지정'}${o.id != null ? ` · 추적 ${o.id}` : ''}`;
-      if (t) el.title += teamTitle(t, ours, tdoc?.names);
+      if (t) el.title += teamTitle(t, ours, tnames);
       return el;
     }));
     // 2026-11-18 사용자 정정(qitem-20261118124139): 화면 기준 점(판 가운데 사각형)은 작전판에 그리지 않는다. 경기장 좌표 보기만 그린다.
@@ -277,7 +283,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
     if (visible && hit && prefs.ballMode === 'b2t' && !hit.doc.b2t_available) st += ' · 공 B2t 자료 없음(비교 보기 B2로 바꾸면 공이 보임)';
     if (visible && prefs.teamColor) st += prefs.trackMode !== 'base' ? ' · 팀 색은 기본 추적에서만 표시' : tdoc ? ' · 팀 색: 자동 추정(상체 색 군집, 사람 판정 아님) · 추적 번호가 끊기면 같은 사람도 팀이 다시 정해질 수 있음' : ' · 이 쿼터 팀 추정 자료 없음';
     statusEl.textContent = st;
-    renderTeamPanel(useTeams && hit ? {doc: hit.doc, seg: hit.seg, teamInfo, ours, names: tdoc?.names} : null);
+    renderTeamPanel(useTeams && hit ? {doc: hit.doc, seg: hit.seg, teamInfo, ours, names: tnames} : null);
     if (badgeEl) { const b = visible ? optionBadge(prefs) : ''; badgeEl.textContent = b; badgeEl.hidden = !b; }
   }
 

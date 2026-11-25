@@ -44,6 +44,14 @@ type Orchestrator struct {
 	// SeatIdentity is the managed-seat identity of the calling shell
 	// (OPENRIG_SESSION_NAME), empty in an external shell.
 	SeatIdentity string
+
+	// Comments lists handoff comments for automatic rounds (#19). nil turns
+	// automatic rounds off (manual redispatch only).
+	Comments ghclient.CommentLister
+	// Labels writes READY → in-progress label swaps. nil = label sync off
+	// (no write token configured).
+	Labels     ghclient.LabelWriter
+	labelReady bool
 }
 
 // ErrSeatIdentity: running inside a managed seat whose identity differs
@@ -68,13 +76,17 @@ type Report struct {
 	Fetched    int
 	Dispatched int
 	Unrouted   int
+	Held       int
 	Failed     int
+	Rounds     int    // automatic handoff rounds created this cycle
+	LabelSync  int    // READY → in-progress swaps this cycle
 	Plans      []Plan // dry-run decisions
 }
 
 // Plan is one dry-run decision.
 type Plan struct {
 	Key, QitemID, Seat, Priority, Reason, Current string
+	Held                                          bool
 }
 
 func (o *Orchestrator) now() time.Time {
@@ -196,7 +208,7 @@ func (o *Orchestrator) dryRun(ctx context.Context) (Report, error) {
 			p.QitemID = e.QitemID
 		}
 		d := Route(o.Cfg, iss)
-		p.Seat, p.Priority, p.Reason = d.Seat, d.Priority, d.Reason
+		p.Seat, p.Priority, p.Reason, p.Held = d.Seat, d.Priority, d.Reason, d.Held
 		if p.QitemID == "" && d.Reason == "" {
 			p.QitemID = QitemID(iss.Owner, iss.Repo, iss.Number, 0)
 		}
@@ -229,6 +241,10 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 	// visible: issues confirmed open+READY in THIS poll, with their current
 	// routing. Only these may receive a create.
 	visible := map[string]Decision{}
+	visIss := map[string]ghclient.Issue{}
+	for _, e := range st.Issues {
+		o.baseline(e)
+	}
 
 	for _, iss := range issues {
 		if ctx.Err() != nil {
@@ -240,6 +256,7 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 		}
 		d := Route(o.Cfg, iss)
 		visible[key] = d
+		visIss[key] = iss
 		e := st.Issues[key]
 		now := o.now()
 		if e == nil {
@@ -256,6 +273,14 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 		case e.State == store.Dispatching || (e.State == store.Pending && e.Payload != nil):
 			continue // resumed in the pass below, with guards
 		}
+		if d.Held {
+			if e.State != store.Held {
+				o.Log.Log(logx.Info, "held", key, "label "+d.Reason+" present; waiting for removal", nil)
+			}
+			e.State, e.Reason, e.UpdatedAt = store.Held, "held:"+d.Reason, now
+			rep.Held++
+			continue
+		}
 		if d.Reason != "" {
 			if e.State != store.Unrouted || e.Reason != d.Reason {
 				o.Log.Log(logx.Warn, "unrouted", key, d.Reason, nil)
@@ -265,14 +290,13 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 			continue
 		}
 		id := QitemID(iss.Owner, iss.Repo, iss.Number, e.Generation)
-		e.Seat, e.Priority, e.QitemID, e.Reason = d.Seat, d.Priority, id, ""
-		tags := append([]string{}, o.Cfg.Tags...)
-		tags = append(tags, "source:agent-orchestrator")
-		e.Payload = &rigq.CreateRequest{
-			QitemID: id, Source: o.Cfg.SourceSession, Destination: d.Seat, Priority: d.Priority,
-			Summary: Summary(iss), Body: BuildBody(iss, key, id, e.Generation),
-			Tags: tags, Mission: o.Cfg.Mission,
+		e.Seat, e.Priority, e.QitemID, e.Reason, e.Wait = d.Seat, d.Priority, id, "", ""
+		e.Payload = o.payload(iss, e, d, id)
+		via := "initial"
+		if e.Generation > 0 {
+			via = "redispatch"
 		}
+		recordRound(e, via, now)
 		e.State, e.Attempts, e.UpdatedAt = store.Pending, 0, now
 		if err := save(); err != nil {
 			return rep, err
@@ -299,6 +323,29 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 	}
 
 	o.track(ctx, st)
+
+	// Rounds (#19): label sync for claimed rounds, then the next round for
+	// finished ones. Both only for dispatched entries.
+	for _, e := range st.Sorted() {
+		if ctx.Err() != nil || e.State != store.Dispatched {
+			continue
+		}
+		d, vis := visible[e.Key]
+		if ferr == nil { // a failed listing must not look like "READY removed"
+			rep.LabelSync += o.syncLabels(ctx, e, visIss[e.Key], vis, d)
+		}
+		if !vis {
+			e.Wait = ""
+			continue
+		}
+		before := len(e.Rounds)
+		if err := o.nextRound(ctx, visIss[e.Key], e, d, save); err != nil {
+			return rep, err
+		}
+		if len(e.Rounds) > before {
+			rep.Rounds++
+		}
+	}
 	for _, e := range st.Issues {
 		switch e.State {
 		case store.Dispatched:
@@ -316,6 +363,17 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 		return rep, ferr
 	}
 	return rep, ctx.Err()
+}
+
+// payload builds the create request for one round.
+func (o *Orchestrator) payload(iss ghclient.Issue, e *store.Entry, d Decision, id string) *rigq.CreateRequest {
+	tags := append([]string{}, o.Cfg.Tags...)
+	tags = append(tags, "source:agent-orchestrator")
+	return &rigq.CreateRequest{
+		QitemID: id, Source: o.Cfg.SourceSession, Destination: d.Seat, Priority: d.Priority,
+		Summary: Summary(iss), Body: BuildBody(iss, e.Key, id, e.Generation),
+		Tags: tags, Mission: o.Cfg.Mission,
+	}
 }
 
 type cycleStartKey struct{}
@@ -344,6 +402,8 @@ func (o *Orchestrator) resume(ctx context.Context, e *store.Entry, visible map[s
 	switch {
 	case !ok:
 		hold = "not READY/visible in this poll; create withheld (show-only)"
+	case d.Held:
+		hold = "now held:" + d.Reason + "; create withheld until the label is removed"
 	case d.Reason != "":
 		hold = "now unrouted (" + d.Reason + "); create withheld"
 	case e.Payload == nil:
@@ -367,6 +427,7 @@ func (o *Orchestrator) markDispatched(e *store.Entry, row rigq.Row, via string) 
 	e.State, e.Reason, e.LastError = store.Dispatched, "", ""
 	e.DispatchedAt, e.CheckedAt, e.UpdatedAt = now, now, now
 	e.QueueState, e.ClosureReason, e.ClosureRequiredAt = row.State, row.ClosureReason, row.ClosureRequiredAt
+	noteRound(e)
 	f := map[string]string{"qitem_id": e.QitemID, "seat": e.Seat, "priority": e.Priority, "via": via, "attempts": strconv.Itoa(e.Attempts)}
 	if row.DestinationSession != "" && e.Seat != "" && row.DestinationSession != e.Seat {
 		o.Log.Log(logx.Warn, "destination_mismatch", e.Key, "row destination differs from routed seat", map[string]string{"row": row.DestinationSession, "seat": e.Seat})
@@ -478,6 +539,7 @@ func (o *Orchestrator) track(ctx context.Context, st *store.State) {
 			}
 			e.QueueState, e.ClosureReason, e.ClosureRequiredAt = r.Row.State, r.Row.ClosureReason, r.Row.ClosureRequiredAt
 			e.CheckedAt = now
+			noteRound(e)
 		case rigq.NotFound:
 			if e.QueueState != "missing" {
 				o.Log.Log(logx.Warn, "queue_row_missing", e.Key, "dispatched row not found by rig queue show", map[string]string{"qitem_id": e.QitemID})
@@ -500,6 +562,19 @@ func (o *Orchestrator) track(ctx context.Context, st *store.State) {
 				map[string]string{"qitem_id": e.QitemID, "queue_state": e.QueueState})
 		}
 		e.Overdue = overdue
+	}
+}
+
+// noteRound mirrors the queue state onto the current round and records
+// whether the seat actually started (claimed) it.
+func noteRound(e *store.Entry) {
+	r := currentRound(e)
+	if r == nil {
+		return
+	}
+	r.QueueState = e.QueueState
+	if e.QueueState == "in-progress" || rigq.Terminal(e.QueueState) {
+		r.Started = true
 	}
 }
 
@@ -626,6 +701,9 @@ func (o *Orchestrator) RedispatchCtx(ctx context.Context, arg string) (string, e
 			e.PrevQitemIDs = append(e.PrevQitemIDs, e.QitemID)
 		}
 		e.Generation++
+		// Manual and automatic dispatch must not both act on the same
+		// handoff: every handoff comment made up to now counts as consumed.
+		e.HandoffBaselineAt, e.Wait = o.now(), ""
 		e.State, e.Reason, e.Payload, e.QitemID = store.Pending, "", nil, ""
 		e.Attempts, e.LastError, e.QueueState, e.ClosureReason, e.ClosureRequiredAt, e.Overdue = 0, "", "", "", "", false
 		e.DispatchedAt, e.UpdatedAt = time.Time{}, o.now()

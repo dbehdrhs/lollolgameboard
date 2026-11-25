@@ -18,6 +18,7 @@ import (
 // Issue states.
 const (
 	Unrouted    = "unrouted"
+	Held        = "held" // READY but carries needs-user; re-evaluated each poll
 	Pending     = "pending"
 	Dispatching = "dispatching"
 	Dispatched  = "dispatched"
@@ -64,10 +65,37 @@ type Entry struct {
 	ClosureRequiredAt string   `json:"closure_required_at,omitempty"`
 	PrevQitemIDs      []string `json:"prev_qitem_ids,omitempty"`
 
+	// Rounds lists every dispatch of this issue in order (initial, auto
+	// handoff rounds, manual redispatch). The last one is the current round.
+	Rounds []Round `json:"rounds,omitempty"`
+	// HandoffSeenID: handoff comments with id <= this are consumed.
+	HandoffSeenID int64 `json:"handoff_seen_id,omitempty"`
+	// HandoffBaselineAt: handoff comments created at or before this are
+	// consumed. Set once for entries dispatched before round tracking existed.
+	HandoffBaselineAt time.Time `json:"handoff_baseline_at,omitempty"`
+	// Wait explains why a dispatched issue gets no next round yet.
+	Wait string `json:"wait,omitempty"`
+
 	FirstSeen    time.Time `json:"first_seen"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	DispatchedAt time.Time `json:"dispatched_at,omitempty"`
 	CheckedAt    time.Time `json:"checked_at,omitempty"`
+}
+
+// Round is one dispatch of an issue to a seat.
+type Round struct {
+	N          int       `json:"n"`                    // 1-based
+	Prev       string    `json:"prev,omitempty"`       // previous round's qitem id
+	PrevSeat   string    `json:"prev_seat,omitempty"`  // previous round's seat
+	Via        string    `json:"via"`                  // initial | handoff | redispatch
+	CommentID  int64     `json:"comment_id,omitempty"` // handoff comment that opened it
+	To         string    `json:"to,omitempty"`         // role label named by the handoff
+	Seat       string    `json:"seat"`
+	QitemID    string    `json:"qitem_id"`
+	At         time.Time `json:"at"`
+	QueueState string    `json:"queue_state,omitempty"`
+	Started    bool      `json:"started,omitempty"`    // row seen in-progress or later
+	LabelSync  string    `json:"label_sync,omitempty"` // "" | done | skipped:<why>
 }
 
 // State is the whole file.

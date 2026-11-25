@@ -33,3 +33,5 @@ agent-orchestrator/.gocache/
 agent-orchestrator/cmd/pm/pm
 agent-orchestrator/cmd/orchestrator/orchestrator
 *.ckpt
+# orchestrator 운영 설정(로컬)
+agent-orchestrator/config.json

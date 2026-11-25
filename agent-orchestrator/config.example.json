@@ -3,6 +3,13 @@
   "github_api": "https://api.github.com",
   "token_env": "ORCH_GITHUB_TOKEN",
   "ready_label": "READY",
+  "write_token_env": "ORCH_GITHUB_WRITE_TOKEN",
+  "in_progress_label": "progress",
+  "role_label_seats": {
+    "agent:dev": "dev-developer@lollolfc",
+    "agent:reviewer": "product-reviewer@lollolfc",
+    "agent:pm": "pm-lead@lollolfc"
+  },
   "assignee_seats": {
     "gh-user-dev": "dev-developer@lollolfc",
     "gh-user-reviewer": "product-reviewer@lollolfc"

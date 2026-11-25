@@ -1,0 +1,20 @@
+## pm-deployed show (agent:dev + 'Needs-User ')
+  #12 t
+  상태: open
+  담당: 
+  라벨: P1, agent:dev, Needs-User 
+  READY 점검: 됨
+## pm-deployed ready (dry-run)
+  DRY-RUN POST /repos/OWNER/REPO/issues/12/labels {"labels":["READY"]}
+## pm-src show (agent:dev + 'Needs-User ')
+  #12 t
+  상태: open
+  담당: 
+  라벨: P1, agent:dev, Needs-User 
+  READY 점검: 됨
+  참고:
+    - 'needs-user' 라벨이 있어 READY여도 orchestrator가 보류한다
+## pm-src ready (dry-run)
+  참고:
+    - 'needs-user' 라벨이 있어 READY여도 orchestrator가 보류한다
+  DRY-RUN POST /repos/OWNER/REPO/issues/12/labels {"labels":["READY"]}

@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "issues": {
+    "gh:owner/repo#1": {
+      "key": "gh:owner/repo#1",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 1,
+      "title": "i1",
+      "url": "u",
+      "state": "dispatched",
+      "seat": "pm@rig",
+      "priority": "urgent",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-r2",
+      "generation": 2,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "P1",
+        "agent:pm"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-r2",
+        "source": "orch-src@rig",
+        "destination": "pm@rig",
+        "priority": "urgent",
+        "summary": "GH OWNER/REPO#1: i1",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#1\n\n- 제목: i1\n- URL: u\n- 번호: 1\n- 라벨: READY, P1, agent:pm\n- 담당자: \n- 멱등 키: gh:owner/repo#1 (generation 2)\n- qitemId: qitem-gh-owner-repo-65e817eec8-1-r2\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "pending",
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-1",
+        "qitem-gh-owner-repo-65e817eec8-1-r1"
+      ],
+      "first_seen": "2026-11-25T12:42:56.34365916Z",
+      "updated_at": "2026-11-25T12:42:58.777696398Z",
+      "dispatched_at": "2026-11-25T12:42:58.777696398Z",
+      "checked_at": "2026-11-25T12:42:58.909270225Z"
+    },
+    "gh:owner/repo#2": {
+      "key": "gh:owner/repo#2",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 2,
+      "title": "i2",
+      "url": "u",
+      "state": "unrouted",
+      "reason": "multiple role labels: agent:dev,agent:reviewer",
+      "generation": 0,
+      "attempts": 0,
+      "labels": [
+        "READY",
+        "agent:dev",
+        "agent:reviewer",
+        "P1"
+      ],
+      "first_seen": "2026-11-25T12:42:56.393195251Z",
+      "updated_at": "2026-11-25T12:42:58.879168573Z",
+      "dispatched_at": "0001-01-01T00:00:00Z",
+      "checked_at": "0001-01-01T00:00:00Z"
+    }
+  }
+}

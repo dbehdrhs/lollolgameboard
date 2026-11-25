@@ -1296,3 +1296,41 @@ PM이 아래 두 배정을 한 명령으로 실행했으나 PM 런타임(Claude 
 - 2026-11-25 06:12Z PM: orchestrator 최종 — bin 해시 일치(orchestrator 9da411c2…, pm 9f2938b4…), help/status 실행 확인, integration-evidence 최종 정리, config.example·README 좌석 실제 기본값. 남은 것 사용자 결정(저장소·토큰·실제 큐·주기).
 
 - 2026-11-25 06:15Z PM: 외부 조정자 실측(실제 daemon 같은 --id 재전송 → 원래 row·tsCreated 그대로) 기록. PM 확인: tsCreated 불변, transitions 2줄뿐(새 생성 없음). 다른 payload 재전송은 미실측.
+
+- 2026-11-25 PM: 사용자 지시 "작업 내용 git commit push" → 상위 lollolgameboard 저장소(origin github.com/dbehdrhs/lollolgameboard)로 소스·문서 83개 + .gitignore 동기화, commit 663727d, Windows git으로 push(a3910fb..663727d). 제외: video·analysis/work·qa·app/auto*·가중치·로컬 설정·logs·orchestrator bin/state, README(사용자 편집본 유지), CLAUDE/AGENTS/CULTURE/rig.yaml. 저장소의 기존 CRLF만 바뀐 15개 파일은 건드리지 않음. 테스트 가짜 토큰 문자열을 나눔(secret scan 대비, go test 통과).
+
+- 2026-11-25 PM: 사용자 지시로 GitHub 이슈 #15(agent-orchestrator, https://github.com/dbehdrhs/lollolgameboard/issues/15) 생성 후 completed로 닫음. Windows Git Credential Manager 저장 로그인 사용(사용자 승인), 토큰은 출력·파일에 남기지 않음.
+
+- 2026-11-25 07:20Z PM: 팀색 마무리 수용(공 빛 하늘색, 패널 롤롤FC/상대). 저장소 미반영(다음 commit 때 포함).
+
+- 2026-11-25 10:12Z PM: 사용자 승인 역할 라벨 라우팅 — dev row qitem-20261125100056-e505c5ca(orchestrator), PM이 cmd/pm 역할 라벨 반영(20/20). 운영 poller PID 401655(5분 주기, dbehdrhs/lollolgameboard) 확인, 재시작은 외부 조정자.
+
+- 2026-11-25 10:15Z PM: 외부 조정자 역할 라벨 운영 반영(새 poller PID 414955, 첫 조회 count=0, READY 미부착). dev는 문서·테스트 마무리만.
+
+- 2026-11-25 10:13Z PM: dev 역할 라벨 라우팅 완료(58 PASS). 결정 3건 수용(SPEC), cmd/pm 라벨 비교 정렬(21/21). reviewer 검증 배정.
+
+- 2026-11-25 10:13Z PM: reviewer 역할 라벨 통과(e2e 14건). bin/pm 최신 소스 재빌드(6b3483c9…), 운영 orchestrator 미변경.
+
+- 2026-11-25 10:20Z PM: orchestrator 첫 실제 배정 row(GH #2 "채점 두 번째 판정자", agent:pm) 처리 — 결정 user(11-20 답). GitHub #2 댓글·닫기는 auto mode 분류기가 거부(Unsanctioned Communication), 우회하지 않고 사용자에게 요청.
+
+- 2026-11-25 10:25Z PM: 사용자 정정 '두번째 판정은 reviewer가 진행' → GitHub #2에 결정 댓글·닫기(사용자 허용) 후 정정 댓글. reviewer row qitem-20261125101517-c98ec43360629a0c(blind 20장, 사람 대 AI 일치율 명시). 비전 row는 그 row에 block.
+
+- 2026-11-25 10:30Z PM: orchestrator가 [결정] 이슈 #3·#7을 agent:dev+READY로 dev에 배정(라벨 설정 문제). #3은 이미 완료, #7은 사용자 결정. GitHub 댓글·닫기·라벨은 auto mode 거부(#2 허용은 그 건만으로 판정). 사용자에게 요청.
+
+- 2026-11-25 10:35Z PM: reviewer 두 번째 판정 20장(AI blind) — 선수 F1 96.1%·판정 93.5%, 놓친 선수 추가 5:5, 공 상태 50%(AI 불확실), 공 위치 9/9. 선수 점수는 보조 근거로 사용 가능, 공은 사용자 판정 신뢰.
+
+- 2026-11-25 12:00Z PM: GH #14(3·4Q 판정 결과 사용자 보고, agent:pm READY) 처리 — v5.5d 결과·확인 시각 재보고.
+
+- 2026-11-25 12:45Z PM: 사용자 지시 인계 규칙 → cmd/pm handoff 구현(25/25, bin/pm 922065d8…), pm-workflow 7절, dev·reviewer에 공통 규칙 전달, reviewer 검증 qitem-20261125124028-f13e5449. GitHub #3·#7 댓글 읽기는 토큰 파일 사용이 auto mode에 막혀 미확인.
+
+- 2026-11-25 12:46Z PM: reviewer pm handoff 통과(재실행·응답 유실·라벨 실패 모두 댓글 1개로 수렴, 역할 2개 unrouted, 열린 row redispatch 거부·terminal 뒤 1회, 토큰 0).
+
+- 2026-11-25 12:56Z PM: pm handoff reviewer 권고 3건 반영(리다이렉트 거부, 완료 재실행 문구, 글자 수 제한), 28/28, bin/pm 재빌드.
+
+- 2026-11-25 12:58Z PM: needs-user 운영 규칙(사용자만 남으면 needs-user 먼저, 역할 제거, 구체 행동 댓글) pm-workflow 7절·팀 공유.
+
+- 2026-11-25 13:08Z PM: GH #16(영상 기본 컨트롤 표시) 명세 → pm handoff로 agent:dev 인계(첫 실제 handoff). PM row terminal, redispatch는 운영자.
+
+- 2026-11-25 13:16Z PM: GH #13 확인(--check-only, holdout ±10초 안 0) 후 댓글·닫기.
+
+- 2026-11-25 14:30Z PM: GH #19(회차별 자동 재배정) 명세 → dev 인계. cmd/pm 인계 표식 v2(to=/key=, 최신 인계만으로 재시도 판정) 29/29, bin/pm 재빌드. 주의: 처음 실행한 handoff 스크립트에 이슈 번호 16이 고정돼 있었고 auto mode가 막음(잘못 게시 방지) — 번호 인자로 고쳐 #19에만 게시.

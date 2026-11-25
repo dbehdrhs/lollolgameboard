@@ -133,6 +133,11 @@ test('team: names follow the user choice of our team; badge marks automatic esti
   assert.equal(A.teamName('team1', null), '팀1(색 군집)');
   assert.equal(A.teamName('team1', 'team1'), '우리 팀 · 팀1(색 군집)');
   assert.equal(A.teamName('team2', 'team1'), '상대 팀 · 팀2(색 군집)');
+  // 사용자 지정 이름이 자료 이름보다 앞선다(없으면 자료 이름 그대로).
+  const data = {team1: '롤롤FC(빨강)', team2: '상대(흰색)'};
+  assert.deepEqual(A.mergeTeamNames(data, null), data);
+  assert.deepEqual(A.mergeTeamNames(data, {team1: '우리FC'}), {team1: '우리FC', team2: '상대(흰색)'});
+  assert.equal(A.teamName('team2', null, A.mergeTeamNames(null, {team2: '원스FC'})), '원스FC');
   assert.equal(A.teamName('team1', null, {team1: '롤롤FC(빨강)'}), '롤롤FC(빨강)');
   assert.equal(A.teamName('other', 'team1'), '기타(심판·코치 등)');
   assert.equal(A.teamName('gk', null), '골키퍼 후보(팀 모름)');

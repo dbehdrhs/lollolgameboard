@@ -131,12 +131,31 @@ func nilIfEmpty(s string) any {
 
 func (f *fakeRig) rowCount() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.rows) }
 
-// fakeGH serves a fixed issue list per repo.
+// fakeGH serves a fixed issue list per repo, plus per-issue comments.
 type fakeGH struct {
-	mu     sync.Mutex
-	issues map[string][]ghclient.Issue
-	err    error
-	calls  int
+	mu           sync.Mutex
+	issues       map[string][]ghclient.Issue
+	err          error
+	calls        int
+	comments     map[int][]ghclient.Comment
+	commentCalls int
+	commentErr   error
+}
+
+func (g *fakeGH) ListComments(ctx context.Context, owner, repo string, number int, since time.Time) ([]ghclient.Comment, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.commentCalls++
+	if g.commentErr != nil {
+		return nil, g.commentErr
+	}
+	var out []ghclient.Comment
+	for _, c := range g.comments[number] {
+		if since.IsZero() || !c.CreatedAt.Before(since) {
+			out = append(out, c)
+		}
+	}
+	return out, nil
 }
 
 func (g *fakeGH) ListReady(ctx context.Context, owner, repo, label string) ([]ghclient.Issue, error) {
@@ -146,7 +165,13 @@ func (g *fakeGH) ListReady(ctx context.Context, owner, repo, label string) ([]gh
 	if g.err != nil {
 		return nil, g.err
 	}
-	out := append([]ghclient.Issue(nil), g.issues[owner+"/"+repo]...)
+	var out []ghclient.Issue
+	for _, iss := range g.issues[owner+"/"+repo] {
+		if hasLabel(iss.Labels, label) { // like GitHub's labels= filter
+			iss.Labels = append([]string(nil), iss.Labels...)
+			out = append(out, iss)
+		}
+	}
 	return out, nil
 }
 
@@ -158,12 +183,13 @@ func (g *fakeGH) set(repo string, iss ...ghclient.Issue) {
 
 func testConfig(dir string) *config.Config {
 	c := &config.Config{
-		Repos:         []string{"acme/board"},
-		SourceSession: "orchestrator@lollolfc",
-		AssigneeSeats: map[string]string{"dev-gh": "dev-developer@lollolfc", "rev-gh": "product-reviewer@lollolfc", "dev-alt": "dev-developer@lollolfc"},
-		StateDir:      dir + "/state",
-		LogDir:        dir + "/logs",
-		MaxAttempts:   3,
+		Repos:          []string{"acme/board"},
+		SourceSession:  "orchestrator@lollolfc",
+		AssigneeSeats:  map[string]string{"dev-gh": "dev-developer@lollolfc", "rev-gh": "product-reviewer@lollolfc", "dev-alt": "dev-developer@lollolfc"},
+		RoleLabelSeats: map[string]string{"agent:dev": "dev-developer@lollolfc", "agent:reviewer": "product-reviewer@lollolfc", "agent:pm": "pm-lead@lollolfc"},
+		StateDir:       dir + "/state",
+		LogDir:         dir + "/logs",
+		MaxAttempts:    3,
 	}
 	c.Defaults()
 	c.RigTimeout.Duration = 200 * time.Millisecond

@@ -77,3 +77,105 @@ $ go test -count=1 ./...  → 8개 패키지 ok
 $ go test -count=1 -v ./... | grep -c '^--- PASS'  → 51 (하위 테스트 9개 별도)
 ```
 race는 여전히 실행 불가(gcc 없음).
+
+## 역할 라벨 라우팅 (11-25 10:01Z, qitem-20261125100056-e505c5ca)
+- 설정 `role_label_seats` 추가. `assignee_seats`와 둘 중 하나 이상이면 된다. 대소문자·공백만 다른 중복 키와 READY·`needs-user`·우선순위 라벨과 겹치는 키는 거부한다.
+- `Route` 규칙: READY 필수 → `needs-user`면 `held` → 역할 라벨 2개 이상이면 unrouted → 역할 1개면 그 좌석(매핑된 담당자와 다르면 `role/assignee conflict`, 매핑 없는 담당자는 무시) → 역할 없으면 기존 엄격 담당자 규칙 → 우선순위 충돌.
+- 라벨 비교 규칙(결정): 앞뒤 공백 무시, 대소문자 무시, 가운데 글자는 정확히 일치. 이전에 대소문자만 무시하던 READY·우선순위 비교에도 같은 규칙을 적용했다.
+- 새 상태 `held`. status·dry-run에 `held:needs-user`로 보이고, `run` 요약에 `held=N`이 나온다. 이전 회차에 준비된 payload(pending/dispatching)가 needs-user로 바뀌면 create를 보류한다(show만).
+- dispatched 이슈는 라벨 변경에도 다시 배정하지 않는다(기존 멱등 규칙 그대로, 테스트 추가).
+
+테스트(추가):
+| 항목 | 테스트 |
+|---|---|
+| 역할만(dev/reviewer/pm), assignee만, 둘이 같음, 충돌(1명·일부), 매핑 없는 사람 담당자 무시, 역할 2개(담당자가 있어도), 같은 역할 대소문자 중복, 대소문자·앞뒤 공백, 가운데 공백·구분자 다름, 둘 다 없음, 우선순위 충돌, READY 필수, READY 대소문자·공백 | `core.TestRoleLabelRouting` |
+| assignee_seats 없이 역할만 설정 | `core.TestRoleOnlyConfigWithoutAssigneeSeats`, `config.TestRoleLabelSeatsAloneIsEnough` |
+| 실제 배정 경로(역할→create, 충돌·2개→create 없음) | `core.TestRoleRoutingDispatchesEndToEnd` |
+| needs-user 보류 → 다음 회차에도 보류 → 제거 후 1번만 배정 | `core.TestNeedsUserHeldThenReleased` |
+| 배정 뒤 역할 변경·needs-user 부착·역할 2개에도 재배정 없음 | `core.TestNeedsUserOrRelabelAfterDispatchNeverRedispatches` |
+| 설정 검증(빈 매핑, 빈 좌석, 대소문자 중복, READY·needs-user·우선순위와 겹침) | `config.TestRejects` |
+| config.example.json이 그대로 로드되고 역할 3개를 가짐 | `config.TestExampleConfigLoads` |
+
+```
+컴파일러 /tmp/lollolfc-go.p17Zsyk5/go/bin/go (go1.27.4), GOTOOLCHAIN=local GOPROXY=off,
+GOCACHE/GOMODCACHE = 세션 스크래치(/tmp/claude-1000/…/scratchpad). 프로젝트 안에 .gocache 없음.
+$ gofmt -l .        → 없음
+$ go vet ./...      → 통과
+$ go test -count=1 ./...   → 8개 패키지 ok
+$ go test -count=1 -v ./... | grep -c '^--- PASS'  → 58 (하위 테스트 9개 별도, 기존 51 + 새 7)
+$ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/orchestrator.new ./cmd/orchestrator
+  → ELF 64-bit x86-64, statically linked
+```
+새 바이너리 확인(가짜 GitHub = 127.0.0.1 임시 python 서버, 임시 state/log 폴더, rig_bin=/nonexistent, 운영 config·state 미사용):
+```
+$ orchestrator.new -config <tmp>/config.json run --once --dry-run      (exit 0, state 폴더 생기지 않음, rig 호출 없음)
+#1 agent:dev                              → dispatch  dev-developer@lollolfc
+#2 agent:reviewer + 담당 gh-user-dev      → unrouted: role/assignee conflict: agent:reviewer → product-reviewer@lollolfc, assignee gh-user-dev → dev-developer@lollolfc
+#3 agent:dev + agent:pm                   → unrouted: multiple role labels: agent:dev,agent:pm
+#4 agent:pm + needs-user                  → held:needs-user
+#5 역할 없음, 담당 gh-user-reviewer        → dispatch  product-reviewer@lollolfc
+#6 "Agent:PM " (대소문자·공백)            → dispatch  pm-lead@lollolfc
+$ orchestrator.new -config <tmp>/config.json status   (exit 0, 빈 표)
+```
+운영 상태(11-25 19:03 KST 확인, 읽기 전용: `pgrep -af`의 인자, 파일 시각만 봄):
+- PID 401655는 이미 없었다. 외부 조정자가 PID 414955로 재시작했다. 명령은 `bin/orchestrator -config …/config.json run --interval 5m`. 운영 `config.json`에 `role_label_seats`(agent:dev/pm/reviewer) 키가 있다(키 이름만 확인).
+- 운영 `bin/orchestrator`(19:02:46)는 이번 소스로 빌드됐다. 새 문자열 6종이 모두 들어 있다. 이후 dev가 바꾼 것은 config 검증 1곳(19:02:51, 역할 라벨과 우선순위 라벨이 겹치는지 검사할 때 대소문자·공백 무시)과 테스트 서식뿐이다. 운영 설정(`agent:*`와 `P0–P2`)에는 영향이 없다.
+- PM 지시(10:03Z)에 따라 추가 재시작이나 bin 교체는 하지 않는다. dev가 만든 `bin/orchestrator.new`는 혼동되지 않도록 bin/ 밖(세션 스크래치)으로 옮겼다.
+- 운영 프로세스, 그 환경, config.json, state, logs는 건드리지 않았다. 실제 GitHub·rig 큐는 호출하지 않았다.
+
+## 회차별 자동 배정과 READY → 진행중 라벨 (#19, 2026-11-25)
+명세: GitHub #19(본문 완료 기준, 추가 요구사항 절), PM 인계 댓글 7165129088. dev 확인 요청 댓글 7165332220(쓰기 토큰).
+
+구현:
+- `internal/core/rounds.go` — 인계 v2 표식 파싱, 회차 생성 조건 1–4, 소비 기록(`handoff_seen_id`, `handoff_baseline_at`), 도입 기준선, 라벨 동기화 가드.
+- `core.go`:
+  - 폴링 순서는 track → 라벨 동기화 → 다음 회차다.
+  - redispatch는 그 시점까지의 인계를 소비한다.
+  - 회차 기록(`rounds`)을 남긴다.
+- `route.go` — `HandoffQitemID`(`-h{댓글ID}`, 길이 제한 유지).
+- `store.go` — `Round`(n, prev, prev_seat, via, comment_id, to, seat, qitem_id, at, queue_state, started, label_sync), `wait`.
+- `ghclient/comments.go`:
+  - 댓글 목록(since, 페이지, 같은 origin만 따라감).
+  - 라벨 추가와 제거(404는 성공으로 본다).
+  - 라벨 생성(already_exists는 성공으로 본다).
+- `config` — `write_token_env`, `in_progress_label`(기본 `진행중`)과 그 검증.
+- `main.go`:
+  - 쓰기 토큰이 있을 때만 라벨 쓰기를 켠다.
+  - 자식 rig 프로세스에서 두 토큰을 모두 뺀다.
+  - 로그에서 두 토큰을 모두 가린다.
+  - status에 ROUND·STARTED 열과 대기 사유를 보인다.
+- `cmd/pm`(PM 소유)은 손대지 않았다. 인계 때 진행중 → READY 복원과 `pm start`는 PM이 14:30Z에 넣었다.
+
+| 완료 기준 | 테스트 |
+|---|---|
+| 개발→리뷰→수정 개발→재리뷰: 수동 redispatch 없이 서로 다른 row 4개가 순서대로 생긴다. 매 회차 pending=READY, claim=진행중(역할 유지), 인계=READY 복원. 같은 역할·같은 사유도 새 회차. 재조회해도 늘지 않는다 | `core.TestFourRoundTripWithoutRedispatch` |
+| 일반 댓글·옛 표식·라벨만 편집 → 회차 없음 | `core.TestNoRoundWithoutExplicitHandoff` |
+| 도착 순서(댓글 → row 종료 → 라벨) 무관, 조건이 다 맞는 폴링에서 생성 | `core.TestArrivalOrderDoesNotMatter` |
+| needs-user 대기, READY 철회·닫힘 제외, 다시 열리면 한 번만 생성 | `core.TestRoundWaitsAndExclusions` |
+| 응답 유실·재시작·재조회는 같은 ID. 전송 실패 → failed → retry가 같은 ID로 복구 | `core.TestRoundRecoveryNoDuplicate` |
+| 수동 redispatch와의 경합: redispatch가 인계를 소비함. 자동 row가 열려 있으면 redispatch 거절 | `core.TestRedispatchConsumesHandoff` |
+| 도입 기준선: 옛 state(#17 형태)의 인계를 다시 실행하지 않음. 도입 후 인계는 처리 | `core.TestLegacyBaselineDoesNotReplay` |
+| 지난 회차가 새 회차의 READY를 덮어쓰지 않음, 재시작 후 다시 바꾸지 않음, 떼기 실패는 재시도 | `core.TestLabelSyncGuards` |
+| `pm start`로 이미 진행중이면 쓰지 않음 | `core.TestLabelSyncSkipsManualStart` |
+| 댓글은 row가 끝난 READY 이슈만 조회. 조회 실패 시 대기 사유 | `core.TestCommentsFetchedOnlyWhenDue` |
+| ID 결정성·길이, v2만 인정 | `core.TestHandoffQitemIDDeterministicAndBounded` |
+| GitHub 댓글·라벨 API(인증, since, 페이지, 404/422 처리), 외부 origin 링크 거절 | `ghclient.TestCommentsAndLabelWrites`, `TestCommentsRefuseForeignLink` |
+| 새 설정 검증 | `config.TestRejects`, `TestLoadDefaultsAndRelativeDirs`, `TestExampleConfigLoads` |
+
+```
+$ gofmt -l .  → 없음     $ go vet ./...  → 통과
+$ go test -count=1 ./...  → 8개 패키지 ok, --- PASS 71 / FAIL 0 (core는 -count=3도 통과)
+$ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/orchestrator.new ./cmd/orchestrator
+  → md5 dc8a2c069a01044195006b593ed33058, ELF x86-64 static
+```
+운영 state 사본으로 업그레이드 리허설:
+- 조건: 세션 스크래치 폴더, GitHub 읽기는 dev 토큰. rig는 show만 실제로 부르고 create는 막아 기록하는 래퍼다. 좌석 환경변수를 빼고 두 번 실행했다.
+- 10개 이슈 모두 `round_baseline`이 찍혔다. create 시도 0건, rounds=0이다.
+- #17은 다시 실행되지 않았다.
+- #19는 "인계 댓글 없음(도입 전 인계 댓글 7165129088 to=agent:dev는 기준선으로 소비됨 — 필요하면 redispatch)"로 표시됐다. 명세의 기준선 규칙대로다.
+- 운영 `state/state.json`의 md5는 그대로이고, 운영 `bin/orchestrator`의 md5(bcee49f7…)도 그대로다.
+
+남은 것 / 제약:
+- 라벨 동기화에는 `ORCH_GITHUB_WRITE_TOKEN`(사용자 결정, #19 댓글 7165332220)이 필요하다. 없으면 동기화만 꺼지고, 회차 자동 배정은 읽기 토큰으로 동작한다. 그동안 착수 표시는 `pm start`(수동)로 한다.
+- 교체와 재시작은 외부 조정자가 README '재시작' 절차대로 한다. 운영 프로세스, config.json, state, logs, `bin/orchestrator`는 건드리지 않았다. 실제 GitHub 라벨과 큐에는 쓰지 않았다(dev의 #19 확인 댓글 1건 제외).
+- 시각 비교: 댓글 created_at(GitHub)과 로컬 배정 시각을 비교한다. 자동 회차는 댓글 ID로도 소비를 기록하므로 시계 차이로 중복이 생기지 않는다. since 창에는 10분 여유를 둔다.

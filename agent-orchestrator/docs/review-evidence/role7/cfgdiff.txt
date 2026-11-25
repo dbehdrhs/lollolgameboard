@@ -1,0 +1,24 @@
+a orch-deployed error: config cfg-a.json: role_label_seats[P1]: also a priority label 
+ [exit 1]
+a orch-src      error: config cfg-a.json: role_label_seats[P1]: also a priority label 
+ [exit 1]
+b orch-deployed ISSUE  STATE  SEAT  PRIO  QITEM  TRIES  QUEUE  CLOSURE  NOTE 
+ [exit 0]
+b orch-src      error: config cfg-b.json: role_label_seats[p1]: also a priority label 
+ [exit 1]
+c orch-deployed ISSUE  STATE  SEAT  PRIO  QITEM  TRIES  QUEUE  CLOSURE  NOTE 
+ [exit 0]
+c orch-src      error: config cfg-c.json: role_label_seats[ P1 ]: also a priority label 
+ [exit 1]
+d orch-deployed ISSUE  STATE  SEAT  PRIO  QITEM  TRIES  QUEUE  CLOSURE  NOTE 
+ [exit 0]
+d orch-src      ISSUE  STATE  SEAT  PRIO  QITEM  TRIES  QUEUE  CLOSURE  NOTE 
+ [exit 0]
+e orch-deployed error: config cfg-e.json: role_label_seats: "agent:dev" and "Agent:Dev" are the same label (case/space-insensitive) 
+ [exit 1]
+e orch-src      error: config cfg-e.json: role_label_seats: "agent:dev" and "Agent:Dev" are the same label (case/space-insensitive) 
+ [exit 1]
+f orch-deployed ISSUE  STATE  SEAT  PRIO  QITEM  TRIES  QUEUE  CLOSURE  NOTE 
+ [exit 0]
+f orch-src      ISSUE  STATE  SEAT  PRIO  QITEM  TRIES  QUEUE  CLOSURE  NOTE 
+ [exit 0]
