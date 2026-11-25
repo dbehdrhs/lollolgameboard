@@ -63,3 +63,20 @@ test('team settings and per-track team fixes survive validation; old projects ge
  const bad=clone(p);bad.quarters[1].teamFix={'x|1:2':'team9'};assert.throws(()=>validateProject(bad,videos));
  const bad2=clone(p);bad2.teams.colors.team1='red';assert.throws(()=>validateProject(bad2,videos));
 });
+
+// 팀 색 이전(2026-11-20): 이전 기본색(파랑·주황)만 한 번 새 기본색(롤롤 분홍·상대 흰색)으로, 사용자 색·위치는 그대로
+test('team palette: fresh projects use 롤롤 pink / opponent white with palette 2',()=>{
+ const t=freshProject().teams;assert.equal(t.palette,2);assert.equal(t.colors.team1,'#ff5fa2');assert.equal(t.colors.team2,'#ffffff');
+});
+test('team palette: old default colors migrate once, custom colors and records are kept',()=>{
+ const p=freshProject();putFrame(p.quarters[1],30,[player]);
+ p.teams={ours:'team1',colors:{team1:'#4FC3F7',team2:'#ff7043',gk:'#123456',other:'#c9c9c9'}};   // palette 없음 = 이전 자료
+ const v=validateProject(p,videos);
+ assert.deepEqual(v.teams.colors,{team1:'#ff5fa2',team2:'#ffffff',gk:'#123456',other:'#c9c9c9'});
+ assert.equal(v.teams.palette,2);assert.equal(v.teams.ours,'team1');assert.equal(v.quarters[1].frames[0].positions[0].x,.4);
+ const c=freshProject();c.teams={colors:{team1:'#00ff00',team2:'#ff7043'}};   // 사용자 색은 그대로, 이전 기본색만 바뀜
+ assert.deepEqual([validateProject(c,videos).teams.colors.team1,validateProject(c,videos).teams.colors.team2],['#00ff00','#ffffff']);
+ const again=validateProject(v,videos);assert.deepEqual(again.teams.colors,v.teams.colors);   // 두 번째는 바뀌는 것 없음
+ const chosen=freshProject();chosen.teams={palette:2,colors:{team1:'#4fc3f7',team2:'#ff7043'}};   // 이전 뒤 사용자가 일부러 고른 파랑·주황은 그대로
+ assert.deepEqual([validateProject(chosen,videos).teams.colors.team1,validateProject(chosen,videos).teams.colors.team2],['#4fc3f7','#ff7043']);
+});

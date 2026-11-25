@@ -59,14 +59,19 @@
 .auto-tools label.opt select{width:auto;padding:3px 6px;font-size:12px;min-height:0}
 .auto-marker.alt{box-shadow:0 0 0 2px rgba(255,160,40,.95)}
 
-/* 팀 색(자동 추정/수동 지정) — qitem-20261117093547 */
-.pitch{--team-team1:#4fc3f7;--team-team2:#ff7043;--team-gk:#ffe14d;--team-other:#c9c9c9}
-.auto-marker.team-gk{border-color:var(--team-gk,#ffe14d);background:color-mix(in srgb,var(--team-gk,#ffe14d) 60%,transparent);border-width:3px}
-.auto-marker.team-team1{border-color:var(--team-team1,#4fc3f7);background:color-mix(in srgb,var(--team-team1,#4fc3f7) 55%,transparent)}
-.auto-marker.team-team2{border-color:var(--team-team2,#ff7043);background:color-mix(in srgb,var(--team-team2,#ff7043) 55%,transparent);border-radius:3px}
-.auto-marker.team-other{border-color:var(--team-other,#c9c9c9);background:color-mix(in srgb,var(--team-other,#c9c9c9) 40%,transparent);transform:translate(-50%,-50%) rotate(45deg);border-radius:2px}
+/* 팀 색(자동 추정/수동 지정) — qitem-20261117093547, 2026-11-20 롤롤 분홍·상대 흰색(qitem-20261120121446)
+   색은 작전판 패널 변수(--team-*)에서 온다: 저장된 사용자 색을 main.mjs syncTeamColors가 넣는다. 색만으로 구분하지 않게
+   모양(롤롤 원 · 상대 사각 · 기타 마름모 · 골키퍼 굵은 테두리)과 진한 테두리를 함께 쓴다. */
+.board-panel{--team-team1:#ff5fa2;--team-team2:#ffffff;--team-gk:#ffe14d;--team-other:#c9c9c9;--team-ring:#0d1a1f}
+.auto-marker.team-team1{--tc:var(--team-team1)}.auto-marker.team-team2{--tc:var(--team-team2)}.auto-marker.team-gk{--tc:var(--team-gk)}.auto-marker.team-other{--tc:var(--team-other)}
+.auto-marker.team-team1,.auto-marker.team-team2,.auto-marker.team-gk,.auto-marker.team-other{background:var(--tc);border-color:var(--team-ring);box-shadow:0 0 0 1px rgba(255,255,255,.55),0 1px 3px rgba(0,0,0,.5)}
+.auto-marker.team-gk{border-width:3px}
+.auto-marker.team-team2{border-radius:3px}
+.auto-marker.team-other{transform:translate(-50%,-50%) rotate(45deg);border-radius:2px}
 .auto-marker.team-other::after{transform:rotate(-45deg)}
 .auto-marker.team-unknown{border-color:#9aa6ab;border-style:dashed;background:transparent}
+/* 추정(관측 아님): 속을 비우고 팀 색 점선 테두리 — 채운 관측 점과 구분 */
+.auto-marker.est.team-team1,.auto-marker.est.team-team2,.auto-marker.est.team-gk,.auto-marker.est.team-other{background:color-mix(in srgb,var(--tc) 18%,transparent);border-color:var(--tc);border-style:dashed;box-shadow:0 0 0 1px var(--team-ring)}
 .auto-marker.team-manual{box-shadow:0 0 0 1px #000,0 0 0 3px #fff}
 .legend-swatch{display:inline-block}
 .auto-team-panel{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 16px 8px;background:#141f1c;border-top:1px dashed #2b3c45;font-size:12px}
@@ -105,3 +110,11 @@
 
 .field-fan{fill:none;stroke:rgba(120,230,140,.85);stroke-width:.35}
 .field-marker.field-adj{outline:1px dashed rgba(255,255,255,.8);outline-offset:1px}
+
+/* 수동 토큰도 같은 팀 색(A팀 = 롤롤 team1, B팀 = 상대 team2) — 2026-11-20 */
+.token{background:var(--team-team1,#ff5fa2);color:#2a0716;border-color:var(--team-ring,#0d1a1f)}
+.token.away{background:var(--team-team2,#ffffff);color:#10181c;border-color:var(--team-ring,#0d1a1f)}
+.legend-dot{background:var(--team-team1,#ff5fa2);border:1px solid var(--team-ring,#0d1a1f)}
+.team-legend{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:4px 16px 6px;font-size:11px;color:#e8f1f4;background:#141f1c}
+.team-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.team-legend .auto-marker.legend{margin-right:0}

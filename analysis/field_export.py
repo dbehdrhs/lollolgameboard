@@ -170,19 +170,33 @@ def width_gate(fr, per, length, width, manual=frozenset()):
     return drop, info
 
 
-def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), note='', extra_suspect=None, width=None, dims_label=None, data_version='auto-board-v5.1-field', y_shift=0.0):
+def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), note='', extra_suspect=None, width=None, dims_label=None, data_version='auto-board-v5.1-field', y_shift=0.0, touch_obs=None, goal_depth_gate=False, goal_res=None):
     """1Q 전체: 프레임마다 (기준 화면 카메라, 현재 → 기준 화면 T). 보정 의심 = 1초 흰 선 지표 > SUSPECT_PX·측정 불가 + 검증 미달 구간."""
     fit = json.loads(Path(fit_p).read_text(encoding='utf-8'))
     mp = json.loads(Path(map_p).read_text(encoding='utf-8'))
     series = json.loads(Path(series_p).read_text(encoding='utf-8'))['series']
     # y_shift: 판 좌표 = 맞춤 좌표 + (0, y_shift). 경기장 폭 중심이 골문 중심선과 어긋날 때(영상의 카메라 쪽 터치라인 위치 근거) 판의 터치라인을 ±폭/2에 맞춘다.
-    gsh = lambda c, T, pt: (lambda g: None if g is None else (g[0], g[1] + y_shift))(ground(c, T, pt))
+    # touch_obs(3라운드, 2026-11-19): 흰 선 기준 폭 정규화(구간별 선형, 좌우 대칭). 박스 폭 안(|Y| ≤ 박스 반폭)은 그대로(서클·박스·골 에어리어가 판의 같은 선에 놓임),
+    # 박스 옆선 ~ 관측 터치라인(맞춤 ±touch_obs)은 판의 박스 옆선 ~ 판 터치라인(±폭/2)으로 늘리고, 터치라인 밖은 기울기 1로 잇는다. 판 Y = 이 값 + y_shift.
+    _bw = 20.16 * fit.get('box_w_scale', 1.0)
+    def by(y):
+        if not touch_obs or not width:
+            return y + y_shift
+        a, sg, hw_ = abs(y), (1 if y >= 0 else -1), width / 2
+        if a <= _bw:
+            m = a
+        elif a <= touch_obs:
+            m = _bw + (a - _bw) * (hw_ - _bw) / (touch_obs - _bw)
+        else:
+            m = hw_ + (a - touch_obs)
+        return sg * m + y_shift
+    gsh = lambda c, T, pt: (lambda g: None if g is None else (g[0], by(g[1])))(ground(c, T, pt))
     anc = {int(k): (v['cam'] if 'cam' in v else {'Hg': v['Hg']}) for k, v in mp['anchors'].items()}
     fr = {int(k): v for k, v in mp['frames'].items() if v.get('a') is not None}
     lo, hi = min(fr), max(fr)
     far_pull = None
     if width:   # 먼 쪽 깊이 보정(2026-11-18, qitem-20261118124139): 먼 터치라인보다 2m 넘게 나간 선수 점을 카메라 광선을 따라(방향 유지) 터치라인 안 0.5m로 당기고 표시한다.
-        C0 = list(fit['cams'][next(iter(fit['cams']))]['C']); C0[1] += y_shift; hw = width / 2
+        C0 = list(fit['cams'][next(iter(fit['cams']))]['C']); C0[1] = by(C0[1]); hw = width / 2
 
         def far_pull(o):
             if o['Y'] < -hw - FAR_PULL_OVER and o['Y'] < C0[1]:
@@ -196,7 +210,8 @@ def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), no
     # 흰 선으로 확인되지 않은 기준 화면(다시 맞춤 뒤 흰 선 잔차 ≥10px 또는 맞은 점 <150)만 쓰는 프레임은 '위치 없음'(2026-11-18, 정확도 우선: 근사로 채우지 않음)
     bad_anchor = {int(k) for k, v in mp['anchors'].items() if k != '0' and 'v53_refit' in v and (v['v53_refit'].get('after_px', 99) >= 10 or v['v53_refit'].get('n', 0) < 150)}
     n0 = len(fr)
-    fr = {k: v for k, v in fr.items() if not (v['a'] in bad_anchor and 'kf' not in (v.get('how') or ''))}
+    hard_bad = {int(k) for k, v in mp['anchors'].items() if v.get('r4_unverified')}   # 4라운드: dev가 '확인 못 함'으로 표시한 기준 화면은 kf여도 제외
+    fr = {k: v for k, v in fr.items() if not ((v['a'] in bad_anchor and 'kf' not in (v.get('how') or '')) or v['a'] in hard_bad)}
     unverified_frames = n0 - len(fr)
     tracks, _, _, _ = replay(quarter)
     per = {}
@@ -218,14 +233,42 @@ def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), no
                 per.setdefault(i, []).append({'k': 'b', 'X': round(g[0], 2), 'Y': round(g[1], 2), 'conf': conf})
     manual = {int(k) for k, v in mp['anchors'].items() if 'v54_manual' in v}
     width_drop, width_info = width_gate(fr, per, 2 * fit['half_len'], width, manual) if width else (set(), {})
-    frames = []
+    goal_drop = set(); goal_hidden = {}
+    if goal_depth_gate:   # 5라운드 c(2026-11-19, reviewer 5라운드): 골라인 뒤 5 m를 넘은 선수 점만 숨기고(프레임에 gh = 숨긴 수), 초 전체 '위치 없음'은
+        # (1) 그 초 선수 점의 30% 이상이 골 뒤이거나 (2) 골 뒤 점 3개 이상 + 길이 척도 확인 불가·어긋남(1초 흰 선 지표 없음/>15 px 또는 골문 쪽 잔차 >15 px)일 때만
+        gl = 2 * fit['half_len']; per_sec = {}
+        gres = {}
+        if goal_res:
+            for x in json.loads(Path(goal_res).read_text(encoding='utf-8'))['series']:
+                gres[x['sec']] = max([v for k, v in x.items() if k != 'sec' and v is not None] or [0])
+        wl = {x['sec']: x.get('median_px') for x in series}
+        behind = lambda o: (lambda X: X < -5 or X > gl + 5)((o.get('raw') or [o['X']])[0])
+        for fi, os_ in per.items():
+            for o in os_:
+                if o['k'] == 'p':
+                    c = per_sec.setdefault(fi // 25, [0, 0, set()]); c[0] += 1
+                    if behind(o): c[1] += 1; c[2].add(o['key'])
+        # v5.5d(2026-11-20, reviewer 6라운드): (b)의 '3개 이상'은 점 수가 아니라 서로 다른 선수(추적 key) 3명 이상. 골키퍼 1명이 3프레임 찍혀도 지우지 않는다.
+        for sec, (n, b, keys) in per_sec.items():
+            m = wl.get(sec)
+            if b >= 0.3 * n or (len(keys) >= 3 and (m is None or m > 15 or gres.get(sec, 0) > 15)):
+                goal_drop.add(sec)
+        for fi in list(per):
+            if fi // 25 in goal_drop: continue
+            keep = [o for o in per[fi] if not (o['k'] == 'p' and behind(o))]
+            if len(keep) != len(per[fi]):
+                goal_hidden[fi] = len(per[fi]) - len(keep); per[fi] = keep
+        width_info = {**width_info, 'goal_depth_seconds': len(goal_drop), 'goal_hidden_points': sum(goal_hidden.values())}   # goal_depth_seconds는 다른 이유로 이미 빠진 초도 포함
+    frames = []; goal_only = set()   # 골 검사가 아니었으면 내보냈을 프레임이 있는 초(앱의 제외 이유 문구용)
     for fi in range(lo, hi + 1):
         r = fr.get(fi)
         if r is None or any(a <= fi < b for a, b in PROTECTED) or fi in width_drop:
             continue
+        if fi // 25 in goal_drop:
+            goal_only.add(fi // 25); continue
         sus = 1 if (fi // 25 in suspect_sec or any(a <= fi <= b for a, b in suspect_ranges)) else 0
         vv = view_of(anc[r['a']], r['T'], n=4)
-        frames.append({'i': fi, 'sus': sus, 'v': [[x, round(y + y_shift, 1)] for x, y in vv] if vv else vv, 'o': per.get(fi, [])})
+        frames.append({'i': fi, 'sus': sus, 'v': [[x, round(by(y), 1)] for x, y in vv] if vv else vv, 'o': per.get(fi, []), **({'gh': goal_hidden[fi]} if fi in goal_hidden else {})})
     cam0 = anc[0]
     L = fit['half_len']; W = round(width, 1) if width else round(2 * (cam0['C'][1] + 1.0), 1)
     d = {'goal_line_to_halfway': round(L, 2), 'length': round(2 * L, 1), 'width': W,
@@ -237,7 +280,7 @@ def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), no
            'coordinate': 'origin = center of the goal on the goal line of the goal at the right in 1Q 179s; X = toward the field, Y = toward the camera side touchline',
            'person_point': 'bbox bottom-center back-projected to the ground (approximation, not footpoint)',
            'ball_point': 'B2t (2nd version) selected ball center back-projected to the ground (wrong if the ball is in the air); conf obs = score >= 0.3, low = low-score candidate',
-           'dims_assumed': d, **({'dims_label_ko': dims_label} if dims_label else {}), 'camera': {'X': round(cam0['C'][0], 2), 'Y': round(cam0['C'][1] + y_shift, 2), 'Z': round(cam0['C'][2], 2)}, 'y_shift': y_shift,
+           'dims_assumed': d, **({'dims_label_ko': dims_label} if dims_label else {}), 'camera': {'X': round(cam0['C'][0], 2), 'Y': round(by(cam0['C'][1]), 2), 'Z': round(cam0['C'][2], 2)}, 'y_shift': y_shift, **({'y_map': {'kind': 'white-line piecewise', 'box_half': round(_bw, 2), 'touch_obs': touch_obs, 'touch_board': width / 2}} if touch_obs and width else {}),
            'error_note': note, 'suspect': f'sus=1: 1-second white-line residual > {SUSPECT_PX:g}px or unmeasurable, or a segment whose independent check exceeded about 1 m / was not checked, or a goal is in view (goal side can be off by several meters)',
            'dropped_note': f'seconds with white-line residual > {DROP_PX:g}px are not exported (calibration failed; the app falls back to the screen view)',
            'protected': [[7500, 7749], [15000, 15249]], 'frames': frames}
@@ -256,11 +299,11 @@ def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), no
     ix_p = out / 'index.json'
     old = json.loads(ix_p.read_text(encoding='utf-8')) if ix_p.exists() else {}
     ranges = {str(k): v for k, v in (old.get('ranges') or ({str(old['quarter']): {'start_frame': old['start_frame'], 'end_frame': old['end_frame']}} if old.get('quarter') else {})).items()}
-    ranges[str(quarter)] = {'start_frame': lo, 'end_frame': hi, 'note': note}
+    ranges[str(quarter)] = {'start_frame': lo, 'end_frame': hi, 'note': note, **({'goal_excluded_sec': sorted(goal_only)} if goal_depth_gate else {})}
     keep = [c for c in old.get('clips', []) if c.get('quarter') != quarter]
     ix_p.write_text(json.dumps({'schema': 'lollolfc-auto-board-field-index/3', 'ranges': ranges, 'protected': doc['protected'],
                                 'clips': sorted(keep + clips, key=lambda c: (c['quarter'], c['start_frame']))}, ensure_ascii=False, indent=1), encoding='utf-8')
-    print({'dropped_seconds': len(drop_sec), 'unverified_anchor_frames': unverified_frames, 'width_gate': width_info, 'files': len(clips), 'frames': len(frames), 'objects': sum(len(f['o']) for f in frames), 'suspect_frames': sum(f['sus'] for f in frames), 'bytes': total})
+    print({'dropped_seconds': len(drop_sec), 'unverified_anchor_frames': unverified_frames, 'width_gate': width_info, 'goal_only_seconds': len(goal_only), 'files': len(clips), 'frames': len(frames), 'objects': sum(len(f['o']) for f in frames), 'suspect_frames': sum(f['sus'] for f in frames), 'bytes': total})
 
 
 def main():
@@ -275,6 +318,9 @@ def main():
     ap.add_argument('--goal-suspect', help='골문이 보이는 초 JSON(goalvis.py) — 그 초를 보정 의심으로')
     ap.add_argument('--out', default=str(ROOT / 'app' / 'auto-v5'))
     ap.add_argument('--width', type=float, help='경기장 폭(m) 지정(사용자 제공 치수). 없으면 카메라 Y + 1m 가정')
+    ap.add_argument('--goal-depth-gate', action='store_true', help='골라인 뒤 5 m 넘는 선수 점은 숨기고(gh), 그 초 점의 30%% 이상이거나 서로 다른 선수 3명 이상 + 길이 척도 어긋남이면 초 전체를 위치 없음으로(3·4Q v5.5d)')
+    ap.add_argument('--goal-res', default=None, help='v52_goalres 출력(골문 쪽 잔차 px, 초별) — goal-depth-gate의 길이 척도 판정용')
+    ap.add_argument('--touch-obs', type=float, default=None, help='관측 터치라인 |Y|(맞춤 좌표). 주면 박스 옆선~이 값을 판의 박스 옆선~폭/2로 늘리는 흰 선 기준 폭 정규화(박스 안은 그대로)')
     ap.add_argument('--y-shift', type=float, default=0.0, help='판 Y = 맞춤 Y + 이 값(경기장 폭 중심이 골문 중심선과 어긋날 때)')
     ap.add_argument('--dims-label', help='앱 표기용 치수 출처(예: 사용자 제공 치수(대략 95×56m))')
     ap.add_argument('--data-version', default='auto-board-v5.1-field')
@@ -282,7 +328,7 @@ def main():
     if a.map:
         rng = [tuple(int(v) for v in r.split('-')) for r in a.suspect_ranges.split(',') if r]
         export_map(a.fit, a.map, a.series, a.out, quarter=a.quarter, suspect_ranges=rng, note=a.note, extra_suspect=a.goal_suspect,
-                   width=a.width, dims_label=a.dims_label, data_version=a.data_version, y_shift=a.y_shift)
+                   width=a.width, dims_label=a.dims_label, data_version=a.data_version, y_shift=a.y_shift, touch_obs=a.touch_obs, goal_depth_gate=a.goal_depth_gate, goal_res=a.goal_res)
     else:
         export(a.fit, a.homog, a.series, a.out)
 

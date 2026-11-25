@@ -120,3 +120,12 @@ Windows ROCm이 실패하면 DirectML(`torch-directml`)을 시도하고, 그것�
   - 사용자가 프로젝트 폴더의 PowerShell에서 실행할 명령(가중치를 받고 1 에폭을 돈다):
     `cd analysis\work\train; ..\..\train\.venv\Scripts\python.exe trial_train.py 1 *> trial.log`
   - 끝나면 dev가 `trial.log`, `runs/trial/`, 가중치 파일 크기·sha256을 확인해 기록한다.
+
+## 학습 실행은 보이는 창으로 (사용자 지시 2026-11-19)
+사용자 원문: "다음부터 실행 할 학습 프로세스는 cmd창 보이게 실행"
+- 모든 학습·증류·GPU 장시간 실행은 `scripts\train_visible.cmd`로 새 콘솔 창을 띄워 실행한다. 백그라운드·숨김 실행은 하지 않는다.
+- WSL 좌석에서: `cmd.exe /c start "" "C:\Users\user\Documents\project\lollolfcGameBoard(축구 영상 분석)\scripts\train_visible.cmd" trial_train.py 1`
+- Windows에서: `scripts\train_visible.cmd trial_train.py 1` (또는 탐색기에서 실행)
+- 스크립트 경로는 `analysis\work\train` 기준이다. 출력은 창에 실시간으로 보이고, 같은 내용이 `analysis\work\train\<스크립트>-<시각>.log`와 `<스크립트>.log`(최신 사본)에 남는다. 시작·끝 시각과 종료 코드가 첫 줄·끝 줄에 찍힌다.
+- 창은 끝나도 닫히지 않는다(아무 키나 누르면 닫힘).
+- 앱 영상 분석(WebGPU)과 동시에 돌리지 않는다.

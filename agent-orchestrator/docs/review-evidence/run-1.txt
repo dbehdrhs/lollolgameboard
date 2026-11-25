@@ -1,0 +1,22 @@
+go version go1.27.4 linux/amd64
+== root build
+exit 0
+== root vet
+exit 0
+== root test
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.021s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.006s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.182s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.011s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.005s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.006s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.005s
+exit 0
+== cmd/pm build/vet/test
+ok  	lollolfc.local/agent-orchestrator/cmd/pm	0.009s
+exit 0
+== gofmt -l
+exit 0
+== race
+go: -race requires cgo; enable cgo by setting CGO_ENABLED=1

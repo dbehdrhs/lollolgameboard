@@ -1,0 +1,25 @@
+## #6 row=canceled
+gh:owner/repo#6: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-6-r1로 배정
+  [exit 0]
+## #7 row=denied
+gh:owner/repo#7: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-7-r1로 배정
+  [exit 0]
+## #8 row=failed
+gh:owner/repo#8: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-8-r1로 배정
+  [exit 0]
+## #9 row=in-progress
+error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is in-progress (still open); close it in the queue first, then redispatch
+  [exit 1]
+## #1 row=parked
+error: gh:owner/repo#1: row qitem-gh-owner-repo-65e817eec8-1-r1 is pending (still open); close it in the queue first, then redispatch
+  [exit 1]
+ rows ['qitem-gh-owner-repo-65e817eec8-1', 'qitem-gh-owner-repo-65e817eec8-1-r1', 'qitem-gh-owner-repo-65e817eec8-6', 'qitem-gh-owner-repo-65e817eec8-6-r1', 'qitem-gh-owner-repo-65e817eec8-7', 'qitem-gh-owner-repo-65e817eec8-7-r1', 'qitem-gh-owner-repo-65e817eec8-8', 'qitem-gh-owner-repo-65e817eec8-8-r1', 'qitem-gh-owner-repo-65e817eec8-9']
+ISSUE            STATE       SEAT     PRIO     QITEM                                TRIES  QUEUE        CLOSURE  NOTE
+gh:owner/repo#1  dispatched  dev@rig  urgent   qitem-gh-owner-repo-65e817eec8-1-r1  1      pending      -        
+gh:owner/repo#2  unrouted    -        -        -                                    0      -            -        no assignee
+gh:owner/repo#4  unrouted    -        -        -                                    0      -            -        assignee not in assignee_seats: gh-other
+gh:owner/repo#5  unrouted    -        -        -                                    0      -            -        multiple priority labels: P0,P1
+gh:owner/repo#6  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-6-r1  1      pending      -        
+gh:owner/repo#7  dispatched  rev@rig  routine  qitem-gh-owner-repo-65e817eec8-7-r1  1      pending      -        
+gh:owner/repo#8  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-8-r1  1      parked       -        
+gh:owner/repo#9  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-9     1      in-progress  -        

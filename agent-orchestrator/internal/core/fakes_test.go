@@ -1,0 +1,224 @@
+package core
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"lollolfc.local/agent-orchestrator/internal/config"
+	"lollolfc.local/agent-orchestrator/internal/ghclient"
+	"lollolfc.local/agent-orchestrator/internal/logx"
+	"lollolfc.local/agent-orchestrator/internal/rigq"
+	"lollolfc.local/agent-orchestrator/internal/store"
+)
+
+// fakeRig mimics rig 0.7.7 create/show semantics through the Runner
+// interface, so argument construction is exercised too:
+//   - create with an existing id and the same source+destination returns the
+//     existing row (no second row); different source/destination → 409
+//     qitem_id_reuse (exit 1).
+//   - show of a missing id → qitem_not_found (exit 1).
+type fakeRow struct {
+	ID, Source, Dest, Body, Priority, State, ClosureReason, ClosureRequiredAt string
+}
+
+type fakeRig struct {
+	mu          sync.Mutex
+	rows        map[string]*fakeRow
+	createCalls []string // ids, in call order
+	inserts     int
+	// behaviors (consumed per create call)
+	dropBeforeCommit int           // return timeout-like unknown, NOT committed
+	loseAfterCommit  int           // commit, then return unknown
+	refuseCode       string        // structured refusal on every create
+	createDelay      time.Duration // sleep (ctx-aware) before handling create
+	showUnknown      bool
+	alwaysUnknown    bool
+}
+
+func newFakeRig() *fakeRig { return &fakeRig{rows: map[string]*fakeRow{}} }
+
+func flagMap(args []string) map[string]string {
+	m := map[string]string{}
+	for i := 0; i < len(args); i++ {
+		if len(args[i]) > 2 && args[i][:2] == "--" {
+			if i+1 < len(args) && (len(args[i+1]) < 2 || args[i+1][:2] != "--") {
+				m[args[i][2:]] = args[i+1]
+				i++
+			} else {
+				m[args[i][2:]] = "true"
+			}
+		}
+	}
+	return m
+}
+
+func (f *fakeRig) Run(ctx context.Context, args []string, stdin []byte) ([]byte, []byte, int, error) {
+	if len(args) < 2 || args[0] != "queue" {
+		return nil, []byte("bad args"), 1, nil
+	}
+	switch args[1] {
+	case "create":
+		if f.createDelay > 0 {
+			select {
+			case <-ctx.Done():
+				return nil, nil, -1, ctx.Err()
+			case <-time.After(f.createDelay):
+			}
+		}
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		fl := flagMap(args[2:])
+		id := fl["id"]
+		f.createCalls = append(f.createCalls, id)
+		if id == "" || fl["body-file"] != "-" || fl["json"] != "true" || fl["full"] != "true" {
+			return []byte(`{"error":"test_bad_args"}`), nil, 1, nil
+		}
+		if f.alwaysUnknown {
+			return nil, []byte("daemon unreachable"), 1, nil
+		}
+		if f.dropBeforeCommit > 0 {
+			f.dropBeforeCommit--
+			return nil, nil, -1, context.DeadlineExceeded
+		}
+		if f.refuseCode != "" {
+			return []byte(fmt.Sprintf(`{"error":%q}`, f.refuseCode)), nil, 1, nil
+		}
+		if ex, ok := f.rows[id]; ok {
+			if ex.Source != fl["source"] || ex.Dest != fl["destination"] {
+				return []byte(`{"error":"qitem_id_reuse"}`), nil, 1, nil
+			}
+			return f.rowJSON(ex), nil, 0, nil
+		}
+		r := &fakeRow{ID: id, Source: fl["source"], Dest: fl["destination"], Body: string(stdin), Priority: fl["priority"], State: "pending"}
+		f.rows[id] = r
+		f.inserts++
+		if f.loseAfterCommit > 0 {
+			f.loseAfterCommit--
+			return nil, []byte("socket hang up"), 1, nil
+		}
+		return f.rowJSON(r), nil, 0, nil
+	case "show":
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.showUnknown {
+			return nil, []byte("timeout"), 1, nil
+		}
+		r, ok := f.rows[args[2]]
+		if !ok {
+			return []byte(`{"error":"qitem_not_found","hint":"x"}`), nil, 1, nil
+		}
+		return f.rowJSON(r), nil, 0, nil
+	}
+	return nil, nil, 1, nil
+}
+
+func (f *fakeRig) rowJSON(r *fakeRow) []byte {
+	b, _ := json.Marshal(map[string]any{"qitemId": r.ID, "state": r.State, "destinationSession": r.Dest,
+		"sourceSession": r.Source, "closureReason": nilIfEmpty(r.ClosureReason), "closureRequiredAt": nilIfEmpty(r.ClosureRequiredAt)})
+	return b
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+func (f *fakeRig) rowCount() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.rows) }
+
+// fakeGH serves a fixed issue list per repo.
+type fakeGH struct {
+	mu     sync.Mutex
+	issues map[string][]ghclient.Issue
+	err    error
+	calls  int
+}
+
+func (g *fakeGH) ListReady(ctx context.Context, owner, repo, label string) ([]ghclient.Issue, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.calls++
+	if g.err != nil {
+		return nil, g.err
+	}
+	out := append([]ghclient.Issue(nil), g.issues[owner+"/"+repo]...)
+	return out, nil
+}
+
+func (g *fakeGH) set(repo string, iss ...ghclient.Issue) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.issues[repo] = iss
+}
+
+func testConfig(dir string) *config.Config {
+	c := &config.Config{
+		Repos:         []string{"acme/board"},
+		SourceSession: "orchestrator@lollolfc",
+		AssigneeSeats: map[string]string{"dev-gh": "dev-developer@lollolfc", "rev-gh": "product-reviewer@lollolfc", "dev-alt": "dev-developer@lollolfc"},
+		StateDir:      dir + "/state",
+		LogDir:        dir + "/logs",
+		MaxAttempts:   3,
+	}
+	c.Defaults()
+	c.RigTimeout.Duration = 200 * time.Millisecond
+	c.BackoffBase.Duration = time.Millisecond
+	c.BackoffMax.Duration = 4 * time.Millisecond
+	return c
+}
+
+func issue(n int, assignees []string, labels ...string) ghclient.Issue {
+	return ghclient.Issue{Owner: "acme", Repo: "board", Number: n, Title: fmt.Sprintf("issue %d", n),
+		Body: "spec body", HTMLURL: fmt.Sprintf("https://github.com/acme/board/issues/%d", n),
+		Labels: append([]string{"READY"}, labels...), Assignees: assignees, UpdatedAt: time.Unix(1700000000, 0)}
+}
+
+type harness struct {
+	t   *testing.T
+	dir string
+	cfg *config.Config
+	gh  *fakeGH
+	rig *fakeRig
+}
+
+func newHarness(t *testing.T) *harness {
+	t.Helper()
+	dir := t.TempDir()
+	return &harness{t: t, dir: dir, cfg: testConfig(dir), gh: &fakeGH{issues: map[string][]ghclient.Issue{}}, rig: newFakeRig()}
+}
+
+func (h *harness) orch() *Orchestrator {
+	lg, err := logx.New(h.cfg.LogDir, logx.NewRedactor())
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return &Orchestrator{Cfg: h.cfg, GH: h.gh, Rig: rigq.Client{Runner: h.rig}, Store: store.Store{Dir: h.cfg.StateDir}, Log: lg,
+		Sleep: func(ctx context.Context, d time.Duration) error { return ctx.Err() }}
+}
+
+func (h *harness) runOnce() Report {
+	h.t.Helper()
+	rep, err := h.orch().RunOnce(context.Background(), false)
+	if err != nil {
+		h.t.Fatalf("RunOnce: %v", err)
+	}
+	return rep
+}
+
+func (h *harness) state() *store.State {
+	h.t.Helper()
+	st, err := store.Store{Dir: h.cfg.StateDir}.Load()
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	return st
+}
+
+func (h *harness) entry(n int) *store.Entry {
+	return h.state().Issues[Key("acme", "board", n)]
+}

@@ -164,6 +164,31 @@ class Handler(BaseHTTPRequestHandler):
                         self.wfile.write(block);remaining-=len(block)
             except ConnectionError:pass  # client aborted (seek/quarter change); Windows raises ConnectionAbortedError
 
+    # 채점 화면(app/label.html): /labels/**, /api/labels* 는 scripts/label_api.py가 처리한다. 위 원래 처리는 그대로 둔다.
+    youtube_post=do_POST
+
+    def do_POST(self):
+        if urlsplit(self.path).path=='/api/labels':return label_api().post(self)
+        self.youtube_post()
+
+    def do_GET(self):
+        if label_api().handles(self.path):return label_api().get(self,False)
+        self.serve(False)
+
+    def do_HEAD(self):
+        if label_api().handles(self.path):return label_api().get(self,True)
+        self.serve(True)
+
+
+_label_api=None
+def label_api():
+    global _label_api
+    if _label_api is None:
+        import importlib.util
+        spec=importlib.util.spec_from_file_location('label_api',Path(__file__).resolve().parent/'label_api.py')
+        _label_api=importlib.util.module_from_spec(spec);spec.loader.exec_module(_label_api)
+    return _label_api
+
 
 def main():
     parser=argparse.ArgumentParser()

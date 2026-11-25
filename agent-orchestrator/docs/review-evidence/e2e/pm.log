@@ -1,0 +1,3 @@
+{"m": "GET", "p": "/repos/OWNER/REPO/issues/12", "auth": true, "body": ""}
+{"m": "POST", "p": "/repos/OWNER/REPO/issues/12/labels", "auth": true, "body": "{\"labels\":[\"P0\"]}"}
+{"m": "DELETE", "p": "/repos/OWNER/REPO/issues/12/labels/P1", "auth": true, "body": ""}

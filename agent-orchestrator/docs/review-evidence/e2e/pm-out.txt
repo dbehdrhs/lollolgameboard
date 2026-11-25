@@ -1,0 +1,20 @@
+## dry-run create
+참고: 토큰이 없어 중복 확인은 건너뛴다(DRY-RUN)
+DRY-RUN POST /repos/OWNER/REPO/issues {"title":"작전판: 테스트","body":"## 목적\n사용자 목적\n## 범위\nx\n## 완료 기준\n- node --test 통과\n## 제약\n- 없음\n\n\u003c!-- pm-spec-id: 2517092af4000904 --\u003e\n","assignees":["gh-dev"],"labels":["P1","READY"]}
+[exit 0]
+## dry-run ready
+DRY-RUN POST /repos/OWNER/REPO/issues/12/labels {"labels":["READY"]}
+[exit 0]
+## --apply 토큰 없음
+--apply에는 환경변수 GITHUB_PM_TOKEN의 쓰기 토큰이 필요하다(값은 출력하지 않는다)
+[exit 2]
+## --apply 토큰 있음(가짜 서버)
+#12 우선순위 = P0
+[exit 0]
+## show
+#12 작전판: x
+상태: open
+담당: gh-dev
+라벨: P1
+READY 점검: 됨
+[exit 0]

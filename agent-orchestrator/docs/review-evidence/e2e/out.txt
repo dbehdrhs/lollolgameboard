@@ -1,0 +1,103 @@
+## S1 기본: #1 dev P1, #2 담당자 없음, #3 PR, #4 담당자 둘(하나만 매핑), #5 P0+P1 충돌
+2026-11-24T10:06:08Z info  github_listed
+2026-11-24T10:06:08Z info  dispatched gh:owner/repo#1
+2026-11-24T10:06:08Z warn  unrouted gh:owner/repo#2 no assignee
+2026-11-24T10:06:08Z warn  unrouted gh:owner/repo#4 assignee not in assignee_seats: gh-other
+2026-11-24T10:06:08Z warn  unrouted gh:owner/repo#5 multiple priority labels: P0,P1
+fetched=4 dispatched=1 unrouted=3 failed(total)=0
+  [exit 0]
+  rows 1 ['qitem-gh-owner-repo-65e817eec8-1']
+  state {'gh:owner/repo#1': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-1', 1, ''), 'gh:owner/repo#2': ('unrouted', None, 0, 'no assignee'), 'gh:owner/repo#4': ('unrouted', None, 0, 'assignee not in assignee_seats: gh-other'), 'gh:owner/repo#5': ('unrouted', None, 0, 'multiple priority labels: P0,P1')}
+  row qitem-gh-owner-repo-65e817eec8-1 urgent dev@rig orch-src@rig
+## S2 다시 실행 + 이슈 편집(updated_at·제목 바뀜): 새 row 없어야
+2026-11-24T10:06:08Z info  github_listed
+fetched=4 dispatched=0 unrouted=3 failed(total)=0
+  [exit 0]
+  rows 1 ['qitem-gh-owner-repo-65e817eec8-1']
+  new creates 0
+## S3 상태 파일 삭제 후 실행: 같은 --id로만, row 수 그대로
+2026-11-24T10:06:08Z info  github_listed
+2026-11-24T10:06:08Z info  dispatched gh:owner/repo#1
+2026-11-24T10:06:08Z warn  unrouted gh:owner/repo#2 no assignee
+2026-11-24T10:06:08Z warn  unrouted gh:owner/repo#4 assignee not in assignee_seats: gh-other
+2026-11-24T10:06:08Z warn  unrouted gh:owner/repo#5 multiple priority labels: P0,P1
+fetched=4 dispatched=1 unrouted=3 failed(total)=0
+  [exit 0]
+  rows 1 ['qitem-gh-owner-repo-65e817eec8-1']
+  new creates 1
+{"args": ["queue", "create", "qitem-gh-owner-repo-65e817eec8-1"], "mode": "normal", "token_in_env": false, "seat": null}
+## S4 응답 유실(commit 후 깨진 출력): #6 dev
+2026-11-24T10:06:08Z info  github_listed
+2026-11-24T10:06:08Z warn  dispatch_retry gh:owner/repo#6 unknown outcome: exit 1, unparseable output; {"qitemId": "trunc
+2026-11-24T10:06:08Z info  dispatched gh:owner/repo#6
+fetched=2 dispatched=1 unrouted=0 failed(total)=0
+  [exit 0]
+  rows 2 ['qitem-gh-owner-repo-65e817eec8-1', 'qitem-gh-owner-repo-65e817eec8-6']
+  state {'gh:owner/repo#1': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-1', 1, ''), 'gh:owner/repo#2': ('unrouted', None, 0, 'no assignee'), 'gh:owner/repo#4': ('unrouted', None, 0, 'assignee not in assignee_seats: gh-other'), 'gh:owner/repo#5': ('unrouted', None, 0, 'multiple priority labels: P0,P1'), 'gh:owner/repo#6': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-6', 1, '')}
+  creates 1
+## S5 시간 초과(commit 후 30초 멈춤, rig_timeout 2s): #7
+2026-11-24T10:06:08Z info  github_listed
+2026-11-24T10:06:10Z warn  dispatch_retry gh:owner/repo#7 unknown outcome: context deadline exceeded; 
+2026-11-24T10:06:10Z info  dispatched gh:owner/repo#7
+fetched=3 dispatched=1 unrouted=0 failed(total)=0
+  [exit 0]
+  took 2s
+  rows 3 ['qitem-gh-owner-repo-65e817eec8-1', 'qitem-gh-owner-repo-65e817eec8-6', 'qitem-gh-owner-repo-65e817eec8-7']
+  state {'gh:owner/repo#1': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-1', 1, ''), 'gh:owner/repo#2': ('unrouted', None, 0, 'no assignee'), 'gh:owner/repo#4': ('unrouted', None, 0, 'assignee not in assignee_seats: gh-other'), 'gh:owner/repo#5': ('unrouted', None, 0, 'multiple priority labels: P0,P1'), 'gh:owner/repo#6': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-6', 1, ''), 'gh:owner/repo#7': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-7', 1, '')}
+## S6 데몬 다운(create·show 모두 실패): #8 → failed, retry → 같은 ID
+2026-11-24T10:06:10Z info  github_listed
+2026-11-24T10:06:10Z warn  dispatch_retry gh:owner/repo#8 unknown outcome: exit 1, unparseable output; connect ECONNREFUSED 127.0.0.1
+2026-11-24T10:06:10Z warn  dispatch_retry gh:owner/repo#8 unknown outcome: exit 1, unparseable output; connect ECONNREFUSED 127.0.0.1
+2026-11-24T10:06:10Z warn  dispatch_retry gh:owner/repo#8 unknown outcome: exit 1, unparseable output; connect ECONNREFUSED 127.0.0.1
+2026-11-24T10:06:10Z error dispatch_failed gh:owner/repo#8 max_attempts (3) reached; last error: unknown outcome: exit 1, unparseable output; connect ECONNREFUSED 127.0.0.1
+2026-11-24T10:06:10Z warn  queue_show_failed gh:owner/repo#1 unknown outcome: exit 1, unparseable output; connect ECONNREFUSED
+2026-11-24T10:06:10Z warn  queue_show_failed gh:owner/repo#6 unknown outcome: exit 1, unparseable output; connect ECONNREFUSED
+2026-11-24T10:06:10Z warn  queue_show_failed gh:owner/repo#7 unknown outcome: exit 1, unparseable output; connect ECONNREFUSED
+fetched=4 dispatched=0 unrouted=0 failed(total)=1
+  [exit 0]
+  state {'gh:owner/repo#1': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-1', 1, ''), 'gh:owner/repo#2': ('unrouted', None, 0, 'no assignee'), 'gh:owner/repo#4': ('unrouted', None, 0, 'assignee not in assignee_seats: gh-other'), 'gh:owner/repo#5': ('unrouted', None, 0, 'multiple priority labels: P0,P1'), 'gh:owner/repo#6': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-6', 1, ''), 'gh:owner/repo#7': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-7', 1, ''), 'gh:owner/repo#8': ('failed', 'qitem-gh-owner-repo-65e817eec8-8', 3, 'max_attempts (3) reached; last error: unknown outcome: exit ')}
+2026-11-24T10:06:10Z info  retry_requested gh:owner/repo#8
+gh:owner/repo#8: 다음 run에서 같은 ID qitem-gh-owner-repo-65e817eec8-8로 재시도
+  [exit 0]
+2026-11-24T10:06:10Z info  github_listed
+2026-11-24T10:06:11Z info  dispatched gh:owner/repo#8
+fetched=4 dispatched=1 unrouted=0 failed(total)=0
+  [exit 0]
+  rows 4 ['qitem-gh-owner-repo-65e817eec8-1', 'qitem-gh-owner-repo-65e817eec8-6', 'qitem-gh-owner-repo-65e817eec8-7', 'qitem-gh-owner-repo-65e817eec8-8']
+  state {'gh:owner/repo#1': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-1', 1, ''), 'gh:owner/repo#2': ('unrouted', None, 0, 'no assignee'), 'gh:owner/repo#4': ('unrouted', None, 0, 'assignee not in assignee_seats: gh-other'), 'gh:owner/repo#5': ('unrouted', None, 0, 'multiple priority labels: P0,P1'), 'gh:owner/repo#6': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-6', 1, ''), 'gh:owner/repo#7': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-7', 1, ''), 'gh:owner/repo#8': ('dispatched', 'qitem-gh-owner-repo-65e817eec8-8', 1, '')}
+## S7 동시 실행 2개(hang 모드로 첫 실행을 붙잡음): #9
+2026-11-24T10:06:11Z warn  lock_busy another orchestrator holds the lock; skipping this cycle
+skipped: lock held by another orchestrator
+  [exit 3]
+fetched=5 dispatched=1 unrouted=0 failed(total)=0
+  [exit 0]
+  rows 5 ['qitem-gh-owner-repo-65e817eec8-1', 'qitem-gh-owner-repo-65e817eec8-6', 'qitem-gh-owner-repo-65e817eec8-7', 'qitem-gh-owner-repo-65e817eec8-8', 'qitem-gh-owner-repo-65e817eec8-9']
+## S8 관리 좌석 셸에서 source와 다름 → 거절
+fetched=0 dispatched=0 unrouted=0 failed(total)=0
+error: seat identity mismatch: this shell is managed seat "product-reviewer@lollolfc" but source_session is "orch-src@rig"; run from an external (non-seat) shell, or set source_session to "product-reviewer@lollolfc" for every run
+  [exit 0]
+## S9 redispatch: 아직 pending인 row는 거부, done이면 -r1
+  [exit 1]
+  [exit 0]
+2026-11-24T10:06:13Z info  github_listed
+2026-11-24T10:06:13Z info  dispatched gh:owner/repo#1
+fetched=5 dispatched=1 unrouted=0 failed(total)=0
+  [exit 0]
+  rows 6 ['qitem-gh-owner-repo-65e817eec8-1', 'qitem-gh-owner-repo-65e817eec8-1-r1', 'qitem-gh-owner-repo-65e817eec8-6', 'qitem-gh-owner-repo-65e817eec8-7', 'qitem-gh-owner-repo-65e817eec8-8', 'qitem-gh-owner-repo-65e817eec8-9']
+## S10 깨진 상태 파일: 멈추고 덮어쓰지 않음
+error: state file is corrupt; refusing to run (file left untouched): state/state.json: invalid character 'b' looking for beginning of object key string
+  [exit 4]
+  unchanged
+## S11 토큰 누출
+  token in logs/state: 0 files; rig child saw token env: 0; gh auth header: Bearer secre
+## status
+ISSUE            STATE       SEAT     PRIO     QITEM                                TRIES  QUEUE    CLOSURE  NOTE
+gh:owner/repo#1  dispatched  dev@rig  urgent   qitem-gh-owner-repo-65e817eec8-1-r1  1      pending  -        
+gh:owner/repo#2  unrouted    -        -        -                                    0      -        -        no assignee
+gh:owner/repo#4  unrouted    -        -        -                                    0      -        -        assignee not in assignee_seats: gh-other
+gh:owner/repo#5  unrouted    -        -        -                                    0      -        -        multiple priority labels: P0,P1
+gh:owner/repo#6  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-6     1      pending  -        
+gh:owner/repo#7  dispatched  rev@rig  routine  qitem-gh-owner-repo-65e817eec8-7     1      pending  -        
+gh:owner/repo#8  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-8     1      pending  -        
+gh:owner/repo#9  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-9     1      pending  -        
+  [exit 0]

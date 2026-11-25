@@ -1,0 +1,28 @@
+// reviewer: drvfs(/mnt/c)와 /tmp에서 두 프로세스 flock 배타가 되는지 확인. 사용: flocktest <dir>
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"time"
+
+	"lollolfc.local/agent-orchestrator/internal/lock"
+)
+
+func main() {
+	if len(os.Args) == 3 && os.Args[1] == "child" {
+		_, err := lock.TryAcquire(os.Args[2])
+		fmt.Printf("child: err=%v\n", err)
+		return
+	}
+	p := filepath.Join(os.Args[1], "test.lock")
+	lk, err := lock.TryAcquire(p)
+	fmt.Printf("%s parent: err=%v\n", os.Args[1], err)
+	out, _ := exec.Command(os.Args[0], "child", p).CombinedOutput()
+	fmt.Print(string(out))
+	time.Sleep(10 * time.Millisecond)
+	lk.Release()
+	os.Remove(p)
+}

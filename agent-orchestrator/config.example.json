@@ -1,0 +1,24 @@
+{
+  "repos": ["OWNER/REPO"],
+  "github_api": "https://api.github.com",
+  "token_env": "ORCH_GITHUB_TOKEN",
+  "ready_label": "READY",
+  "assignee_seats": {
+    "gh-user-dev": "dev-developer@lollolfc",
+    "gh-user-reviewer": "product-reviewer@lollolfc"
+  },
+  "priority_labels": { "P0": "critical", "P1": "urgent", "P2": "routine" },
+  "source_session": "external-lollolfc-orchestrator",
+  "rig_bin": "rig",
+  "mission": "",
+  "tags": [],
+  "state_dir": "state",
+  "log_dir": "logs",
+  "github_timeout": "20s",
+  "rig_timeout": "30s",
+  "max_attempts": 5,
+  "backoff_base": "2s",
+  "backoff_max": "1m",
+  "max_pages": 50,
+  "work_timeout": "72h"
+}

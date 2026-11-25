@@ -1,0 +1,11 @@
+## #9 row=parked → error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is parked (still open); close it in the queue fir [exit 0]
+## #9 row=working → error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is working (still open); close it in the queue fi [exit 0]
+## #9 row=needs-input → error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is needs-input (still open); close it in the queu [exit 0]
+## #9 row=pending → error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is pending (still open); close it in the queue fi [exit 0]
+## #9 row=in-progress → error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is in-progress (still open); close it in the queu [exit 0]
+## #9 row=blocked → error: gh:owner/repo#9: row qitem-gh-owner-repo-65e817eec8-9 is blocked (still open); close it in the queue fi [exit 0]
+## status after canceled:
+gh:owner/repo#9  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-9     1      closed:canceled (not completed)  -        
+  overdue logs: 0
+## redispatch → gh:owner/repo#9: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-9-r1로 배정
+gh:owner/repo#9  dispatched  dev@rig  routine  qitem-gh-owner-repo-65e817eec8-9-r1  1      pending  -        

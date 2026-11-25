@@ -1,0 +1,24 @@
+vet-ok
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.018s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.005s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.189s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.008s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.003s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.003s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.004s
+=== RUN   TestRedispatchAfterClosedRow
+=== RUN   TestRedispatchAfterClosedRow/canceled
+=== RUN   TestRedispatchAfterClosedRow/denied
+=== RUN   TestRedispatchAfterClosedRow/failed
+--- PASS: TestRedispatchAfterClosedRow (0.00s)
+=== RUN   TestRedispatchRefusedWhileRowOpen
+=== RUN   TestRedispatchRefusedWhileRowOpen/pending
+=== RUN   TestRedispatchRefusedWhileRowOpen/in-progress
+=== RUN   TestRedispatchRefusedWhileRowOpen/blocked
+=== RUN   TestRedispatchRefusedWhileRowOpen/parked
+=== RUN   TestRedispatchRefusedWhileRowOpen/working
+=== RUN   TestRedispatchRefusedWhileRowOpen/needs-input
+--- PASS: TestRedispatchRefusedWhileRowOpen (0.00s)
+ok  	lollolfc.local/agent-orchestrator/internal/core	0.010s
+built

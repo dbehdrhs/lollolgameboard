@@ -154,7 +154,7 @@ async function start(){
  try{await loadVideos();
   $('quarter').replaceChildren(...videos.map(v=>new Option(`${v.quarter}Q · ${format(v.duration)}`,v.quarter)));
   let initialTime=30;
-  try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);project=validateProject(saved.project,videos);quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;viewMode=saved.viewMode==='3d'?'3d':'2d';view3d=savedView(saved.view3d);}}catch(error){storageBlocked=true;notice('이 브라우저의 기존 저장자료를 읽지 못했습니다. 원본은 덮어쓰지 않습니다. JSON 백업 자료를 불러와 복구하세요.',true);}
+  try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);project=validateProject(saved.project,videos);if(saved.project?.teams?.palette!==project.teams.palette){try{localStorage.setItem(KEY,JSON.stringify({...saved,project}));}catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;viewMode=saved.viewMode==='3d'?'3d':'2d';view3d=savedView(saved.view3d);}}catch(error){storageBlocked=true;notice('이 브라우저의 기존 저장자료를 읽지 못했습니다. 원본은 덮어쓰지 않습니다. JSON 백업 자료를 불러와 복구하세요.',true);}
   loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'로컬 자동 저장 · JSON 백업 권장';
  }catch(error){notice(error.message+' · scripts/serve_local.py로 실행해 주세요.',true);$('video-loading').textContent='로컬 서버/영상 목록 확인 필요';}
 }
@@ -189,7 +189,9 @@ calibOverlay.addEventListener('pointerdown',e=>{e.preventDefault();const p=video
  mutate(()=>{let c=calibEntry();if(!c){c={time:stamp(now()),points:[]};qdata().fieldCalib=(qdata().fieldCalib||[]);qdata().fieldCalib.push(c);}c.points=c.points.filter(x=>x.name!==name);c.points.push({name,x:+p.x.toFixed(1),y:+p.y.toFixed(1)});});
  const sel=$('calib-landmark');if(sel.selectedIndex<sel.options.length-1)sel.selectedIndex++;renderCalib();});
 $('calib-undo').onclick=()=>mutate(()=>{const c=calibEntry();if(c){c.points.pop();if(!c.points.length)qdata().fieldCalib=qdata().fieldCalib.filter(x=>x!==c);}});
-function renderTeamSettings(){const t=project.teams;$('team-ours').value=t?.ours||'';for(const k of ['team1','team2','gk','other'])if(document.activeElement!==$('team-color-'+k))$('team-color-'+k).value=t?.colors?.[k]||'#ffffff';}
+// 팀 색을 작전판 패널 CSS 변수로: 자동 마커·경기장 마커·수동 토큰·범례가 같은 색을 쓴다(팀 색 표시를 꺼도 수동 토큰·범례는 이 색)
+function syncTeamColors(){const host=document.querySelector('.board-panel');if(!host)return;for(const [k,c] of Object.entries(project.teams?.colors||{}))host.style.setProperty(`--team-${k}`,c);}
+function renderTeamSettings(){const t=project.teams;$('team-ours').value=t?.ours||'';for(const k of ['team1','team2','gk','other'])if(document.activeElement!==$('team-color-'+k))$('team-color-'+k).value=t?.colors?.[k]||'#ffffff';syncTeamColors();}
 $('team-ours').onchange=e=>mutate(()=>{project.teams.ours=e.target.value||null;});
 for(const k of ['team1','team2','gk','other'])$('team-color-'+k).onchange=e=>mutate(()=>{project.teams.colors[k]=e.target.value;});
 start();

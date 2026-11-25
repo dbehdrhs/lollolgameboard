@@ -1,0 +1,9 @@
+## priority --apply (가짜 서버) 요청 순서
+#12 우선순위 = P0
+[exit 0]
+{"m": "POST", "p": "/repos/OWNER/REPO/issues/12/labels", "auth": true, "body": "{\"labels\
+{"m": "DELETE", "p": "/repos/OWNER/REPO/issues/12/labels/P1", "auth": true, "body": ""}
+## create --apply, 목록 Link가 다른 호스트
+오류: 중복 확인 실패(만들지 않았다): pagination link points to another host; refusing to follow
+[exit 1]
+  link server hits: 1

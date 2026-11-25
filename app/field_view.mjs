@@ -5,9 +5,10 @@ import {FPS, frameIndexAt, presentedFrame, teamOf} from './auto_overlay.mjs';
 
 // 치수 출처 표기: v5.2부터 자료에 dims_label_ko(예: 사용자 제공 치수(대략 95×56m))가 있다. 없으면 이전 표기.
 export const dimsLabel = doc => doc?.dims_label_ko || '가정 치수';
-export const FIELD_WARNING = '경기장 좌표 v5.4(1·2Q, 자동 추정) · 사용자 치수(대략 95×56m)·카메라 하프라인 근처 · ⚠ 독립 하프라인 검증 중앙값 약 1.1m, 일부 시각은 수 m 이상 틀림(사람 판정 전) · 흐린 점 = 보정 의심 · 위치 없음 = 보정 실패·흰 선으로 확인 못 한 시각 · 점선 테두리 = 먼 쪽 위치 보정(지평선 근처 깊이 오차로 카메라 방향으로 당김) · 점 = 박스 하단 중앙 근사(발 접점 아님) · 공 = B2t(지면 가정, 공중이면 틀림, 점선 = 낮은 신뢰)';
+export const FIELD_WARNING = '경기장 좌표 v5.5(1·2Q)·v5.5d(3·4Q)(자동 추정, 흰 선 기준 폭) · 사용자 치수(대략 95×56m)·카메라 하프라인 근처 · ⚠ 독립 하프라인 검증 중앙값 약 0.5m, 일부 시각은 수 m 이상 틀림(사람 판정 전) · 흐린 점 = 보정 의심 · 위치 없음 = 보정 실패·흰 선으로 확인 못 한 시각 · 점선 테두리 = 먼 쪽 위치 보정(지평선 근처 깊이 오차로 카메라 방향으로 당김) · 점 = 박스 하단 중앙 근사(발 접점 아님) · 공 = B2t(지면 가정, 공중이면 틀림, 점선 = 낮은 신뢰)';
 const BOARD_W = 105, BOARD_H = 68;
 const GAP = Symbol('excluded');
+export const GOAL_EXCLUDED = '위치 없음: 골 근처 위치 확인 불가로 제외했습니다(골라인 뒤에 여러 선수가 찍히고 길이 척도를 확인하지 못한 초)';
 
 // 경기장(X: 오른쪽 골라인에서 하프라인 쪽, Y: 카메라 쪽 +) → 판 비율 좌표(0–1). 오른쪽 골문이 오른쪽, 카메라 쪽이 아래. 비율 유지.
 export function boardScale(d) { return Math.min(0.94 * BOARD_W / d.length, 0.9 * BOARD_H / d.width); }
@@ -80,9 +81,147 @@ export function fieldStatus({enabled, quarter, frame, doc, f, index = null, load
     const have = Object.keys(ranges).sort().map(k => `${k}Q`).join('·');
     return `위치 없음: 이 쿼터·시각에는 경기장 좌표 자료가 없습니다(있는 쿼터: ${have})`;
   }
+  if (loaded && !f && (range?.goal_excluded_sec || []).includes(Math.floor(frame / FPS))) return GOAL_EXCLUDED;
   if (loaded && !f) return '위치 없음: 이 시각은 경기장 보정이 실패해 제외했습니다';
   if (!doc || !f) return '경기장 좌표 자료를 불러오는 중';
-  return `경기장 좌표(실험) ${doc.quarter}Q 프레임 ${frame}${f?.sus ? ' · 보정 의심 구간(점을 흐리게 표시)' : ''} · ${dimsLabel(doc)} ${doc.dims_assumed.length}×${doc.dims_assumed.width}m`;
+  return `경기장 좌표(실험) ${doc.quarter}Q 프레임 ${frame}${f?.sus ? ' · 보정 의심 구간(점을 흐리게 표시)' : ''}${f?.gh ? ` · 골 근처 위치 불확실 ${f.gh}명(숨김)` : ''} · ${dimsLabel(doc)} ${doc.dims_assumed.length}×${doc.dims_assumed.width}m`;
+}
+
+// 깜빡임 줄이기(2026-11-20, 표시만 — 자료·위치 값은 그대로): 이 프레임에 없는 점을 앞뒤 프레임에서 잠깐 이어 보여 준다.
+// 선수: 같은 추적 key가 1–4프레임 비었다가 다시 나오면 빈 동안 직전 위치를 '추정'(est)으로.
+// 공: 5fps 샘플 사이(직전 샘플에서 4프레임 안)는 그 샘플을 그대로(같은 관측), 샘플 하나가 빠진 5–9프레임 공백은 앞뒤가 다 있을 때만 직전 위치를 '추정'(interp)으로.
+// frameAt(i) = i번 프레임 자료(없으면 null). 속도·점유 계산은 자료 파일을 쓰므로 영향 없음.
+export function heldObjects(frameAt, frame, f, {personGap = 4, ballSample = 4, ballGap = 9} = {}) {
+  const out = [], here = new Set(f.o.filter(o => o.k === 'p').map(o => o.key));
+  const back = {}, fwd = new Set();
+  for (let j = 1; j <= personGap; j++) {
+    const b = frameAt(frame - j);
+    if (b) for (const o of b.o) if (o.k === 'p' && !here.has(o.key) && !(o.key in back)) back[o.key] = [j, o];
+  }
+  for (let j = 1; j <= personGap; j++) {
+    const a = frameAt(frame + j);
+    if (a) for (const o of a.o) if (o.k === 'p' && o.key in back && back[o.key][0] + j - 1 <= personGap) fwd.add(o.key);
+  }
+  for (const [key, [, o]] of Object.entries(back)) if (fwd.has(key)) out.push({...o, held: 'est'});
+  if (!f.o.some(o => o.k === 'b')) {
+    let prev = null, pj = 0;
+    for (let j = 1; j <= ballGap && !prev; j++) { const b = frameAt(frame - j); const o = b?.o.find(x => x.k === 'b'); if (o) { prev = o; pj = j; } }
+    if (prev && pj <= ballSample) out.push({...prev, held: 'sample'});
+    else if (prev) {
+      for (let j = 1; j + pj - 1 <= ballGap; j++) { const a = frameAt(frame + j); if (a?.o.some(x => x.k === 'b')) { out.push({...prev, held: 'interp'}); break; } }
+    }
+  }
+  return out;
+}
+
+// 작전판 움직임 P1(2026-11-20, 표시만 — 자료·속도·점유 계산은 자료 파일 그대로): docs/research/reference-board-motion.md
+// 표시 위치는 '영상 프레임 → 위치'의 순수 함수다(필터 상태 없음). 그래서 탐색·쿼터 전환 뒤에도 바로 같은 값이 나오고, 재생 속도와 무관하다.
+// 잇는 범위(run): 같은 추적 key, 같은 보정 의심(sus) 상태, 사이 프레임이 모두 자료에 있음(위치 없음·컷·쿼터 경계에서 끊김).
+//   추적 key = '좌표 구간:ID'라 다른 ID·다른 좌표 구간(컷·기준 화면 재시작)은 잇지 않는다.
+// 선수: 관측 프레임은 run 안 앞뒤 ±smoothHalf 프레임 관측의 삼각 가중 1차(선형) 국소 회귀값. 미리 계산된 자료라 앞 프레임도 쓸 수 있어
+//   등속 이동·방향 전환에 지연이 거의 없다(측정: 전환 지연 평균 0프레임 안팎). 원관측에서 maxOffset(m) 넘게 벗어나지 않게 자른다.
+//   창 크기는 고정한다(속도에 따라 바꾸면 잡음 섞인 속도로 창이 프레임마다 바뀌어 오히려 점이 뛴다 — 측정으로 확인).
+//   끊긴 프레임(1–personGap)은 앞뒤 관측의 표시 위치를 선형 보간(est, 점선).
+// 공: 평활하지 않는다(킥이 늦어 보이지 않게). 5fps 샘플 사이를 앞뒤 샘플로 선형 보간한다.
+//   샘플이 하나 빠진 공백(≤ballGap)은 보간하되 'interp'(점선·?)로, 두 샘플 사이 속도가 ballMaxSpeed(m/s)를 넘으면 다른 공으로 보고 잇지 않는다
+//   (그때는 예전처럼 직전 샘플을 4프레임 안에서만 유지).
+export const MOTION = {personGap: 10, smoothHalf: 6, maxOffset: 1.5, bridgeSpeed: 10, bridgeSlack: 1.0, ballGap: 10, ballMaxSpeed: 40};
+
+function runOf(frameAt, frame, f, key, dir, limit, opt = MOTION, from = null) {
+  // frame에서 dir(±1) 쪽으로, 같은 run에서 key가 관측된 프레임 [j, o] 목록(최대 limit 프레임 거리). 끊기면 멈춘다.
+  // 검출 공백을 사이에 두고 사람 속도 상한(잇기와 같은 기준)을 넘게 떨어진 관측은 다른 사람(ID 바뀜·좌표 계단)으로 보고 거기서 멈춘다.
+  const out = []; let last = [frame, from];
+  for (let j = 1; j <= limit; j++) {
+    const g = frameAt(frame + dir * j);
+    if (!g || !!g.sus !== !!f.sus) break;
+    const o = g.o.find(x => x.key === key);
+    if (!o) continue;
+    const gap = j - Math.abs(last[0] - frame);
+    if (last[1] && gap > 1 && Math.hypot(o.X - last[1].X, o.Y - last[1].Y) > opt.bridgeSpeed * gap / FPS + opt.bridgeSlack) break;
+    out.push([frame + dir * j, o]); last = [frame + dir * j, o];
+  }
+  return out;
+}
+
+function fitAt(obs, frame, half) {
+  // 삼각 가중 1차 회귀의 frame 값. obs: [[프레임, o], ...]
+  let sw = 0, st = 0, stt = 0, sx = 0, sy = 0, stx = 0, sty = 0;
+  for (const [i, o] of obs) {
+    const t = i - frame, w = 1 - Math.abs(t) / (half + 1);
+    if (w <= 0) continue;
+    sw += w; st += w * t; stt += w * t * t; sx += w * o.X; sy += w * o.Y; stx += w * t * o.X; sty += w * t * o.Y;
+  }
+  const den = sw * stt - st * st;
+  if (Math.abs(den) < 1e-9) return [sx / sw, sy / sw];
+  return [(sx * stt - st * stx) / den, (sy * stt - st * sty) / den];
+}
+
+// key가 frame에서 관측됐을 때의 표시 위치(평활). o = 그 프레임의 관측.
+export function smoothPerson(frameAt, frame, f, o, opt = MOTION) {
+  const h = opt.smoothHalf;
+  const obs = [...runOf(frameAt, frame, f, o.key, -1, h, opt, o), [frame, o], ...runOf(frameAt, frame, f, o.key, 1, h, opt, o)];
+  if (obs.length < 3) return [o.X, o.Y];
+  let [X, Y] = fitAt(obs, frame, h);
+  const dx = X - o.X, dy = Y - o.Y, d = Math.hypot(dx, dy);
+  if (d > opt.maxOffset) { X = o.X + dx * opt.maxOffset / d; Y = o.Y + dy * opt.maxOffset / d; }
+  return [X, Y];
+}
+
+export function motionObjects(frameAt, frame, f, opt = MOTION) {
+  const out = [];
+  const here = new Map(f.o.filter(o => o.k === 'p').map(o => [o.key, o]));
+  for (const o of here.values()) {
+    const [X, Y] = smoothPerson(frameAt, frame, f, o, opt);
+    out.push({...o, X, Y, obsX: o.X, obsY: o.Y});
+  }
+  // 끊긴 선수: 같은 run 안에서 앞뒤 관측 사이(공백 ≤ personGap)를 표시 위치로 선형 보간
+  const back = new Map();
+  for (let j = 1; j <= opt.personGap; j++) {
+    const g = frameAt(frame - j);
+    if (!g || !!g.sus !== !!f.sus) break;
+    for (const o of g.o) if (o.k === 'p' && !here.has(o.key) && !back.has(o.key)) back.set(o.key, [frame - j, o, g]);
+  }
+  for (let j = 1; j <= opt.personGap && back.size; j++) {
+    const g = frameAt(frame + j);
+    if (!g || !!g.sus !== !!f.sus) break;
+    for (const o of g.o) {
+      const b = o.k === 'p' && back.get(o.key);
+      if (!b) continue;
+      back.delete(o.key);
+      if (frame + j - b[0] - 1 > opt.personGap) continue;
+      const [ax, ay] = smoothPerson(frameAt, b[0], b[2], b[1], opt), [bx, by] = smoothPerson(frameAt, frame + j, g, o, opt);
+      // 사람 속도 상한(11-20 reviewer): 앞뒤 표시 위치 거리가 bridgeSpeed(m/s) × 공백 시간 + bridgeSlack(m, 관측 잡음 여유)을 넘으면
+      // ID 바뀜·좌표 계단으로 보고 잇지 않는다
+      // 상한을 넘으면 미끄러지게 잇지 않고 직전 표시 위치에 '추정'(점선)으로 멈춰 둔다(11-20 PM: 사라짐 0 유지). 공백이 끝나면 새 위치로 넘어간다.
+      if (Math.hypot(bx - ax, by - ay) > opt.bridgeSpeed * (frame + j - b[0]) / FPS + opt.bridgeSlack) { out.push({...b[1], X: ax, Y: ay, held: 'est', stay: true}); continue; }
+      const t = (frame - b[0]) / (frame + j - b[0]);
+      out.push({...b[1], X: ax + (bx - ax) * t, Y: ay + (by - ay) * t, held: 'est'});
+    }
+  }
+  // 공
+  const ball = f.o.find(o => o.k === 'b');
+  if (ball) { out.push(ball); return out; }
+  let prev = null, pj = 0;
+  for (let j = 1; j <= opt.ballGap; j++) {
+    const g = frameAt(frame - j);
+    if (!g || !!g.sus !== !!f.sus) break;
+    const o = g.o.find(x => x.k === 'b'); if (o) { prev = o; pj = j; break; }
+  }
+  if (!prev) return out;
+  let next = null, nj = 0;
+  for (let j = 1; j + pj <= opt.ballGap; j++) {
+    const g = frameAt(frame + j);
+    if (!g || !!g.sus !== !!f.sus) break;
+    const o = g.o.find(x => x.k === 'b'); if (o) { next = o; nj = j; break; }
+  }
+  const span = pj + nj;
+  if (next && Math.hypot(next.X - prev.X, next.Y - prev.Y) / (span / FPS) <= opt.ballMaxSpeed) {
+    const t = pj / span;
+    out.push({...prev, X: prev.X + (next.X - prev.X) * t, Y: prev.Y + (next.Y - prev.Y) * t,
+      conf: prev.conf === 'low' || next.conf === 'low' ? 'low' : prev.conf, held: span <= 5 ? 'sample' : 'interp'});
+  } else if (pj <= 4) out.push({...prev, held: 'stay'});                 // 잇지 않음(다음 샘플 없음·너무 멂): 직전 위치에 잠깐 머무름
+  else if (next) out.push({...prev, held: 'stay', gap: true});            // 샘플이 빠진 공백 + 잇지 않음: 11-20 방식대로 직전 위치 유지
+  return out;
 }
 
 export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null}) {
@@ -160,16 +299,19 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     const camXY = [doc.camera.X, doc.camera.Y], ends = fanEnds(camXY, vis);
     svg.querySelector('.field-fan').setAttribute('points', ends.length ? [ends[0], camXY, ends[1]].map(P).join(' ') : '');
     const ts = getTeams(), ours = ts?.settings?.ours ?? null;
-    layer.replaceChildren(...f.o.filter(o => o.X > -8 && o.X < d.length + 8 && Math.abs(o.Y) < d.width / 2 + 8).map(o => {
+    const frameAt = i => { const g = docFor(q, i); return g && g !== GAP ? frameOfField(g, i) : null; };
+    layer.replaceChildren(...motionObjects(frameAt, frame, f).filter(o => o.X > -8 && o.X < d.length + 8 && Math.abs(o.Y) < d.width / 2 + 8).map(o => {
       const el = document.createElement('span');
       const [u, v] = toBoard(o.X, o.Y, d);
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
-      if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}, 지면 가정 · 공중이면 틀림)`; }
+      if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`; }
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
         el.className = `auto-marker person field-marker team team-${t?.team || 'unknown'}${t?.src === 'manual' ? ' team-manual' : ''}`;
-        el.title = `경기장 좌표(실험) X ${o.X.toFixed(1)}m · Y ${o.Y.toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
+        el.title = `경기장 좌표(실험) 관측 X ${(o.obsX ?? o.X).toFixed(1)}m · Y ${(o.obsY ?? o.Y).toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
         if (speedOn) { const sp = speedAt(speedDocs.get(q), o.key, frame); el.title += speedTitle(sp); }
+        if (o.held === 'est') { el.classList.add('est'); el.title += o.stay ? ' · 추정: 검출이 끊긴 동안 직전 위치에 멈춰 표시(다음 관측이 사람 속도로 닿을 수 없을 만큼 멀어 잇지 않음 — ID 바뀜·좌표 튐 가능)' : ' · 추정: 검출이 1–10프레임 끊긴 동안 앞뒤 관측 사이를 이어 표시'; }
+        else if (o.obsX != null) el.title += ' · 표시 위치는 앞뒤 관측으로 떨림을 줄인 값(자료·속도 계산은 관측 그대로)';
         if (o.adj === 'far_depth') { el.classList.add('field-adj'); el.title += ` · 먼 쪽 위치 보정(원래 Y ${o.raw[1].toFixed(1)}m: 지평선 근처 깊이 오차로 먼 터치라인 밖에 찍혀 카메라 방향으로 당김)`; }
       }
       if (f.sus) el.classList.add('field-sus');

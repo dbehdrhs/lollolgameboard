@@ -6,7 +6,10 @@ export const clamp = value => Math.max(0, Math.min(1, value));
 // 자동 팀 구분 설정(사용자 지정): 우리 팀이 어느 색 군집인지, 팀 색. teamFix(쿼터별)는 자동 추적 ID 단위 수동 팀 지정.
 export const TEAM_VALUES = ['team1', 'team2', 'gk', 'other', 'unknown'];
 export const TEAM_FIX_KEY = /^[a-z0-9-]{1,30}\|\d{1,4}:\d{1,6}$/;   // '자료 버전|좌표 구간:추적 ID' (예: auto-board-v4|3:17)
-export function freshTeams() { return {ours: null, colors: {team1: '#4fc3f7', team2: '#ff7043', gk: '#ffe14d', other: '#c9c9c9'}}; }
+// 팀 색 기본값(2026-11-20 사용자 지시): 롤롤FC(team1) = 분홍, 상대(team2) = 실제 상의색 흰색. palette 2 = 이 기본값으로 이전을 마친 자료.
+export const TEAM_PALETTE = 2;
+export const OLD_TEAM_DEFAULTS = {team1: '#4fc3f7', team2: '#ff7043'};   // palette 1(이전 기본색: 파랑·주황)
+export function freshTeams() { return {ours: null, palette: TEAM_PALETTE, colors: {team1: '#ff5fa2', team2: '#ffffff', gk: '#ffe14d', other: '#c9c9c9'}}; }
 // 사용자가 아는 실제 구장 치수(m, 선택). 입력하면 dev가 경기장 보정을 그 값으로 고정해 다시 맞춘다(앱은 저장·표시만).
 export const FIELD_KEYS = ['length', 'width', 'box_depth', 'box_width', 'circle_r'];
 export function freshField() { return Object.fromEntries(FIELD_KEYS.map(k => [k, null])); }
@@ -90,9 +93,13 @@ function teams(value) {
   check(object(value), '팀 설정 형식이 잘못됐습니다.');
   check(value.ours == null || ['team1', 'team2'].includes(value.ours), '우리 팀 지정이 잘못됐습니다.');
   t.ours = value.ours ?? null;
+  // 이전(한 번만): palette 표시가 없는 자료에서 이전 기본색과 정확히 같은 색만 새 기본색으로 바꾼다. 사용자가 고른 다른 색은 그대로.
+  const migrate = value.palette !== TEAM_PALETTE;
   for (const k of ['team1', 'team2', 'gk', 'other']) {
     const c = value.colors?.[k];
-    if (c != null) { check(typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c), '팀 색 형식이 잘못됐습니다.'); t.colors[k] = c; }
+    if (c == null) continue;
+    check(typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c), '팀 색 형식이 잘못됐습니다.');
+    if (!(migrate && OLD_TEAM_DEFAULTS[k] && c.toLowerCase() === OLD_TEAM_DEFAULTS[k])) t.colors[k] = c;
   }
   return t;
 }

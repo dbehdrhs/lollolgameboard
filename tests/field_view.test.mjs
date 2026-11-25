@@ -28,6 +28,8 @@ test('field: frame lookup and status outside the processed range', () => {
   assert.match(V.fieldStatus({enabled: true, quarter: 1, frame: 7600, doc, f: null, index: {ranges: {1: {start_frame: 0, end_frame: 35612}}, protected: [[7500, 7749]], clips: []}}), /평가 보호 구간/);
   assert.match(V.fieldStatus({enabled: true, quarter: 3, frame: 100, doc, f: null, index: {ranges: {1: {start_frame: 0, end_frame: 35612}}, protected: [], clips: []}}), /있는 쿼터: 1Q/);
   assert.match(V.fieldStatus({enabled: true, quarter: 1, frame: 101, doc, f: doc.frames[1]}), /보정 의심/);
+  assert.match(V.fieldStatus({enabled: true, quarter: 1, frame: 101, doc, f: {...doc.frames[1], gh: 2}}), /골 근처 위치 불확실 2명/);   // v5.5c 숨긴 골 뒤 점
+  assert.doesNotMatch(V.fieldStatus({enabled: true, quarter: 1, frame: 101, doc, f: doc.frames[1]}), /골 근처/);
   assert.equal(V.fieldStatus({enabled: false}), '');
   assert.match(V.FIELD_WARNING, /자동 추정/); assert.match(V.FIELD_WARNING, /사용자 치수/);   // v5.4(1·2Q)
   assert.match(V.FIELD_WARNING, /발 접점 아님/); assert.match(V.FIELD_WARNING, /위치 없음/); assert.match(V.FIELD_WARNING, /먼 쪽 위치 보정/);
@@ -95,4 +97,108 @@ test('field: view clipped to the pitch and fan ends from the camera', () => {
   assert.deepEqual(V.clipToPitch([[200, 0], [210, 0], [210, 10]], d), []);
   const ends = V.fanEnds([47.5, 30], v);
   assert.equal(ends.length, 2); assert.notDeepEqual(ends[0], ends[1]);
+});
+
+test('heldObjects: 짧은 끊김만 이어 보여 주고 위치는 그대로(깜빡임, 2026-11-20)', () => {
+  const P = (key, X) => ({k: 'p', key, id: 1, X, Y: 0, s: .5});
+  const F = {};
+  F[10] = {i: 10, o: [P('0:1', 5), {k: 'b', X: 1, Y: 2, conf: 'obs'}]};
+  F[11] = {i: 11, o: []}; F[12] = {i: 12, o: []};
+  F[13] = {i: 13, o: [P('0:1', 7)]};
+  F[20] = {i: 20, o: [P('0:2', 9)]};               // 끝난 추적: 뒤에 안 나옴
+  for (let i = 21; i <= 26; i++) F[i] = {i, o: []};
+  F[30] = {i: 30, o: [{k: 'b', X: 3, Y: 3, conf: 'obs'}]};
+  for (let i = 31; i <= 37; i++) F[i] = {i, o: []};
+  F[38] = {i: 38, o: [{k: 'b', X: 4, Y: 4, conf: 'low'}]};
+  const at = i => F[i] || null;
+  const h11 = V.heldObjects(at, 11, F[11]);
+  assert.deepEqual(h11.find(o => o.k === 'p'), {...P('0:1', 5), held: 'est'});      // 직전 위치 그대로, 추정 표시
+  assert.equal(h11.find(o => o.k === 'b').held, 'sample');                          // 5fps 샘플 사이는 같은 관측
+  assert.equal(V.heldObjects(at, 22, F[22]).filter(o => o.k === 'p').length, 0);    // 다시 안 나오는 추적은 잇지 않음
+  assert.equal(V.heldObjects(at, 35, F[35]).find(o => o.k === 'b').held, 'interp');  // 샘플 하나 빠진 공백은 추정
+  assert.equal(V.heldObjects(at, 35, F[35]).find(o => o.k === 'b').X, 3);
+  assert.equal(V.heldObjects(at, 25, F[25]).filter(o => o.k === 'b').length, 0);     // 뒤에 공이 없으면 잇지 않음(9프레임 안)
+  assert.equal(V.heldObjects(at, 13, F[13]).filter(o => o.k === 'p').length, 0);    // 있는 선수 점은 그대로(덧붙이지 않음)
+});
+
+// ---- 작전판 움직임 P1: motionObjects(표시만) ----
+const mkFrames = (n, fn, {sus = () => 0, missing = () => false} = {}) => {
+  const F = new Map();
+  for (let i = 0; i < n; i++) if (!missing(i)) F.set(i, {i, sus: sus(i), o: fn(i).filter(Boolean)});
+  return [F, j => F.get(j) || null];
+};
+const P = (key, X, Y) => ({k: 'p', key, id: +key.split(':')[1], X, Y, s: 0.8});
+const Bl = (X, Y, conf = 'obs') => ({k: 'b', X, Y, conf});
+const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
+
+test('motionObjects: constant-velocity player is shown exactly where observed (no lag)', () => {
+  const [F, at] = mkFrames(40, i => [P('0:1', 10 + 0.2 * i, 5 - 0.1 * i)]);
+  for (const i of [3, 20, 36]) {
+    const o = V.motionObjects(at, i, F.get(i)).find(x => x.key === '0:1');
+    assert.ok(near(o.X, 10 + 0.2 * i, 1e-9) && near(o.Y, 5 - 0.1 * i, 1e-9));
+    assert.equal(o.obsX, F.get(i).o[0].X);
+  }
+});
+
+test('motionObjects: standing player jitter is reduced, offset capped, data untouched', () => {
+  const noise = i => [0.3, -0.25, 0.1, -0.35, 0.2, -0.05, 0.28, -0.3][i % 8];
+  const [F, at] = mkFrames(60, i => [P('0:1', 20 + noise(i), -3 + noise(i + 3))]);
+  const before = JSON.stringify([...F.values()]);
+  const xs = [], raw = [];
+  for (let i = 10; i < 50; i++) { const o = V.motionObjects(at, i, F.get(i))[0]; xs.push(o.X); raw.push(o.obsX); }
+  const sd = a => { const m = a.reduce((s, v) => s + v, 0) / a.length; return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length); };
+  assert.ok(sd(xs) < sd(raw) / 3, `${sd(xs)} vs ${sd(raw)}`);
+  assert.equal(JSON.stringify([...F.values()]), before);
+  // 한 프레임 큰 튐: 표시가 원관측에서 maxOffset 넘게 벗어나지 않는다
+  const [G, gat] = mkFrames(30, i => [P('0:1', i === 15 ? 40 : 20, 0)]);
+  const o = V.motionObjects(gat, 15, G.get(15))[0];
+  assert.ok(Math.hypot(o.X - 40, o.Y) <= V.MOTION.maxOffset + 1e-9 && o.X < 40);
+});
+
+test('motionObjects: short gaps are bridged linearly as est, but not across sus change, missing frames or another id', () => {
+  const [F, at] = mkFrames(40, i => [i >= 10 && i <= 14 ? null : P('0:1', i * 0.2, 0), P('0:2', 30, 0)]);
+  const o = V.motionObjects(at, 12, F.get(12)).find(x => x.key === '0:1');
+  assert.equal(o.held, 'est'); assert.ok(near(o.X, 2.4, 1e-9));
+  const [G, gat] = mkFrames(40, i => [i >= 10 && i <= 14 ? null : P('0:1', 5, 0)], {sus: i => +(i >= 13)});
+  assert.ok(!V.motionObjects(gat, 12, G.get(12)).some(x => x.key === '0:1'));   // 뒤쪽이 sus라 잇지 않음
+  const [H, hat] = mkFrames(40, i => [i >= 10 && i <= 14 ? null : P('0:1', 5, 0)], {missing: i => i === 13});
+  assert.ok(!V.motionObjects(hat, 12, H.get(12)).some(x => x.key === '0:1'));   // 사이 프레임 자료 없음(위치 없음)
+  const [K, kat] = mkFrames(40, i => [i < 10 ? P('0:1', 5, 0) : i > 14 ? P('0:3', 5.5, 0) : null]);
+  assert.ok(!V.motionObjects(kat, 12, K.get(12)).some(x => x.k === 'p'));      // 다른 ID는 잇지 않음
+  const [L, lat] = mkFrames(60, i => [i >= 10 && i <= 25 ? null : P('0:1', 5, 0)]);
+  assert.ok(!V.motionObjects(lat, 18, L.get(18)).some(x => x.key === '0:1'));   // personGap(10) 넘는 공백
+});
+
+test('motionObjects: ball is interpolated between 0.2 s samples, never smoothed, and not joined at impossible speed', () => {
+  const [F, at] = mkFrames(30, i => [i % 5 === 0 ? Bl(i, 2 * (i % 10 === 0 ? 1 : -1)) : null]);
+  const s = V.motionObjects(at, 10, F.get(10)).find(x => x.k === 'b');
+  assert.equal(s, F.get(10).o[0]);                                                 // 샘플 프레임 = 원관측 그대로
+  const m = V.motionObjects(at, 12, F.get(12)).find(x => x.k === 'b');
+  assert.equal(m.held, 'sample'); assert.ok(near(m.X, 12) && near(m.Y, 2 - 4 * 2 / 5));
+  const [G, gat] = mkFrames(30, i => [i === 10 ? Bl(10, 0) : i === 20 ? Bl(16, 0, 'low') : null]);   // 샘플 하나 빠짐
+  const g = V.motionObjects(gat, 15, G.get(15)).find(x => x.k === 'b');
+  assert.equal(g.held, 'interp'); assert.ok(near(g.X, 13)); assert.equal(g.conf, 'low');
+  const [H, hat] = mkFrames(30, i => [i === 10 ? Bl(10, 0) : i === 15 ? Bl(60, 0) : null]);   // 50 m / 0.2 s: 다른 공
+  const h = V.motionObjects(hat, 12, H.get(12)).find(x => x.k === 'b');
+  assert.equal(h.held, 'stay'); assert.equal(h.X, 10);
+  const [K, kat] = mkFrames(30, i => [i === 10 ? Bl(10, 0) : null, i === 15 ? null : null], {sus: i => +(i >= 15)});
+  assert.equal(V.motionObjects(kat, 16, K.get(16)).find(x => x.k === 'b'), undefined);
+});
+
+test('motionObjects: gap bridge respects human speed limit (no joining across ID switch / coordinate step)', () => {
+  const [F, at] = mkFrames(40, i => [i >= 10 && i <= 14 ? null : P('0:1', i < 10 ? 5 : 15, 0)]);   // 6프레임에 10 m = 41.7 m/s
+  for (const i of [10, 12, 14]) {   // 미끄러지지 않고 직전 위치에 멈춤(사라지지도 않음)
+    const o = V.motionObjects(at, i, F.get(i)).find(x => x.key === '0:1');
+    assert.equal(o.held, 'est'); assert.ok(o.stay); assert.ok(near(o.X, 5, 1e-9));
+  }
+  assert.ok(near(V.motionObjects(at, 15, F.get(15)).find(x => x.key === '0:1').X, 15, 1e-9));   // 공백 끝: 새 위치
+  const [G, gat] = mkFrames(40, i => [i >= 10 && i <= 14 ? null : P('0:1', i < 10 ? 5 : 7, 0)]);   // 2 m / 0.24 s = 8.3 m/s
+  assert.equal(V.motionObjects(gat, 12, G.get(12)).find(x => x.key === '0:1').held, 'est');
+});
+
+test('fieldStatus: goal-check excluded seconds get their own reason; warning names v5.5d', () => {
+  const index = {ranges: {3: {start_frame: 0, end_frame: 30000, goal_excluded_sec: [100]}}, protected: []};
+  assert.equal(V.fieldStatus({enabled: true, quarter: 3, frame: 2510, doc: null, f: null, index, loaded: true}), V.GOAL_EXCLUDED);
+  assert.match(V.fieldStatus({enabled: true, quarter: 3, frame: 2600, doc: null, f: null, index, loaded: true}), /보정이 실패/);
+  assert.match(V.FIELD_WARNING, /v5\.5d\(3·4Q\)/);
 });
