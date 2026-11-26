@@ -375,7 +375,7 @@ def save_jpegs(items, folder: Path, prefix):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['capabilities', 'characterize', 'burst', 'crop', 'detect', 'turfring', 'sheet', 'colors', 'feats', 'judgecheck', 'appcheck'])
+    ap.add_argument('mode', choices=['capabilities', 'characterize', 'burst', 'crop', 'detect', 'turfring', 'sheet', 'colors', 'feats', 'judgecheck', 'appcheck', 'roidetect'])
     ap.add_argument('--quarter', type=int, choices=[1, 2, 3, 4])
     ap.add_argument('--start', type=float)
     ap.add_argument('--end', type=float)
@@ -483,6 +483,20 @@ def main():
         print(json.dumps({'load': value.get('load'), 'frames': len(value.get('frames', [])), 'reviewer': len(value.get('reviewerFrames', [])),
                           'normalization': value.get('normalization'), 'warmup': value.get('warmupFirstRunMs'), 'second': value.get('secondRunMs'),
                           'wall': value['wallSeconds'], 'network_events': None if LAST_NETWORK is None else len(LAST_NETWORK)}, ensure_ascii=False, indent=1))
+        return
+    if a.mode == 'roidetect':   # #22 E: 프레임별 지정 영역만 검출(--items [{index, rois:[{x,y,w,h}]}], --detect-out 폴더)
+        items = json.loads(Path(a.items).read_text(encoding='utf-8'))
+        for it in items:
+            check_interval(it['index'] / 25, it['index'] / 25 + .04)
+        cfg = {'video': name, 'quarter': a.quarter, 'provider': a.provider, 'wasmFiles': a.wasm_files, 'minScore': a.min_score, 'items': items}
+        expr = f"(async()=>{{const m=await import('/analysis/browser/detect_run.mjs');return await m.roiRun({json.dumps(cfg, ensure_ascii=False)});}})()"
+        value, elapsed = run_eval(expr, WORK, timeout=7200, server_script='analysis_serve.py', port=ANALYSIS_PORT)
+        out_dir = Path(a.detect_out).resolve() if a.detect_out else WORK / 'roidetect' / time.strftime('%Y%m%dT%H%M%S')
+        out_dir.mkdir(parents=True, exist_ok=True)
+        value['wallSeconds'] = round(elapsed, 1); value['network'] = LAST_NETWORK
+        (out_dir / 'detections.json').write_text(json.dumps(value, ensure_ascii=False), encoding='utf-8')
+        print(out_dir.relative_to(ROOT), json.dumps({'load': (value.get('load') or {}).get('ok'), 'frames': len(value.get('frames', [])), 'aligned': sum(f.get('aligned', False) for f in value.get('frames', [])), 'wall': value['wallSeconds'],
+                                                   'network_events': None if LAST_NETWORK is None else len(LAST_NETWORK)}, ensure_ascii=False))
         return
     if a.mode == 'colors':
         items = json.loads(Path(a.items).read_text(encoding='utf-8'))

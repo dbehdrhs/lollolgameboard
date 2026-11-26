@@ -205,7 +205,41 @@ export function smoothPerson(frameAt, frame, f, o, opt = MOTION) {
   return [X, Y];
 }
 
-export function motionObjects(frameAt, frame, f, opt = MOTION) {
+// #22 공 추적(app/auto-v5/balltrack-qN.json): 표본·E 프레임 행 [프레임, 상태(0 obs·1 est·2 unknown), X, Y, 반경, 이유/출처, 점수].
+// 그 사이 프레임은 앞뒤 행(10프레임 안)을 잇는다: 둘 다 obs/est이고 평균 속도 ≤ ballMaxSpeed면 위치·반경 보간(상태는 약한 쪽), 아니면 가까운 행(같으면 앞).
+export const BALL_WHY = {occluded: '가려짐', gap: '검출 공백', sus: '경기장 보정 의심 구간', cut: '카메라 전환', timeout: '2초 넘게 못 찾음', no_velocity: '움직임을 알 수 없음',
+  deflect: '굴절·다른 선수 터치 의심', unsupported: '앞뒤 관측이 불확실', out: '경기장 밖으로 나감', lost: '검출 없음'};
+export function ballTrackIndex(doc) {
+  const rows = new Map(), keys = [];
+  for (const r of doc?.rows || []) { rows.set(r[0], r); keys.push(r[0]); }
+  keys.sort((a, b) => a - b);
+  return {keys, rows, r0: doc?.params?.R0 ?? 2.5};
+}
+function rowObj(r) {
+  if (r[1] === 2) return {k: 'bu', why: r[5]};
+  if (r[1] === 1) return {k: 'b', X: r[2], Y: r[3], conf: 'est', r: r[4], why: r[5]};
+  return {k: 'b', X: r[2], Y: r[3], conf: (r[6] ?? 1) < 0.3 ? 'low' : 'obs', src: r[5]};
+}
+export function trackBallAt(ix, frame, opt = MOTION) {
+  if (!ix || !ix.keys.length) return null;
+  const ex = ix.rows.get(frame);
+  if (ex) return rowObj(ex);
+  let lo = 0, hi = ix.keys.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ix.keys[m] < frame) lo = m + 1; else hi = m; }
+  if (lo === 0 || lo >= ix.keys.length) return null;
+  const ia = ix.keys[lo - 1], ib = ix.keys[lo];
+  if (ib - ia > 10) return null;
+  const a = rowObj(ix.rows.get(ia)), b = rowObj(ix.rows.get(ib));
+  if (a.k === 'b' && b.k === 'b' && Math.hypot(b.X - a.X, b.Y - a.Y) / ((ib - ia) / FPS) <= opt.ballMaxSpeed) {
+    const w = (frame - ia) / (ib - ia), est = a.conf === 'est' || b.conf === 'est';
+    const o = {k: 'b', X: a.X + (b.X - a.X) * w, Y: a.Y + (b.Y - a.Y) * w, conf: est ? 'est' : (a.conf === 'low' || b.conf === 'low' ? 'low' : 'obs'), why: b.why || a.why, ...(est ? {} : {src: a.src ?? b.src})};
+    if (est) o.r = Math.max(ix.r0, (a.r || 0) + ((b.r || 0) - (a.r || 0)) * w);
+    return o;
+  }
+  return frame - ia <= ib - frame ? a : b;
+}
+
+export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null) {
   const out = [];
   const here = new Map(f.o.filter(o => o.k === 'p').map(o => [o.key, o]));
   for (const o of here.values()) {
@@ -237,6 +271,10 @@ export function motionObjects(frameAt, frame, f, opt = MOTION) {
     }
   }
   // 공
+  if (ballTrack) {   // #22: 추적 자료가 있으면 실측/추정/위치 불명을 그대로 쓴다(없는 시각은 아래 기존 규칙)
+    const t = trackBallAt(ballTrack, frame, opt);
+    if (t) { out.push(t); return out; }
+  }
   const ball = f.o.find(o => o.k === 'b');
   if (ball) { out.push(ball); return out; }
   let prev = null, pj = 0;
@@ -262,12 +300,15 @@ export function motionObjects(frameAt, frame, f, opt = MOTION) {
   return out;
 }
 
-export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null}) {
+export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null}) {
+  // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
+  let ballTrackOn = false;
+  if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
   let speedOn = false; const speedDocs = new Map();   // 쿼터 → 속도 자료(기본 꺼짐, 켤 때만 불러옴)
   if (speedToggleEl) speedToggleEl.checked = false;
   // 2026-11-18 사용자 정정(qitem-20261118124139): 작전판 = 경기장 전체 위 위치만. 항상 켠다(켜고 끄는 칸은 숨김, 저장값은 지우지 않음).
   let enabled = true, doc = null, teamsDoc = null, lastKey = '', index = null, staticDrawn = false;
-  const docs = new Map(), loading = new Set(), teamsDocs = new Map();   // 파일 → 자료(현재·다음 파일만, 최근 4개), 쿼터 → 팀 자료
+  const docs = new Map(), loading = new Set(), teamsDocs = new Map(), ballTracks = new Map();   // ballTracks: 쿼터 → #22 공 추적 색인(없으면 null)   // 파일 → 자료(현재·다음 파일만, 최근 4개), 쿼터 → 팀 자료
   if (toggleEl) { toggleEl.checked = true; const lab = toggleEl.closest('label'); if (lab) lab.hidden = true; }
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.classList.add('field-svg'); svg.setAttribute('aria-hidden', 'true');
@@ -296,6 +337,10 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     load(qs[k].file); if (qs[k + 1]) load(qs[k + 1].file);
     return docs.get(qs[k].file) || null;
   }
+  function ballTrackFor(q) {   // #22 공 추적 자료(쿼터마다 한 번). 파일이 없으면 기존 공 표시 규칙을 쓴다
+    if (!ballTracks.has(q)) { ballTracks.set(q, null); fetch(base + `balltrack-q${q}.json`).then(r => r.ok ? r.json() : null).then(t => { if (t) { ballTracks.set(q, ballTrackIndex(t)); render(true); } }).catch(() => {}); }
+    return ballTracks.get(q);
+  }
   function teamsFor(q) {   // 쿼터별 팀 자료(예전에는 1Q 자료만 읽어 2Q 이후 팀 색이 틀렸다)
     if (!teamsDocs.has(q)) { teamsDocs.set(q, null); fetch(teamsBase + `teams-q${q}.json`).then(r => r.ok ? r.json() : null).then(t => { teamsDocs.set(q, t); render(true); }).catch(() => {}); }
     return teamsDocs.get(q);
@@ -317,7 +362,9 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   function render(force = false, frameOverride = null) {
     const q = getQuarter(), frame = frameOverride ?? frameIndexAt(video.currentTime || 0);
     teamsDoc = teamsFor(q);
-    const key = `${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
+    const bt = ballTrackOn ? ballTrackFor(q) : null;
+    for (const el of document.querySelectorAll('.ball-track-legend')) el.hidden = !ballTrackOn;
+    const key = `${!!bt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     renderSpeedPanel(q);
@@ -339,11 +386,25 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     svg.querySelector('.field-fan').setAttribute('points', ends.length ? [rayExit(camXY, ends[0], d, 1), camXY, rayExit(camXY, ends[1], d, 1)].map(P).join(' ') : '');
     const ts = getTeams(), ours = ts?.settings?.ours ?? null;
     const frameAt = i => { const g = docFor(q, i); return g && g !== GAP ? frameOfField(g, i) : null; };
-    layer.replaceChildren(...motionObjects(frameAt, frame, f).filter(o => o.X > -8 && o.X < d.length + 8 && Math.abs(o.Y) < d.width / 2 + 8).map(o => {
+    const objs = motionObjects(frameAt, frame, f, MOTION, bt);
+    const unknownBall = objs.find(o => o.k === 'bu');
+    const extra = [];
+    if (unknownBall) {   // 위치 불명: 공을 그리지 않고 상태 문구만
+      const n = document.createElement('span'); n.className = 'ball-unknown-note';
+      n.textContent = `공 위치 불명 · ${BALL_WHY[unknownBall.why] || unknownBall.why}`; extra.push(n);
+    }
+    for (const o of objs) if (o.k === 'b' && o.conf === 'est' && o.r > 0) {   // 추정 범위 원(반경 m → 판 비율)
+      const [u, v] = toBoard(o.X, o.Y, d), ring = document.createElement('span');
+      ring.className = 'ball-range'; ring.style.left = `${u * 100}%`; ring.style.top = `${v * 100}%`;
+      ring.style.width = `${(2 * o.r / d.length) * 100}%`; ring.style.height = `${(2 * o.r / d.width) * 100}%`; extra.push(ring);
+    }
+    layer.replaceChildren(...extra, ...objs.filter(o => o.k !== 'bu' && o.X > -8 && o.X < d.length + 8 && Math.abs(o.Y) < d.width / 2 + 8).map(o => {
       const el = document.createElement('span');
       const [u, v] = toBoard(o.X, o.Y, d);
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
-      if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`; }
+      if (o.k === 'b' && o.conf === 'est') { el.className = 'auto-marker ball field-marker ball-est'; el.title = `공 추정(#22) · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`; }
+      else if (o.k === 'b' && bt && o.src !== undefined) { el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`; el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''})`; }
+      else if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`; }
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
         el.className = `auto-marker person field-marker team team-${t?.team || 'unknown'}${t?.src === 'manual' ? ' team-manual' : ''}`;
@@ -374,6 +435,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   let maxOpen = false;   // 최고 속도 열은 기본 접힘(2026-11-18, qitem-20261118103802)
   function tick(now, meta) { render(false, presentedFrame(meta)); video.requestVideoFrameCallback(tick); }
   speedToggleEl?.addEventListener('change', () => { speedOn = speedToggleEl.checked; render(true); });
+  ballTrackToggleEl?.addEventListener('change', () => { ballTrackOn = ballTrackToggleEl.checked; render(true); });
   toggleEl.addEventListener('change', () => { enabled = toggleEl.checked; try { localStorage.setItem('lollolfc-field-view-v1', enabled ? '1' : '0'); } catch { /* 무시 */ } render(true); });
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });

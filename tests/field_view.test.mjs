@@ -247,3 +247,31 @@ test('field #17: rayExit extends the ray from the camera to the far pitch bounda
   assert.ok(Math.abs(s[0] - 96) < 1e-9 && s[1] < 26.9);
   assert.deepEqual(V.rayExit(cam, [47.91, 40], d, 1), [47.91, 40]);   // 경기장 반대쪽(카메라 뒤)은 늘리지 않음
 });
+
+// ---- #22 공 추적 자료(실측/추정/위치 불명) ----
+test('ball track: exact rows, interpolation between samples, unknown and far jumps', () => {
+  const ix = V.ballTrackIndex({params: {R0: 2.5}, rows: [
+    [100, 0, 10, 0, 0, 'b2t_obs', 0.8], [105, 0, 11, 0, 0, 'b2t_obs', 0.8], [110, 1, 12, 0, 3.5, 'occluded', null],
+    [115, 2, null, null, null, 'deflect', null], [120, 0, 50, 0, 0, 'E', 0.2], [125, 0, 90, 0, 0, 'b2t_obs', 0.9]]});
+  assert.deepEqual(V.trackBallAt(ix, 100), {k: 'b', X: 10, Y: 0, conf: 'obs', src: 'b2t_obs'});
+  const mid = V.trackBallAt(ix, 102);
+  assert.equal(mid.conf, 'obs'); assert.ok(Math.abs(mid.X - 10.4) < 1e-9);
+  const est = V.trackBallAt(ix, 108);                         // obs → est 사이: 추정, 반경 보간(최소 R0)
+  assert.equal(est.conf, 'est'); assert.ok(est.r >= 2.5 && est.r <= 3.5);
+  assert.deepEqual(V.trackBallAt(ix, 115), {k: 'bu', why: 'deflect'});
+  assert.equal(V.trackBallAt(ix, 112).conf, 'est');           // est ↔ unknown: 가까운 행
+  assert.equal(V.trackBallAt(ix, 114).k, 'bu');
+  assert.equal(V.trackBallAt(ix, 120).conf, 'low');           // 점수 0.3 미만 = 낮은 신뢰
+  assert.equal(V.trackBallAt(ix, 122).X, 50);                 // 40 m/0.2 s = 200 m/s: 잇지 않고 가까운 행
+  assert.equal(V.trackBallAt(ix, 99), null);                  // 자료 범위 밖 = 기존 규칙
+  assert.equal(V.trackBallAt(V.ballTrackIndex({rows: [[0, 0, 1, 1, 0, '', 1], [20, 0, 1, 1, 0, '', 1]]}), 10), null);   // 10프레임 넘게 떨어진 행은 잇지 않음
+});
+test('motionObjects uses the ball track when given and keeps players', () => {
+  const F = new Map([[100, {i: 100, sus: 0, o: [{k: 'p', key: '0:1', id: 1, X: 5, Y: 5}, {k: 'b', X: 99, Y: 9, conf: 'obs'}]}]]);
+  const ix = V.ballTrackIndex({rows: [[100, 2, null, null, null, 'sus', null]]});
+  const objs = V.motionObjects(i => F.get(i) || null, 100, F.get(100), V.MOTION, ix);
+  assert.ok(objs.some(o => o.k === 'p'));
+  assert.deepEqual(objs.filter(o => o.k === 'b' || o.k === 'bu'), [{k: 'bu', why: 'sus'}]);
+  const plain = V.motionObjects(i => F.get(i) || null, 100, F.get(100));
+  assert.equal(plain.find(o => o.k === 'b').X, 99);
+});

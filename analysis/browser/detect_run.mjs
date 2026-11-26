@@ -178,3 +178,33 @@ export async function experiment(cfg) {
   report.finishedIso = new Date().toISOString();
   return report;
 }
+
+// #22 E: 공 재탐색. 지정한 프레임의 지정 영역(예측 위치 주변 정사각)만 모델 입력 크기로 늘려 검출한다.
+// cfg = {video, provider, wasmFiles, minScore, items: [{index, rois: [{id, x, y, w, h}]}]}. 영역은 화면 안으로 옮겨 맞춘다(크기 유지).
+export async function roiRun(cfg) {
+  const report = {cfg: {...cfg, items: cfg.items.length}, startedIso: new Date().toISOString()};
+  MIN_SCORE = cfg.minScore ?? 0.05; KEEP_RAW = false;
+  report.load = await load(cfg.provider || 'webgpu', cfg.wasmFiles || 'default');
+  if (!report.load.ok) return report;
+  await probe.open(cfg.video);
+  const canvas = probe.getCanvas();
+  const frames = [];
+  for (const it of cfg.items) {
+    const t0 = now(); const f = await probe.grabFrame(it.index); const decode = now() - t0;
+    let raw = []; const regions = [];
+    for (const r of it.rois) {
+      const w = Math.min(1280, Math.round(r.w)), h = Math.min(720, Math.round(r.h));
+      const region = {id: r.id || 'roi', x: Math.max(0, Math.min(1280 - w, Math.round(r.x))), y: Math.max(0, Math.min(720 - h, Math.round(r.y))), w, h};
+      regions.push(region);
+      const res = await infer(canvas, region, false, 'roi');
+      raw = raw.concat(res.cands);
+    }
+    const all = finish(raw);
+    const kept = core.dropTruncated(all, regions);
+    const merged = core.globalNms(kept);
+    frames.push({index: it.index, ptsTicks: f.ptsTicks, aligned: f.aligned, decodeMs: r2(decode), regions, candidates: merged.filter(c => c.raw_class === 'sports_ball')});
+  }
+  report.frames = frames;
+  report.finishedIso = new Date().toISOString();
+  return report;
+}

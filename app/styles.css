@@ -121,3 +121,13 @@
 /* #21 A–B 구간 반복 */
 .ab-loop{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}.ab-loop button{font-size:12px}#ab-status{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:1;min-width:200px;overflow-wrap:anywhere}#ab-status.on{color:#a9e5da}
 @media(max-width:480px){.ab-loop{gap:5px}.ab-loop button{padding:7px}#ab-status{min-width:100%}}
+/* #22 공 추적: 실측(채운 원) · 추정(속 빈 점선 원 + 범위 원) · 위치 불명(공 없이 문구) */
+.auto-marker.ball.ball-obs{background:#ffffff;border-color:#ffffff;box-shadow:0 0 0 2px rgba(0,212,255,.9)}
+.auto-marker.ball.ball-obs.low{background:rgba(255,255,255,.55);border-style:solid;opacity:.8}
+.auto-marker.ball.ball-est{background:transparent;border:2px dashed #ffffff;box-shadow:0 0 0 1px rgba(0,212,255,.6)}
+.field-layer .ball-range{position:absolute;transform:translate(-50%,-50%);border:1.5px dashed rgba(0,212,255,.75);background:rgba(0,212,255,.08);border-radius:50%;pointer-events:none}
+.field-layer .ball-unknown-note{position:absolute;left:6px;top:6px;padding:2px 7px;border-radius:10px;background:rgba(10,20,26,.82);border:1px solid #3d5560;color:#e8f1f4;font-size:11px;line-height:1.4;max-width:70%}
+.legend-ball{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px;margin-right:4px}
+.legend-ball.obs{background:#fff;box-shadow:0 0 0 2px rgba(0,212,255,.9)}
+.legend-ball.est{border:2px dashed #fff;box-shadow:0 0 0 4px rgba(0,212,255,.18)}
+.legend-ball.unknown{border:1px solid #3d5560;background:rgba(10,20,26,.82);width:auto;height:auto;padding:0 5px;border-radius:8px;font-size:10px;color:#e8f1f4}

@@ -195,7 +195,7 @@ let fieldView=null;
 const FIELD_IDS=['length','width','box_depth','box_width','circle_r'];
 function renderFieldDims(){for(const k of FIELD_IDS){const el=$('field-'+k);if(document.activeElement!==el)el.value=project.field?.[k]??'';}}
 for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.value.trim();project.field=project.field||{};project.field[k]=v===''?null:Number(v);});
-fieldView=createFieldView({video,pitch:$('pitch'),toggleEl:$('field-enabled'),speedToggleEl:$('field-speed'),speedPanel:$('speed-panel'),statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
+fieldView=createFieldView({video,pitch:$('pitch'),toggleEl:$('field-enabled'),speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),speedPanel:$('speed-panel'),statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
  dimsForm:{render:d=>{const lab=fieldView?.doc()?.dims_label_ko;$('field-assumed').textContent=lab?`${lab}: 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 대략값(오차 안내 참고)`:`가정 치수(추정, 골대 폭 7.32m 기준): 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 실제 치수가 아님`;}}});
 // 최소형 재보정: 일시정지 화면에서 기준점을 골라 영상 위를 클릭(4점 이상). 수동 데이터(fieldCalib)에 저장, 전체 재전파는 dev 스크립트.
 let calibOn=false;const calibOverlay=document.createElement('div');calibOverlay.className='calib-overlay';calibOverlay.hidden=true;video.parentElement.append(calibOverlay);
