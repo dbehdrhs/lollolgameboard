@@ -120,6 +120,27 @@ foreach($w in @(__WIDTHS__)){
  Cdp ('{"id":0,"method":"Emulation.setDeviceMetricsOverride","params":{"width":'+$w+',"height":1000,"deviceScaleFactor":1,"mobile":false}}')|Out-Null
  $tries=0;do{$tries++;Cdp '{"id":0,"method":"Page.navigate","params":{"url":"http://127.0.0.1:__PORT__/"}}'|Out-Null;Start-Sleep -Seconds 3;$loc=Cdp '{"id":0,"method":"Runtime.evaluate","params":{"expression":"location.href","returnByValue":true}}'}while(-not $loc.Contains('http://127.0.0.1:__PORT__/') -and $tries -lt 5)
  $res=Cdp ('{"id":0,"method":"Runtime.evaluate","params":{"expression":'+(JsStr $Expr)+',"awaitPromise":true,"returnByValue":true}}')
+ # 선택: 점검 식이 {__input:[...]}를 돌려주면 신뢰된 입력(CDP Input)을 보내고 window.__checkContinue()로 이어 간다.
+ $stage=0
+ while($stage -lt 20){
+  $v=($res|ConvertFrom-Json).result.result.value
+  if(-not $v -or -not $v.__input){break}
+  Cdp '{"id":0,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true}}'|Out-Null
+  foreach($ev in $v.__input){
+   if($ev.kind -eq 'key'){
+    $p=@{type='keyDown';key=$ev.key;code=$ev.code;windowsVirtualKeyCode=[int]$ev.vk;nativeVirtualKeyCode=[int]$ev.vk};if($ev.text){$p.text=$ev.text}
+    Cdp ('{"id":0,"method":"Input.dispatchKeyEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
+    $p.type='keyUp';$p.Remove('text')
+    Cdp ('{"id":0,"method":"Input.dispatchKeyEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
+   }elseif($ev.kind -eq 'click'){
+    foreach($t in @('mouseMoved','mousePressed','mouseReleased')){$p=@{type=$t;x=[double]$ev.x;y=[double]$ev.y;button='left';clickCount=1};if($t -eq 'mouseMoved'){$p.button='none';$p.clickCount=0}
+     Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null}
+   }
+   if($ev.wait){Start-Sleep -Milliseconds ([int]$ev.wait)}
+  }
+  $res=Cdp '{"id":0,"method":"Runtime.evaluate","params":{"expression":"window.__checkContinue()","awaitPromise":true,"returnByValue":true}}'
+  $stage++
+ }
  [IO.File]::WriteAllText("$OutDir\check-$w.json",$res,(New-Object Text.UTF8Encoding($false)))
  $lm=(Cdp '{"id":0,"method":"Page.getLayoutMetrics"}'|ConvertFrom-Json).result.cssContentSize
  $h=[Math]::Min(6000,[Math]::Ceiling($lm.height))

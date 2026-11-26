@@ -5,7 +5,7 @@ import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_vi
 const $=id=>document.getElementById(id), video=$('video');
 const KEY='lollolfc-local-mvp-v1';
 const uid=()=>crypto.randomUUID();
-const format=t=>{const n=Math.max(0,t||0);return `${String(Math.floor(n/60)).padStart(2,'0')}:${(n%60).toFixed(2).padStart(5,'0')}`;};
+const format=t=>{const c=Math.round(Math.max(0,t||0)*100);return `${String(Math.floor(c/6000)).padStart(2,'0')}:${((c%6000)/100).toFixed(2).padStart(5,'0')}`;}; // 센티초로 먼저 반올림(59.999 → 01:00.00, 00:60.00 방지)
 let project=freshProject(),videos=[],quarter=1,mode='analysis',viewMode='2d',view3d={preset:'quarter',tilt:52,yaw:-4,zoom:.92},tacticId='',selected='',pending=null,arrowStart=null,drag=null,editingScene=null,storageBlocked=false;
 const history=new History();
 function notice(message,error=false){$('notice').textContent=message;$('notice').classList.toggle('error',error);$('notice').setAttribute('role',error?'alert':'status');}
@@ -91,6 +91,7 @@ function renderAll(){
  $('pitch').style.setProperty('--view-tilt',`${view3d.tilt}deg`);$('pitch').style.setProperty('--view-yaw',`${view3d.yaw}deg`);$('pitch').style.setProperty('--view-zoom',view3d.zoom);$('view-tilt').value=view3d.tilt;$('view-yaw').value=view3d.yaw;$('view-zoom').value=view3d.zoom;
  $('analysis-mode').setAttribute('aria-pressed',String(mode==='analysis'));$('tactics-mode').setAttribute('aria-pressed',String(mode==='tactics'));
  for(const id of ['play','timeline','speed','quarter','time-input','seek','example','back','forward','back-small','forward-small'])$(id).disabled=mode==='tactics';
+ video.controls=mode!=='tactics'; // 브라우저 기본 컨트롤도 작전 구상 모드에서는 끈다(기준 영상 시각 고정)
  $('undo').disabled=!history.past.length;$('redo').disabled=!history.future.length;
  $('play').textContent=video.paused?'재생':'일시정지';
 }
@@ -98,7 +99,10 @@ video.addEventListener('timeupdate',()=>{renderTime();renderBoard();});video.add
 video.addEventListener('error',()=>{$('video-loading').hidden=false;$('video-loading').textContent='영상을 읽을 수 없습니다. 서버와 video 폴더를 확인해 주세요.';notice('영상 연결 실패: 원본 파일과 서버 실행 상태를 확인해 주세요.',true);});
 video.addEventListener('play',()=>{$('play').textContent='일시정지';});video.addEventListener('pause',()=>{$('play').textContent='재생';});
 $('quarter').onchange=e=>{storage();loadQuarter(e.target.value,0);};function togglePlay(){if(video.paused)video.play().catch(e=>notice('재생을 시작하지 못했습니다: '+e.message,true));else video.pause();}
-$('play').onclick=togglePlay;$('speed').onchange=e=>video.playbackRate=Number(e.target.value);
+$('play').onclick=togglePlay;$('speed').onchange=e=>{const r=Number(e.target.value);video.defaultPlaybackRate=r;video.playbackRate=r;};
+// 브라우저 기본 컨트롤(⋮ 메뉴)로 배속을 바꿔도 앱의 배속 선택을 맞춘다. 목록에 없는 배속은 항목을 하나 더한다.
+// defaultPlaybackRate도 맞춰 쿼터 전환(새 src 로드)이 배속을 1×로 되돌리지 않게 한다.
+video.addEventListener('ratechange',()=>{const sel=$('speed'),r=video.playbackRate;if(!Number.isFinite(r)||r<=0)return;if(video.defaultPlaybackRate!==r)video.defaultPlaybackRate=r;let opt=[...sel.options].find(o=>Math.abs(Number(o.value)-r)<1e-6);if(!opt){opt=new Option(r+'×',String(r));opt.dataset.native='1';sel.append(opt);[...sel.options].sort((a,b)=>Number(a.value)-Number(b.value)).forEach(o=>sel.append(o));}sel.value=opt.value;});
 for(const [id,delta] of [['back',-.5],['forward',.5],['back-small',-.04],['forward-small',.04]])$(id).onclick=()=>seek(video.currentTime+delta);
 $('timeline').oninput=e=>seek(e.target.value);$('seek').onclick=()=>seek($('time-input').value);$('example').onclick=()=>loadQuarter(1,30);
 $('analysis-mode').onclick=()=>setMode('analysis');$('tactics-mode').onclick=()=>setMode('tactics');
@@ -122,9 +126,14 @@ $('pitch').addEventListener('pointerup',()=>{if(drag?.moved)setPositions(drag.po
 $('pitch').addEventListener('keydown',e=>{const token=e.target.closest('[data-uid]');if(!token)return;selected=token.dataset.uid;if(e.ctrlKey||e.altKey||e.metaKey)return;if(!e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))return;const delta={ArrowLeft:[-.01,0],ArrowRight:[.01,0],ArrowUp:[0,-.01],ArrowDown:[0,.01]}[e.key];if(delta){e.preventDefault();moveSelected(...delta);$('tokens').querySelector(`[data-uid="${selected}"]`)?.focus();}});
 // 영상 단축키: Space 재생/일시정지, ←/→ 10초 이동. 선수 미세 이동은 Shift+방향키(토큰 초점) 또는 이동 버튼.
 function seekBy(delta){const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0,wasPlaying=!video.paused;seek(seekTarget(video.currentTime||0,delta,duration));if(wasPlaying&&mode==='analysis')video.play().catch(e=>notice('재생을 다시 시작하지 못했습니다: '+e.message,true));}
-document.addEventListener('keydown',e=>{const shortcut=shortcutFor(e,{mode});if(!shortcut)return;if(shortcut.preventDefault)e.preventDefault();
+function runShortcut(e){const shortcut=shortcutFor(e,{mode});if(!shortcut)return false;if(shortcut.preventDefault)e.preventDefault();
  if(shortcut.action==='toggle')togglePlay();else if(shortcut.action==='seek')seekBy(shortcut.delta);
- else if(shortcut.action==='blocked')notice('작전 구상 모드에서는 기준 영상 시각이 고정됩니다. 영상 분석 모드에서 재생·이동하세요.');});
+ else if(shortcut.action==='blocked')notice('작전 구상 모드에서는 기준 영상 시각이 고정됩니다. 영상 분석 모드에서 재생·이동하세요.');return true;}
+// 영상(브라우저 기본 컨트롤 포함)에 초점이 있으면 기본 컨트롤도 같은 키를 처리해 두 번 일어난다(Space 재생→정지, 화살표 이중 이동).
+// preventDefault만으로는 막히지 않으므로(#16 실측) capture 단계에서 먼저 처리하고 전파를 끊는다.
+document.addEventListener('keydown',e=>{if(e.target===video&&runShortcut(e))e.stopPropagation();},true);
+document.addEventListener('keyup',e=>{if(e.target===video&&suppressSpaceKeyup(e)){e.preventDefault();e.stopPropagation();}},true);
+document.addEventListener('keydown',e=>{runShortcut(e);});
 document.addEventListener('keyup',e=>{if(suppressSpaceKeyup(e))e.preventDefault();});
 function cameraTarget(){const current=cameraAt(qdata(),now());return qdata().cameraFrames?.find(frame=>Math.abs(frame.time-now())<.021)||qdata().camera;}
 for(const [id,key] of [['camera-x','x'],['camera-y','y'],['camera-width','width'],['camera-height','height']])$(id).oninput=e=>mutate(()=>{Object.assign(cameraTarget(),{[key]:Number(e.target.value)});});
