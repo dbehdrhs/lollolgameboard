@@ -118,3 +118,6 @@
 .team-legend{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:4px 16px 6px;font-size:11px;color:#e8f1f4;background:#141f1c}
 .team-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .team-legend .auto-marker.legend{margin-right:0}
+/* #21 A–B 구간 반복 */
+.ab-loop{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}.ab-loop button{font-size:12px}#ab-status{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:1;min-width:200px;overflow-wrap:anywhere}#ab-status.on{color:#a9e5da}
+@media(max-width:480px){.ab-loop{gap:5px}.ab-loop button{padding:7px}#ab-status{min-width:100%}}

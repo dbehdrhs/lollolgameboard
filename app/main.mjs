@@ -1,5 +1,6 @@
 import {freshProject,frameAt,putFrame,makeTactic,History,clone,clamp,stamp,validateProject,cameraAt} from './model.mjs';
 import {shortcutFor,suppressSpaceKeyup,seekTarget} from './shortcuts.mjs';
+import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget,loopLabel} from './ab_loop.mjs';
 import {createAutoOverlay} from './auto_overlay.mjs';
 import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_view.mjs';
 const $=id=>document.getElementById(id), video=$('video');
@@ -36,7 +37,7 @@ function setMode(next){
 function seek(time){if(mode==='tactics'){notice('작전의 기준 영상은 고정됩니다. 영상 분석 모드에서 시각을 바꿔 주세요.');return;}const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;video.pause();video.currentTime=Math.max(0,Math.min(duration,Number(time)||0));selected='';pending=null;renderAll();}
 function clearSceneForm(){editingScene=null;$('scene-title').value='';$('scene-note').value='';$('save-scene').textContent='장면 저장';$('scene-anchor').textContent='현재 영상 시각에 저장';}
 function loadQuarter(q,time=0){
- quarter=Number(q);mode='analysis';tacticId='';selected='';pending=null;arrowStart=null;history.clear();clearSceneForm();
+ quarter=Number(q);mode='analysis';tacticId='';selected='';pending=null;arrowStart=null;history.clear();clearSceneForm();ab=AB_EMPTY; // 쿼터를 바꾸면 이전 영상의 반복 구간 해제(#21)
  const item=videos.find(v=>v.quarter===quarter);if(!item)return;
  $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=`${item.width}×${item.height} · ${item.fps}fps`;$('video-loading').hidden=false;
  video.src='/video/'+encodeURIComponent(item.name);video.load();
@@ -94,8 +95,27 @@ function renderAll(){
  video.controls=mode!=='tactics'; // 브라우저 기본 컨트롤도 작전 구상 모드에서는 끈다(기준 영상 시각 고정)
  $('undo').disabled=!history.past.length;$('redo').disabled=!history.future.length;
  $('play').textContent=video.paused?'재생':'일시정지';
+ renderLoop();
 }
-video.addEventListener('timeupdate',()=>{renderTime();renderBoard();});video.addEventListener('seeked',()=>{renderAll();});video.addEventListener('loadeddata',()=>{$('video-loading').hidden=true;notice('실제 파일 재생 준비 완료. 선수 위치는 수동으로 기록하세요.');});
+// #21 A–B 구간 반복. 상태는 메모리에만 둔다(새로고침하면 해제, 프로젝트 JSON 형식 그대로).
+let ab=AB_EMPTY,abWatching=false;
+function renderLoop(){const c=canLoop(ab),off=mode==='tactics',t=$('ab-toggle');$('ab-status').textContent=loopLabel(ab,format);$('ab-status').classList.toggle('on',ab.on);
+ t.setAttribute('aria-pressed',String(ab.on));t.disabled=off||(!ab.on&&!c.ok);t.title=off?'작전 구상 모드에서는 쓸 수 없습니다.':ab.on?'반복 끄기(현재 위치부터 계속 재생)':c.ok?'B에 닿으면 A로 돌아가 반복':c.reason;
+ for(const id of ['ab-set-a','ab-set-b'])$(id).disabled=off;$('ab-clear').disabled=off||(ab.a===null&&ab.b===null);}
+function applyLoop(r){ab=r.state;if(r.message)notice(r.message,!r.ok);renderLoop();watchLoop();}
+// 일반 seek()는 일시정지·선택 해제를 하므로 쓰지 않는다. 위치만 A로 옮기고 재생 상태는 그대로 둔다(seeked → renderAll로 작전판도 같은 장면).
+function checkLoop(t,opts){if(mode==='tactics')return false;const to=loopTarget(ab,t,opts);if(to===null)return false;video.currentTime=to;return true;}
+const halfFrame=()=>.5/(videos.find(v=>v.quarter===quarter)?.fps||25);
+// timeupdate(약 250ms)만으로는 B를 넘어가므로 재생 중에는 프레임마다 확인한다(없으면 rAF).
+function watchLoop(){if(abWatching||!ab.on||video.paused||mode==='tactics')return;abWatching=true;
+ const step=t=>{abWatching=false;if(!ab.on||video.paused||mode==='tactics')return;checkLoop(t,{tolerance:halfFrame()});watchLoop();};
+ if(typeof video.requestVideoFrameCallback==='function')video.requestVideoFrameCallback((_,m)=>step(m.mediaTime));else requestAnimationFrame(()=>step(video.currentTime));}
+$('ab-set-a').onclick=()=>applyLoop(setA(ab,video.currentTime));$('ab-set-b').onclick=()=>applyLoop(setB(ab,video.currentTime));
+$('ab-toggle').onclick=()=>{const r=toggleLoop(ab);applyLoop(r);if(r.ok&&!ab.on)notice('반복을 껐습니다. 현재 위치부터 계속 재생합니다.');};
+$('ab-clear').onclick=()=>{applyLoop({state:AB_EMPTY,message:'',ok:true});notice('반복 구간을 해제했습니다.');};
+video.addEventListener('play',watchLoop);
+video.addEventListener('ended',()=>{if(checkLoop(video.currentTime,{ended:true}))video.play().catch(e=>notice('반복 재생을 다시 시작하지 못했습니다: '+e.message,true));}); // B가 영상 끝인 경우
+video.addEventListener('timeupdate',()=>{if(!video.paused)checkLoop(video.currentTime);renderTime();renderBoard();});video.addEventListener('seeked',()=>{renderAll();});video.addEventListener('loadeddata',()=>{$('video-loading').hidden=true;notice('실제 파일 재생 준비 완료. 선수 위치는 수동으로 기록하세요.');});
 video.addEventListener('error',()=>{$('video-loading').hidden=false;$('video-loading').textContent='영상을 읽을 수 없습니다. 서버와 video 폴더를 확인해 주세요.';notice('영상 연결 실패: 원본 파일과 서버 실행 상태를 확인해 주세요.',true);});
 video.addEventListener('play',()=>{$('play').textContent='일시정지';});video.addEventListener('pause',()=>{$('play').textContent='재생';});
 $('quarter').onchange=e=>{storage();loadQuarter(e.target.value,0);};function togglePlay(){if(video.paused)video.play().catch(e=>notice('재생을 시작하지 못했습니다: '+e.message,true));else video.pause();}
