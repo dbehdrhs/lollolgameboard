@@ -1,0 +1,53 @@
+# 리허설(수정 1차 뒤): 운영 state 사본(sha256 d9ea0345…) + bin/orchestrator.new(sha256 fb38f63d…) + 실제 GitHub 읽기 + 가짜 rig
+## run --once #1 exit 0
+fetched=2 dispatched=0 rounds=0 label_sync=0 unrouted=0 held=0 failed(total)=0
+2026-11-26T05:16:45Z info  github_listed
+2026-11-26T05:16:46Z info  event_baseline gh:dbehdrhs/lollolgameboard#2 label events up to now are consumed
+2026-11-26T05:16:46Z info  event_baseline gh:dbehdrhs/lollolgameboard#3 label events up to now are consumed
+2026-11-26T05:16:47Z info  event_baseline gh:dbehdrhs/lollolgameboard#6 label events up to now are consumed
+2026-11-26T05:16:47Z info  event_baseline gh:dbehdrhs/lollolgameboard#7 label events up to now are consumed
+2026-11-26T05:16:47Z info  event_baseline gh:dbehdrhs/lollolgameboard#10 label events up to now are consumed
+2026-11-26T05:16:48Z info  event_baseline gh:dbehdrhs/lollolgameboard#11 label events up to now are consumed
+2026-11-26T05:16:48Z info  event_baseline gh:dbehdrhs/lollolgameboard#13 label events up to now are consumed
+2026-11-26T05:16:48Z info  event_baseline gh:dbehdrhs/lollolgameboard#14 label events up to now are consumed
+2026-11-26T05:16:49Z info  event_baseline gh:dbehdrhs/lollolgameboard#16 label events up to now are consumed
+2026-11-26T05:16:49Z info  event_baseline gh:dbehdrhs/lollolgameboard#17 label events up to now are consumed
+2026-11-26T05:16:49Z info  event_baseline gh:dbehdrhs/lollolgameboard#19 label events up to now are consumed
+2026-11-26T05:16:50Z info  event_baseline gh:dbehdrhs/lollolgameboard#21 label events up to now are consumed
+2026-11-26T05:16:50Z info  event_baseline gh:dbehdrhs/lollolgameboard#22 label events up to now are consumed
+2026-11-26T05:16:50Z info  round_wait gh:dbehdrhs/lollolgameboard#22 이전 회차 진행 중(in-progress)
+## run --once #2 exit 0
+fetched=2 dispatched=0 rounds=0 label_sync=0 unrouted=0 held=0 failed(total)=0
+2026-11-26T05:16:51Z info  github_listed
+## status exit 0
+라벨 동기화 꺼짐(READY → progress): write_token_env 미설정 또는 값 없음
+ISSUE                           STATE       ROUND                             SEAT                       PRIO     QITEM                                                        TRIES  QUEUE        STARTED  CLOSURE        NOTE
+gh:dbehdrhs/lollolgameboard#2   dispatched  1 -→pm-lead                       pm-lead@lollolfc           routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-2               1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#3   dispatched  1 -→dev-developer                 dev-developer@lollolfc     routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-3               1      handed-off   yes      handed_off_to  
+gh:dbehdrhs/lollolgameboard#6   dispatched  1 -→pm-lead                       pm-lead@lollolfc           routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-6               1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#7   dispatched  1 -→dev-developer                 dev-developer@lollolfc     routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-7               1      handed-off   yes      handed_off_to  
+gh:dbehdrhs/lollolgameboard#10  dispatched  1 -→product-reviewer              product-reviewer@lollolfc  routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-10              1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#11  dispatched  1 -→product-reviewer              product-reviewer@lollolfc  routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-11              1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#13  dispatched  1 -→pm-lead                       pm-lead@lollolfc           routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-13              1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#14  dispatched  1 -→pm-lead                       pm-lead@lollolfc           routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-14              1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#16  dispatched  3 dev-developer→product-reviewer  product-reviewer@lollolfc  routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-16-h7166104477  1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#17  dispatched  2 -→product-reviewer              product-reviewer@lollolfc  routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-17-r1           1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#19  dispatched  5 product-reviewer→pm-lead        pm-lead@lollolfc           routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-19-h7167942122  1      done         yes      no-follow-on   
+gh:dbehdrhs/lollolgameboard#21  dispatched  3 dev-developer→product-reviewer  product-reviewer@lollolfc  routine  qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-21-h7179136931  1      done         yes      no-follow-on   대기: needs-user 보류
+gh:dbehdrhs/lollolgameboard#22  dispatched  5 pm-lead→dev-developer           dev-developer@lollolfc     urgent   qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-22-h7182871780  1      in-progress  yes      -              대기: 이전 회차 진행 중(in-progress)
+
+## fake rig 호출: {'create': 0, 'show': 2}
+## state 사본 변화(이벤트 기준선)
+  #2 dispatched queue=done gen=0 rounds=1 event_seen_id=37237934148 event_marked=1 wait=None
+  #3 dispatched queue=handed-off gen=0 rounds=1 event_seen_id=37238359967 event_marked=1 wait=None
+  #6 dispatched queue=done gen=0 rounds=1 event_seen_id=37316924325 event_marked=1 wait=None
+  #7 dispatched queue=handed-off gen=0 rounds=1 event_seen_id=37253127336 event_marked=1 wait=None
+  #10 dispatched queue=done gen=0 rounds=1 event_seen_id=37255067389 event_marked=1 wait=None
+  #11 dispatched queue=done gen=0 rounds=1 event_seen_id=37253022341 event_marked=1 wait=None
+  #13 dispatched queue=done gen=0 rounds=1 event_seen_id=37254482686 event_marked=1 wait=None
+  #14 dispatched queue=done gen=0 rounds=1 event_seen_id=37247352857 event_marked=1 wait=None
+  #16 dispatched queue=done gen=2 rounds=3 event_seen_id=37266754311 event_marked=3 wait=None
+  #17 dispatched queue=done gen=1 rounds=1 event_seen_id=37260089121 event_marked=2 wait=None
+  #19 dispatched queue=done gen=4 rounds=5 event_seen_id=37315548444 event_marked=5 wait=None
+  #21 dispatched queue=done gen=2 rounds=3 event_seen_id=37316556444 event_marked=3 wait=needs-user 보류
+  #22 dispatched queue=in-progress gen=4 rounds=5 event_seen_id=37331613958 event_marked=5 wait=이전 회차 진행 중(in-progress)

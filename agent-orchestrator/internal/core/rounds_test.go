@@ -29,16 +29,24 @@ type fakeLabels struct {
 	adds       []string
 	removes    []string
 	failRemove int
+	// onChange (#24) records label events for the orchestrator's own writes.
+	onChange func(n int, before, after []string)
 }
 
 func (f *fakeLabels) mutate(n int, fn func([]string) []string) {
 	f.gh.mu.Lock()
-	defer f.gh.mu.Unlock()
+	var before, after []string
 	list := f.gh.issues["acme/board"]
 	for i := range list {
 		if list[i].Number == n {
+			before = append([]string(nil), list[i].Labels...)
 			list[i].Labels = fn(list[i].Labels)
+			after = append([]string(nil), list[i].Labels...)
 		}
+	}
+	f.gh.mu.Unlock()
+	if f.onChange != nil {
+		f.onChange(n, before, after)
 	}
 }
 

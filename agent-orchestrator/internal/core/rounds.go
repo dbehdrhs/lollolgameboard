@@ -25,6 +25,9 @@ package core
 //     place a time is compared, and only for state predating this rule.
 // The round's qitem id is derived from the comment id, so retries/restarts
 // reuse the same id.
+//
+// #24 adds two more signals (role label event, needs-user resume) and the
+// rules to combine them with this one: see signals.go.
 
 import (
 	"context"
@@ -66,8 +69,8 @@ func ParseHandoff(c ghclient.Comment) (Handoff, bool) {
 const (
 	waitRunning  = "이전 회차 진행 중"
 	waitHeld     = "needs-user 보류"
-	waitNoHand   = "인계 댓글 없음"
-	waitCommErr  = "댓글 조회 실패"
+	waitNoHand   = "인계 신호 없음"
+	waitCommErr  = "댓글·사건 조회 실패"
 	waitMismatch = "인계 대상≠역할 라벨"
 	waitClosed   = "이전 회차 row가 완료 없이 닫힘"
 	waitUnrouted = "라우팅 불가"
@@ -130,13 +133,14 @@ func (o *Orchestrator) setWait(e *store.Entry, w string) {
 	e.Wait = w
 }
 
-// latestHandoff returns the newest unconsumed handoff (id > watermark).
-func latestHandoff(e *store.Entry, comments []ghclient.Comment) (Handoff, bool) {
+// latestHandoff returns the newest unconsumed handoff (id > watermark, and
+// fresh: created after SignalCut, #24).
+func latestHandoff(e *store.Entry, comments []ghclient.Comment, fresh func(time.Time) bool) (Handoff, bool) {
 	var best Handoff
 	ok := false
 	for _, c := range comments {
 		h, is := ParseHandoff(c)
-		if !is || h.CommentID <= e.HandoffSeenID {
+		if !is || h.CommentID <= e.HandoffSeenID || !fresh(h.CreatedAt) {
 			continue
 		}
 		if !ok || h.CommentID > best.CommentID {
@@ -158,15 +162,6 @@ func maxHandoffID(comments []ghclient.Comment) int64 {
 }
 
 func marked(e *store.Entry) bool { return e.HandoffMarked == e.Generation+1 }
-
-// markWatermark consumes every v2 handoff existing now (initial/redispatch).
-func (o *Orchestrator) markWatermark(e *store.Entry, comments []ghclient.Comment, why string) {
-	if m := maxHandoffID(comments); m > e.HandoffSeenID {
-		e.HandoffSeenID = m
-	}
-	e.HandoffMarked, e.BaselineSkipped = e.Generation+1, 0
-	o.Log.Log(logx.Info, "handoff_watermark", e.Key, why, map[string]string{"seen_id": strconv.FormatInt(e.HandoffSeenID, 10)})
-}
 
 // migrateWatermark converts the time cut-off recorded by an older binary
 // (dispatch time, upgrade baseline or redispatch time) into an id watermark,
@@ -235,31 +230,21 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 		}
 		return nil
 	}
-	comments, err := o.fetchComments(ctx, iss.Owner, iss.Repo, iss.Number)
+	sig, err := o.fetchSignals(ctx, iss.Owner, iss.Repo, iss.Number)
 	if err != nil {
-		o.Log.Log(logx.Warn, "comments_failed", e.Key, err.Error(), nil)
-		o.setWait(e, waitCommErr+"; 다음 폴링에서 다시")
+		o.Log.Log(logx.Warn, "signals_failed", e.Key, err.Error(), nil)
+		o.setWait(e, waitCommErr+"("+fetchWhat(err)+"); 다음 폴링에서 다시")
 		return nil
 	}
 	if !marked(e) {
-		o.migrateWatermark(e, comments)
+		o.migrateWatermark(e, sig.comments)
 	}
-	h, ok := latestHandoff(e, comments)
-	if !ok {
-		if e.BaselineSkipped > 0 {
-			o.setWait(e, fmt.Sprintf("%s(도입 전 인계 댓글 %d는 기준선으로 소비됨 — 필요하면 redispatch)", waitNoHand, e.BaselineSkipped))
-			return nil
-		}
-		o.setWait(e, waitNoHand)
-		return nil
+	if o.Events != nil && !eventsMarked(e) {
+		o.baselineEvents(e, sig.events)
 	}
-	if d.Reason != "" {
-		o.setWait(e, waitUnrouted+"("+d.Reason+")")
-		return nil
-	}
-	role := o.roleLabel(iss.Labels)
-	if role == "" || !LabelEq(role, h.To) {
-		o.setWait(e, fmt.Sprintf("%s(인계 %s, 라벨 %s)", waitMismatch, h.To, dash(role)))
+	t, wait := o.pick(e, iss, d, sig)
+	if t.via == "" {
+		o.setWait(e, wait)
 		return nil
 	}
 
@@ -269,20 +254,46 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 		e.PrevQitemIDs = append(e.PrevQitemIDs, prevID)
 	}
 	e.Generation++
-	id := HandoffQitemID(iss.Owner, iss.Repo, iss.Number, h.CommentID)
-	e.HandoffSeenID, e.HandoffMarked, e.BaselineSkipped = h.CommentID, e.Generation+1, 0
+	var id string
+	if t.via == "handoff" {
+		id = HandoffQitemID(iss.Owner, iss.Repo, iss.Number, t.commentID)
+	} else {
+		id = EventQitemID(iss.Owner, iss.Repo, iss.Number, t.eventID)
+	}
+	// Every comment and event visible now is consumed with this round.
+	o.consumeAll(e, sig)
+	if t.via == "handoff" && t.commentID > e.HandoffSeenID {
+		e.HandoffSeenID = t.commentID
+	}
 	e.Seat, e.Priority, e.QitemID, e.Reason, e.Wait = d.Seat, d.Priority, id, "", ""
 	e.Attempts, e.LastError, e.QueueState, e.ClosureReason, e.ClosureRequiredAt, e.Overdue = 0, "", "", "", "", false
 	e.DispatchedAt = time.Time{}
 	n := nextRoundN(e)
-	e.Rounds = append(e.Rounds, store.Round{N: n, Prev: prevID, PrevSeat: prevSeat, Via: "handoff",
-		CommentID: h.CommentID, To: h.To, Seat: d.Seat, QitemID: id, At: now})
+	e.Rounds = append(e.Rounds, store.Round{N: n, Prev: prevID, PrevSeat: prevSeat, Via: t.via,
+		CommentID: t.commentID, EventID: t.eventID, SignalAt: t.at, To: t.to, Seat: d.Seat, QitemID: id, At: now})
 	e.Payload = o.payload(iss, e, d, id)
-	e.Payload.Body += fmt.Sprintf("\n## 회차\n- 회차 %d (이전 %s → %s)\n- 인계 댓글: %s#issuecomment-%d (to=%s)\n- 이전 qitem: %s\n",
-		n, dash(prevSeat), d.Seat, iss.HTMLURL, h.CommentID, h.To, dash(prevID))
+	var why string
+	switch t.via {
+	case "handoff":
+		why = fmt.Sprintf("- 인계 댓글: %s#issuecomment-%d (to=%s)\n", iss.HTMLURL, t.commentID, t.to)
+	case "label":
+		why = fmt.Sprintf("- 역할 라벨 변경: %s 부착 (사건 %d, %s)\n", t.to, t.eventID, t.at.Format(time.RFC3339))
+	case "resume":
+		why = fmt.Sprintf("- needs-user 해제 뒤 재개 (사건 %d, %s)\n- 사용자 답변: %s#issuecomment-%d\n", t.eventID, t.at.Format(time.RFC3339), iss.HTMLURL, t.answerID)
+	}
+	e.Payload.Body += fmt.Sprintf("\n## 회차\n- 회차 %d (이전 %s → %s)\n%s- 이전 qitem: %s\n", n, dash(prevSeat), d.Seat, why, dash(prevID))
 	e.State, e.UpdatedAt = store.Pending, now
-	o.Log.Log(logx.Info, "round_created", e.Key, "", map[string]string{"round": strconv.Itoa(n),
-		"comment_id": strconv.FormatInt(h.CommentID, 10), "to": h.To, "prev_seat": prevSeat, "seat": d.Seat, "qitem_id": id})
+	f := map[string]string{"round": strconv.Itoa(n), "via": t.via, "to": t.to, "prev_seat": prevSeat, "seat": d.Seat, "qitem_id": id}
+	if t.commentID != 0 {
+		f["comment_id"] = strconv.FormatInt(t.commentID, 10)
+	}
+	if t.eventID != 0 {
+		f["event_id"] = strconv.FormatInt(t.eventID, 10)
+	}
+	if t.answerID != 0 {
+		f["answer_id"] = strconv.FormatInt(t.answerID, 10)
+	}
+	o.Log.Log(logx.Info, "round_created", e.Key, "", f)
 	if err := save(); err != nil {
 		return err
 	}

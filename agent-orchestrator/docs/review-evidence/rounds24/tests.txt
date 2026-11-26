@@ -1,0 +1,41 @@
+# go go1.27.4, 2026-11-26T04:38:56Z
+## 본 모듈
+build ok
+vet ok
+gofmt -l: []
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.025s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.009s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.253s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.015s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.005s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.006s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.006s
+PASS 106 / FAIL 0 / SKIP 1 (SKIP은 잠금 테스트 보조 프로세스)
+### #24 새 테스트 (core 16개 + ghclient 2개, 하위 테스트 포함 PASS 20줄; 나머지 86 PASS는 기존 테스트)
+--- PASS: TestLabelsOnlyDevReviewerDev (0.00s)
+--- PASS: TestNeedsUserResumeSameSeat (0.00s)
+--- PASS: TestNeedsUserRemovedWithoutAnswer (0.00s)
+--- PASS: TestIsAgentComment (0.00s)
+--- PASS: TestPmHandoffWithEventsOneRow (0.00s)
+--- PASS: TestLabelBeforeCommentOneRow (0.00s)
+--- PASS: TestSimultaneousAndLateEventOneRow (0.00s)
+--- PASS: TestLabelChangeWhileRunning (0.00s)
+--- PASS: TestLabelRoundRecoveryNoDuplicate (0.00s)
+--- PASS: TestEventBaselineOnUpgrade (0.00s)
+--- PASS: TestNeedsUserCycleBetweenPolls (0.00s)
+--- PASS: TestPartialFetchFailureRetriesNextPoll (0.00s)
+    --- PASS: TestPartialFetchFailureRetriesNextPoll/events (0.00s)
+    --- PASS: TestPartialFetchFailureRetriesNextPoll/comments (0.00s)
+--- PASS: TestRedispatchConsumesLabelEvents (0.00s)
+--- PASS: TestSameSeatLabelIsNotARound (0.00s)
+--- PASS: TestFourRoundTripWithEventsSameIDs (0.00s)
+--- PASS: TestLabelRoundUnroutedWaits (0.00s)
+--- PASS: TestEventsPagedFilteredAndPageFailure (0.00s)
+--- PASS: TestEventsRefuseForeignLink (0.00s)
+## cmd/pm 모듈
+build ok
+vet ok
+gofmt -l: []
+ok  	lollolfc.local/agent-orchestrator/cmd/pm	0.032s
+PASS 30 / FAIL 0

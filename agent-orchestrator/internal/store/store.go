@@ -80,6 +80,22 @@ type Entry struct {
 	// HandoffBaselineAt (legacy, migration only): handoff comments created at or before this are
 	// consumed. Set once for entries dispatched before round tracking existed.
 	HandoffBaselineAt time.Time `json:"handoff_baseline_at,omitempty"`
+	// EventSeenID (#24): label events (labeled/unlabeled) with id <= this
+	// are consumed. Event ids are their own number space; never compared
+	// with comment ids.
+	EventSeenID int64 `json:"event_seen_id,omitempty"`
+	// EventMarked = Generation+1 once EventSeenID is final for the current
+	// generation. 0 = state from before #24: on the first poll of the new
+	// binary every event so far is consumed (baseline).
+	EventMarked int `json:"event_marked,omitempty"`
+	// SignalCut (#24): GitHub server time (created_at) of the newest comment
+	// or event seen when the current round was created or the watermarks
+	// were set. A signal that becomes visible later but was created at or
+	// before this time is consumed. Only GitHub times are compared to it.
+	SignalCut time.Time `json:"signal_cut,omitempty"`
+	// AnswerFloor (#24): set by the event baseline. A comment created at or
+	// before it is never a user answer for a later needs-user removal.
+	AnswerFloor time.Time `json:"answer_floor,omitempty"`
 	// Wait explains why a dispatched issue gets no next round yet.
 	Wait string `json:"wait,omitempty"`
 
@@ -94,9 +110,11 @@ type Round struct {
 	N          int       `json:"n"`                    // 1-based
 	Prev       string    `json:"prev,omitempty"`       // previous round's qitem id
 	PrevSeat   string    `json:"prev_seat,omitempty"`  // previous round's seat
-	Via        string    `json:"via"`                  // initial | handoff | redispatch
+	Via        string    `json:"via"`                  // initial | handoff | label | resume | redispatch | legacy
 	CommentID  int64     `json:"comment_id,omitempty"` // handoff comment that opened it
-	To         string    `json:"to,omitempty"`         // role label named by the handoff
+	EventID    int64     `json:"event_id,omitempty"`   // label event that opened it (#24)
+	SignalAt   time.Time `json:"signal_at,omitempty"`  // GitHub created_at of that comment/event
+	To         string    `json:"to,omitempty"`         // role label named by the handoff / label
 	Seat       string    `json:"seat"`
 	QitemID    string    `json:"qitem_id"`
 	At         time.Time `json:"at"`

@@ -1,0 +1,9 @@
+orchestrator c125e926d96d (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-review)  pm 77f22614696b
+## #1 표식 없는 에이전트 요청 댓글(실제 #21 첫 줄 그대로)
+    status #1 dispatched round=1 via=initial seat=rev@rig queue=done wait=needs-user 보류
+    [FAIL] #1 답 없는 해제 새 create: 1 (기대 0)
+    status #1 dispatched round=2 via=resume seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #2 같은 흐름, 요청 댓글이 **[reviewer]로 시작
+    [OK] #2 답 없는 해제 새 create: 0 (기대 0)
+    status #2 dispatched round=1 via=initial seat=rev@rig queue=done wait=needs-user 해제 전 사용자 답변 없음(답을 단 뒤 needs-user를 다시 붙였다 떼면 재개)
+## 결과: FAIL 1

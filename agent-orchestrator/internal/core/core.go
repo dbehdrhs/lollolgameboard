@@ -48,6 +48,9 @@ type Orchestrator struct {
 	// Comments lists handoff comments for automatic rounds (#19). nil turns
 	// automatic rounds off (manual redispatch only).
 	Comments ghclient.CommentLister
+	// Events lists label events for label / needs-user rounds (#24). nil
+	// turns those two signals off (handoff comments only, as in #19).
+	Events ghclient.EventLister
 	// Labels writes READY → in-progress label swaps. nil = label sync off
 	// (no write token configured).
 	Labels     ghclient.LabelWriter
@@ -245,6 +248,9 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 	for _, e := range st.Issues {
 		o.baseline(e)
 	}
+	// #24: the first poll of the new binary consumes all label events so far
+	// for every entry that already has a row (retried until it succeeds).
+	o.baselineEventsAll(ctx, st)
 
 	for _, iss := range issues {
 		if ctx.Err() != nil {
@@ -289,16 +295,31 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 			rep.Unrouted++
 			continue
 		}
-		// Every handoff that exists before this round is prepared is consumed
-		// (by comment id). Without that watermark the round is not sent yet.
-		if o.Comments != nil && !marked(e) {
+		// Every handoff comment and label event that exists before this round
+		// is prepared is consumed (by id). Without both watermarks the round is
+		// not sent yet.
+		// Comments are required. Events are only needed for rounds after a
+		// row exists: if they fail here the round is still sent and the
+		// event baseline is taken on a later poll (baselineEventsAll).
+		if o.Comments != nil && !o.fullyMarked(e) {
 			comments, cerr := o.fetchComments(ctx, iss.Owner, iss.Repo, iss.Number)
 			if cerr != nil {
-				o.Log.Log(logx.Warn, "comments_failed", key, cerr.Error(), nil)
+				o.Log.Log(logx.Warn, "signals_failed", key, "comments: "+cerr.Error(), nil)
 				e.State, e.Reason, e.UpdatedAt = store.Pending, "댓글 조회 실패(인계 기준점); 다음 폴링에서 배정", now
 				continue
 			}
-			o.markWatermark(e, comments, "round prepared")
+			sig, evOK := signals{comments: comments}, true
+			if o.Events != nil {
+				evs, eerr := o.fetchEvents(ctx, iss.Owner, iss.Repo, iss.Number)
+				if eerr != nil {
+					o.Log.Log(logx.Warn, "events_failed", key, "first dispatch continues; baseline later: "+eerr.Error(), nil)
+					evOK = false
+				}
+				sig.events = evs
+			}
+			o.consume(e, sig, evOK)
+			o.Log.Log(logx.Info, "handoff_watermark", key, "round prepared", map[string]string{
+				"seen_id": strconv.FormatInt(e.HandoffSeenID, 10), "event_seen_id": strconv.FormatInt(e.EventSeenID, 10)})
 		}
 		id := QitemID(iss.Owner, iss.Repo, iss.Number, e.Generation)
 		e.Seat, e.Priority, e.QitemID, e.Reason, e.Wait = d.Seat, d.Priority, id, "", ""
@@ -719,11 +740,11 @@ func (o *Orchestrator) RedispatchCtx(ctx context.Context, arg string) (string, e
 		e.Wait = ""
 		mark := "다음 run에서 인계 기준점 기록"
 		if o.Comments != nil {
-			if comments, cerr := o.fetchComments(ctx, e.Owner, e.Repo, e.Number); cerr == nil {
-				o.markWatermark(e, comments, "redispatch")
-				mark = fmt.Sprintf("인계 댓글 %d까지 소비", e.HandoffSeenID)
+			if sig, cerr := o.fetchSignals(ctx, e.Owner, e.Repo, e.Number); cerr == nil {
+				o.markAll(e, sig, "redispatch")
+				mark = fmt.Sprintf("인계 댓글 %d, 사건 %d까지 소비", e.HandoffSeenID, e.EventSeenID)
 			} else {
-				o.Log.Log(logx.Warn, "comments_failed", k, cerr.Error(), nil)
+				o.Log.Log(logx.Warn, "signals_failed", k, cerr.Error(), nil)
 			}
 		}
 		e.State, e.Reason, e.Payload, e.QitemID = store.Pending, "", nil, ""

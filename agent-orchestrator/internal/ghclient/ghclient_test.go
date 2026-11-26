@@ -190,3 +190,49 @@ func TestCommentsRefuseForeignLink(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// #24: label events are paged, filtered to labeled/unlabeled, and a failing
+// page fails the whole call (no decision on a partial history).
+func TestEventsPagedFilteredAndPageFailure(t *testing.T) {
+	var srv *httptest.Server
+	fail := false
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+tok || r.URL.Path != "/repos/acme/board/issues/7/events" {
+			t.Errorf("bad request %s", r.URL)
+		}
+		if r.URL.Query().Get("page") == "" {
+			w.Header().Set("Link", fmt.Sprintf(`<%s/repos/acme/board/issues/7/events?per_page=100&page=2>; rel="next"`, srv.URL))
+			fmt.Fprint(w, `[{"id":501,"event":"labeled","label":{"name":"agent:dev"},"created_at":"2026-11-25T14:20:34Z"},
+			               {"id":502,"event":"assigned","created_at":"2026-11-25T14:20:35Z"}]`)
+			return
+		}
+		if fail {
+			w.WriteHeader(502)
+			fmt.Fprint(w, `{"message":"bad gateway"}`)
+			return
+		}
+		fmt.Fprint(w, `[{"id":503,"event":"unlabeled","label":{"name":"needs-user"},"created_at":"2026-11-25T14:30:00Z"}]`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: tok}
+	ev, err := c.ListEvents(context.Background(), "acme", "board", 7)
+	if err != nil || len(ev) != 2 || ev[0].ID != 501 || ev[0].Label != "agent:dev" || ev[1].Event != "unlabeled" || ev[1].CreatedAt.IsZero() {
+		t.Fatalf("events %+v %v", ev, err)
+	}
+	fail = true
+	if ev, err := c.ListEvents(context.Background(), "acme", "board", 7); err == nil || ev != nil || strings.Contains(err.Error(), tok) {
+		t.Fatalf("page-2 failure: %+v %v", ev, err)
+	}
+}
+
+func TestEventsRefuseForeignLink(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Link", `<https://evil.example/x?page=2>; rel="next"`)
+		fmt.Fprint(w, `[]`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: tok}
+	if _, err := c.ListEvents(context.Background(), "acme", "board", 7); !errors.Is(err, ErrForeignOrigin) {
+		t.Fatalf("err %v", err)
+	}
+}

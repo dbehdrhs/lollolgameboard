@@ -21,6 +21,7 @@ import (
 	"syscall"
 	"text/tabwriter"
 	"time"
+	"unicode/utf8"
 
 	"lollolfc.local/agent-orchestrator/internal/config"
 	"lollolfc.local/agent-orchestrator/internal/core"
@@ -96,6 +97,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Cfg:          cfg,
 		GH:           gh,
 		Comments:     gh,
+		Events:       gh,
 		Rig:          rigq.Client{Runner: rigq.ExecRunner{Bin: cfg.RigBin, DropEnv: drop}},
 		Store:        store.Store{Dir: cfg.StateDir},
 		Log:          lg,
@@ -299,7 +301,11 @@ func cmdStatus(o *core.Orchestrator, args []string, stdout, stderr io.Writer) in
 			}
 		}
 		if len(note) > 80 {
-			note = note[:80] + "…"
+			cut := 80
+			for cut > 0 && !utf8.RuneStart(note[cut]) {
+				cut-- // never split a multi-byte (Korean) character
+			}
+			note = note[:cut] + "…"
 		}
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%d\t%s\t%s\t%s\t%s\n", e.Key, e.State, round, dash(e.Seat), dash(e.Priority),
 			dash(e.QitemID), e.Attempts, q, started, dash(e.ClosureReason), strings.ReplaceAll(note, "\n", " "))

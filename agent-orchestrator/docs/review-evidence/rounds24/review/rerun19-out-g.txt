@@ -1,0 +1,21 @@
+## #1 GitHub 시계가 로컬보다 0초 앞섬, redispatch row는 claim 없이 done(READY 유지)
+    pm handoff --issue 1 --to reviewer --note r 1: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    gh:owner/repo#1: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-1-r1로 배정 (인계 댓글 7000000001, 사건 0까지 소비)
+    redispatch row done 뒤 새 create=0
+    rows#1 (2): (base)→dev:done, -r1→rev:done
+    labels#1 ['READY', 'agent:reviewer']
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-1-r1 1 done yes - 대기: 인계 신호 없음
+## #2 GitHub 시계가 로컬보다 30초 앞섬, redispatch row는 claim 없이 done(READY 유지)
+    pm handoff --issue 2 --to reviewer --note r 2: #2 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2 
+    gh:owner/repo#2: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-2-r1로 배정 (인계 댓글 7000000002, 사건 0까지 소비)
+    redispatch row done 뒤 새 create=0
+    rows#2 (2): (base)→dev:done, -r1→rev:done
+    labels#2 ['READY', 'agent:reviewer']
+    status gh:owner/repo#2 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-2-r1 1 done yes - 대기: 인계 신호 없음
+## #3 GitHub 시계가 로컬보다 3초 앞섬, redispatch row는 claim 없이 done(READY 유지)
+    pm handoff --issue 3 --to reviewer --note r 3: #3 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 3 
+    gh:owner/repo#3: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-3-r1로 배정 (인계 댓글 7000000003, 사건 0까지 소비)
+    redispatch row done 뒤 새 create=0
+    rows#3 (2): (base)→dev:done, -r1→rev:done
+    labels#3 ['READY', 'agent:reviewer']
+    status gh:owner/repo#3 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-3-r1 1 done yes - 대기: 인계 신호 없음

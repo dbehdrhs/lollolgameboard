@@ -1,0 +1,45 @@
+orchestrator fb38f63dc8cc (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-review2)  pm 77f22614696b
+## 회차1 배정(4개 이슈)
+    rows#1 (1): (base)→dev:pending
+    rows#2 (1): (base)→dev:pending
+    rows#3 (1): (base)→dev:pending
+    rows#4 (1): (base)→dev:pending
+## #1 라벨만: 착수→끝 → 사람이 agent:reviewer + READY
+    labels#1 ['agent:dev', 'P1', 'progress']
+    [OK] #1 회차2(rev) 새 create: 1 (기대 1)
+    rows#1 (2): (base)→dev:done, -e114→rev:pending
+    status #1 dispatched round=2 via=label seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #1 리뷰 착수→끝 → 사람이 agent:dev + READY
+    [OK] #1 회차3(dev) 새 create: 1 (기대 1)
+    rows#1 (3): (base)→dev:done, -e114→rev:done, -e120→dev:pending
+    status #1 dispatched round=3 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    [OK] #1 전체 row 수(dev,rev,dev): 3 (기대 3)
+## #2 needs-user → (보류 폴링) → 사용자 답 → 해제 + READY (같은 좌석 dev)
+    status #2 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 보류
+    [OK] #2 재개 새 create: 1 (기대 1)
+    rows#2 (2): (base)→dev:done, -e129→dev:pending
+    status #2 dispatched round=2 via=resume seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    [OK] #2 재개 회차 끝난 뒤 추가 create 없음(row 수): 2 (기대 2)
+## #3 답 없이 needs-user만 해제 + 에이전트 표식 댓글들(답 아님)
+    [OK] #3 답 없는 해제 새 create: 0 (기대 0)
+    status #3 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 해제 전 사용자 답변 없음(답 댓글을 달고 needs-user를 다시 붙였다 떼면 재개)
+## #3 해제 뒤에 단 답은 세지 않음 → 다시 붙였다 답 달고 떼면 재개
+    [OK] #3 해제 뒤 답 새 create: 0 (기대 0)
+    [OK] #3 재부착·답·해제 새 create: 1 (기대 1)
+    rows#3 (2): (base)→dev:done, -e139→dev:pending
+## #4 두 폴링 사이에 needs-user 부착·답·해제가 모두 일어남
+    [OK] #4 새 create: 1 (기대 1)
+    rows#4 (2): (base)→dev:done, -e144→dev:pending
+    status #4 dispatched round=2 via=resume seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 회차 목록 #1
+    1 initial - → dev@rig 65e817eec8-1 event - comment - signal_at 0001-01-01T00:00:00Z
+    2 label dev@rig → rev@rig 7eec8-1-e114 event 114 comment - signal_at 2026-11-26T05:20:21Z
+    3 label rev@rig → dev@rig 7eec8-1-e120 event 120 comment - signal_at 2026-11-26T05:20:27Z
+## 요청 토큰 종류
+    {('GET', 'read'): 87, ('POST', 'write'): 14, ('DELETE', 'write'): 7}
+## 로그 이벤트
+      4 "event":"handoff_watermark"
+      7 "event":"label_sync"
+      5 "event":"round_created"
+     18 "event":"round_wait"
+## 결과: FAIL 0

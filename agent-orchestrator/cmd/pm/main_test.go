@@ -538,6 +538,10 @@ func TestHandoffCommentsThenSwitchesRole(t *testing.T) {
 	if len(cs) != 1 || !strings.Contains(cs[0].Body, "agent:dev → agent:reviewer") || !strings.Contains(cs[0].Body, "독립 검증") || !strings.Contains(cs[0].Body, "pm-handoff:") {
 		t.Fatalf("comment = %+v", cs)
 	}
+	// #24: every comment posted by pm carries the agent marker exactly once
+	if strings.Count(cs[0].Body, AgentCommentMarker) != 1 || withAgentMarker(cs[0].Body) != cs[0].Body {
+		t.Fatalf("agent marker: %q", cs[0].Body)
+	}
 	// comment is written before any label change
 	w := f.writes()
 	if len(w) < 2 || !strings.HasSuffix(w[0], "/comments") {

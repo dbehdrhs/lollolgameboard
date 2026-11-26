@@ -1,0 +1,9 @@
+orchestrator fb38f63dc8cc (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
+## #1 폴링 사이: needs-user 부착 → 사용자 답 → 해제 → (에이전트가 다시 질문) needs-user 재부착 → 답 없이 해제
+    [OK] #1 마지막 보류에 답이 없을 때 새 create: 0 (기대 0)
+    status #1 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 해제 전 사용자 답변 없음(답 댓글을 달고 needs-user를 다시 붙였다 떼면 재개)
+## #2 답 없이 해제 → status 안내('답을 단 뒤 needs-user를 다시 붙였다 떼면 재개') 그대로: 답 → 재부착 → 해제
+    status #2 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 해제 전 사용자 답변 없음(답 댓글을 달고 needs-user를 다시 붙였다 떼면 재개)
+    [OK] #2 안내대로 한 뒤 새 create: 1 (기대 1)
+    status #2 dispatched round=2 via=resume seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 결과: FAIL 0

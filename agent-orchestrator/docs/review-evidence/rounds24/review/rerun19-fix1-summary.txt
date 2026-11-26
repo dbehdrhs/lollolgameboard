@@ -1,0 +1,8 @@
+a diff lines: 4
+grep: (standard input): binary file matches
+b diff lines: 5
+c diff lines: 2
+d diff lines: 0
+e diff lines: 2
+f diff lines: 4
+g diff lines: 12

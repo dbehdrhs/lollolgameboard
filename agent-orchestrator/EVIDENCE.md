@@ -207,3 +207,80 @@ $ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/orchestrator.n
 
 - 산출물: `bin/orchestrator.new` md5 e9b74540a2e68e9bea805ef07d038b6f. 교체는 외부 조정자가 한다.
 - 재현 방법: 운영 bin을 건드리지 않도록 세션 스크래치에 `docs/review-evidence` 구조를 복사했다. 거기에 새 빌드를 `bin/orchestrator`로 넣고 `rounds19/run_*.sh`를 실행했다.
+
+## #24 라벨 변경·사용자 답변만으로 다음 회차 (2026-11-26, PM 조율 서브에이전트)
+무엇을 바꿨나:
+- `internal/ghclient/events.go`(새): `/issues/N/events`를 페이지를 넘겨 읽는다. `labeled`/`unlabeled`만 남긴다. 다른 origin 링크는 따라가지 않는다. 한 페이지라도 실패하면 전체 실패다.
+- `internal/core/signals.go`(새): 라벨 신호, needs-user 재개 신호, 에이전트 댓글 판정(`IsAgentComment`), 두 워터마크 소비, 도입 기준선.
+- `internal/core/rounds.go`: `nextRound`가 댓글과 사건을 함께 읽고 신호 하나를 고른다(인계 댓글 > 라벨 > 재개). 회차를 만들면 보이는 댓글·사건을 모두 소비하고 `signal_cut`(GitHub 시각)을 남긴다.
+- `internal/core/core.go`: 첫 배정·redispatch 준비와 `redispatch` 명령이 사건 워터마크도 올린다. 폴링 처음에 기준선이 없는 이슈의 사건을 한 번 소비한다.
+- `internal/core/route.go`: `EventQitemID`(`…-e{사건ID}`).
+- `internal/store/store.go`: `event_seen_id`, `event_marked`, `signal_cut`, 회차의 `event_id`, `signal_at`.
+- `cmd/orchestrator/main.go`: 사건 조회 연결. status NOTE를 80바이트에서 자를 때 한글 글자가 깨지지 않게 했다.
+- `cmd/pm/github.go`: `pm`이 다는 모든 댓글 끝에 `<!-- agent-comment -->`를 붙인다(이미 있으면 그대로).
+- 판단 규칙은 README '라벨만으로 넘기기', 'needs-user 재개 조건', '에이전트 댓글 표식', '신호 합치기와 중복 방지'에 있다. `docs/pm-workflow.md` 7절도 고쳤다.
+
+테스트(`docs/review-evidence/rounds24/tests.txt`):
+- 본 모듈 `go test -count=1 ./...` **106 PASS / 0 FAIL**(SKIP 1은 잠금 테스트 보조 프로세스). 새 테스트는 core 16개, ghclient 2개다. 기존 #19 테스트는 고치지 않고 그대로 통과한다.
+- `cmd/pm` 모듈 **30 PASS / 0 FAIL**(handoff 댓글의 agent 표식 확인 추가).
+- `go build`, `go vet`, `gofmt -l` 두 모듈 모두 깨끗하다.
+
+시나리오(실행 파일 + 가짜 GitHub(사건 포함) + 가짜 rig, `docs/review-evidence/rounds24/run_a~d.sh`, 출력 `out-a~d.txt`, 모두 `[OK]`, FAIL 0):
+
+| 시나리오 | 기대 row | 결과 |
+|---|---|---|
+| 라벨만으로 Dev→Reviewer→Dev | 서로 다른 3개(순서대로) | 3 (`(base)`, `-e114`→rev, `-e120`→dev) |
+| needs-user → 답 → 해제 + 역할 + READY | 1(같은 좌석) | 1 (`-e129`→dev, via=resume) |
+| 답 없이 needs-user만 해제(+에이전트 표식 댓글 4종) | 0 + 대기 사유 | 0, `대기: needs-user 해제 전 사용자 답변 없음(…)` |
+| 해제 뒤에 단 답 / 다시 붙였다 답·해제 | 0 / 1 | 0 / 1 |
+| 조회 사이 needs-user 부착·답·해제 | 1 | 1 |
+| `pm handoff`(댓글 → 라벨, row 진행 중에 인계) | 1 | 1 (`-h…`), 리뷰 끝난 뒤에도 추가 0 |
+| 라벨이 먼저 보이고 댓글은 다음 폴링 | 1 | 1 (`-e127`), 늦은 댓글로 추가 0 |
+| 동시 도착 | 1 | 1 (`-h…`) |
+| 댓글이 먼저, 라벨 사건이 늦게 보임 | 1 | 1, 늦은 사건으로 추가 0 |
+| 진행 중 라벨 변경 | 끝날 때까지 0, 끝난 뒤 1 | 0 → 1 |
+| create 응답 유실 + run 3회 | 같은 ID, 중복 0 | row 2개(추가 1) |
+| 재시작(회차 만든 뒤 state를 이전으로 되돌림) | 같은 ID, 중복 0 | 같은 ID 재전송 1회, row 그대로 |
+| events 2페이지 500 | 그 폴링 0, 다음 1 | 0 → 1 |
+| comments 500 | 그 폴링 0, 다음 1 | 0 → 1 |
+| 업그레이드: 운영 바이너리(ef337fbb…)로 state·이력을 만든 뒤 교체 | 미소비 v2 인계 1개만 | 1(#4 인계 댓글), 라벨·needs-user 이력 재실행 0 |
+| 교체 뒤 사람 동작(진행 중이던 이슈의 라벨 변경, 교체 전 답 + 교체 뒤 해제, 라벨 다시 붙임) | 각 1 | 각 1 |
+
+산출물:
+- (1차, 리뷰에서 수정 필요 판정) `bin/orchestrator.new` sha256 `c125e926…`, md5 `9892b63a…`. 아래 '수정 1차'의 빌드로 바뀌었다.
+- 지금 운영 `bin/orchestrator`: sha256 `ef337fbb…`, md5 `e9b74540…`(바꾸지 않았다).
+
+운영 state 사본 리허설(`docs/review-evidence/rounds24/rehearsal.txt`, `rehearse.py`):
+- 운영 `state/state.json` 사본(sha256 `b73e4cd9…`, 13개 이슈) + 새 바이너리 + 실제 GitHub **읽기** + 가짜 rig(사본의 queue 상태로 show 응답).
+- 이 셸은 좌석(pm-lead) 신원이라 신원 검사를 숨기지 않고, 리허설 전용 설정의 `source_session`을 그 좌석으로 두었다. 가짜 rig라 실제 큐 row는 생기지 않는다. `write_token_env`는 비워 라벨 쓰기를 껐다.
+- 결과: `run --once` 2회, **create 0**, show 2. 13개 이슈 모두 `event_baseline`이 찍혔다(첫 실행 1회만). #21은 `needs-user 보류`, #22는 in-progress 그대로다.
+- 실제 사건 ID(약 37e9)와 댓글 ID(약 7e9)가 서로 다른 번호 공간임을 실데이터로도 확인했다.
+
+알려진 한계:
+- 같은 역할 좌석으로 라벨만 다시 붙이는 것은 회차가 아니다. 같은 좌석으로 다시 돌리려면 needs-user 재개나 `redispatch`를 쓴다.
+- `signal_cut`은 초 단위 GitHub 시각이다. 회차를 만든 바로 그 초에 생긴 새 신호는 소비된 것으로 본다(사람 손으로는 사실상 생기지 않는다).
+- 에이전트가 표식 없이 손으로 단 댓글은 needs-user 뒤에 사용자 답변으로 세어질 수 있다. 표식 규칙을 지켜야 한다.
+- row가 진행 중일 때 needs-user가 붙고 답·해제까지 끝난 뒤, row가 끝나고 READY가 다시 붙으면 재개 회차가 생긴다(READY가 승인 신호이므로 의도된 동작으로 본다).
+- `pm handoff` 댓글 본문의 "다음: … `orchestrator redispatch N`" 안내 문구는 #19 이전 문구 그대로다(PM 도구 문구, 이번에는 바꾸지 않았다).
+- 교체·재시작은 외부 조정자가 README '재시작' 절차대로 한다. 운영 프로세스, `bin/orchestrator`, `bin/pm`, config.json, state, logs는 건드리지 않았다.
+
+### #24 리뷰 지적 수정 1차 (2026-11-26, `docs/review.md` '#24 검증')
+- [중] 재개는 **가장 최근 needs-user 해제 하나만** 본다. 그 보류에 답이 없으면 대기한다(`signals.go` pick의 needs-user 부분).
+- [중] 답변 구간을 status 안내와 맞췄다(`signals.go` answerFor).
+  - 끝은 해제 시각(포함)이다.
+  - 시작은 현재 회차 뒤의 직전 needs-user 해제다. 없으면 그 뒤 처음 붙은 needs-user다(포함).
+  - 현재 회차를 만들 때 이미 있던 댓글(`signal_cut`)과 기준선 이전 댓글(`answer_floor`, 새 필드)은 세지 않는다.
+  - 기준선 때 보류 중이면 `answer_floor`는 그 부착 시각이다. 그래서 보류 중에 이미 달린 답은 센다.
+  - 안내문은 '답 댓글을 달고 needs-user를 다시 붙였다 떼면 재개'다.
+- [중하] 에이전트 첫 줄 접두어를 `**[`, `**dev`, `**reviewer`, `**pm`까지 넓혔다(대소문자 무시). 실제 #21 첫 줄로 테스트했다. README에 두 가지를 적었다. 운영 `bin/pm`은 다시 빌드해 바꾼 뒤부터 표식을 붙인다. 같은 좌석으로 다시 돌리려면 `bin/pm handoff --to <같은 역할>`을 쓴다.
+- [하] 첫 배정 때 사건 조회만 실패하면 배정은 그대로 한다(`core.go` 준비 단계). 사건 기준선은 다음 폴링의 기준선 단계가 잡는다.
+- R4 #2(진행 중 needs-user 왕복 뒤 READY만 다시 붙이면 재개)는 위 한계 그대로 둔다.
+
+확인:
+- 본 모듈 **111 PASS / 0 FAIL / 1 SKIP**. 새 테스트는 5개다: `TestResumeOnlyLatestRemoval`, `TestResumeAnswerBeforeReAdd`, `TestResumeIgnoresRealAgentLineAndOldComments`, `TestResumeLegacyHoldAcrossUpgrade`, `TestFirstDispatchNotBlockedByEvents`.
+- cmd/pm **30 PASS / 0 FAIL**. 두 모듈 모두 build·vet·gofmt가 깨끗하다(`rounds24/tests-fix1.txt`).
+- rounds24 run_a~d: OK 9+10+6+4, FAIL 0(`out-a~d.txt` 갱신).
+- 리뷰어 run_r1~r4: 기대값은 바꾸지 않았다. 모두 OK이고 R2 #1=0, R2 #2=1, R3 #1=0이다(`review/out-r*-fix1.txt`).
+- 운영 state 새 사본으로 리허설: create 0, show 2. 13개 이슈 모두 기준선을 잡았다(`rehearsal-fix1.txt`).
+- 산출물: `bin/orchestrator.new` sha256 `fb38f63dc8ccda98007f0a2b8e75713bc073ba3617c85ee78b6cdc32f3378289`, md5 `06101db551f05e2805723e9767ecaf02`.
+- 적용할 때는 `bin/pm`도 `cmd/pm` 소스로 다시 빌드해 함께 바꾼다(agent 표식).

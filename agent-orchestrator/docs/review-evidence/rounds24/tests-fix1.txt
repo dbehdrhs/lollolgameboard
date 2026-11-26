@@ -1,0 +1,25 @@
+# 수정 1차 뒤, go go1.27.4
+## 본 모듈
+build ok
+vet ok
+gofmt -l: []
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.019s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.007s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.245s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.012s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.005s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.004s
+PASS 111 / FAIL 0 / SKIP 1
+--- PASS: TestResumeOnlyLatestRemoval (0.00s)
+--- PASS: TestResumeAnswerBeforeReAdd (0.00s)
+--- PASS: TestResumeIgnoresRealAgentLineAndOldComments (0.00s)
+--- PASS: TestResumeLegacyHoldAcrossUpgrade (0.00s)
+--- PASS: TestFirstDispatchNotBlockedByEvents (0.00s)
+## cmd/pm
+build ok
+vet ok
+gofmt -l: []
+ok  	lollolfc.local/agent-orchestrator/cmd/pm	0.031s
+PASS 30 / FAIL 0

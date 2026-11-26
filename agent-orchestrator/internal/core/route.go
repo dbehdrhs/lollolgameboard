@@ -61,6 +61,14 @@ func HandoffQitemID(owner, repo string, number int, commentID int64) string {
 	return qitemID(owner, repo, number, fmt.Sprintf("-h%d", commentID))
 }
 
+// EventQitemID is the id of the round opened by one issue event (#24: a role
+// label change or a needs-user removal): ...-{number}-e{eventID}. Event ids
+// and comment ids are separate number spaces, so the prefix letter keeps the
+// two kinds of ids apart.
+func EventQitemID(owner, repo string, number int, eventID int64) string {
+	return qitemID(owner, repo, number, fmt.Sprintf("-e%d", eventID))
+}
+
 func qitemID(owner, repo string, number int, tail string) string {
 	lo, lr := strings.ToLower(owner), strings.ToLower(repo)
 	sum := sha256.Sum256([]byte(lo + "/" + lr))

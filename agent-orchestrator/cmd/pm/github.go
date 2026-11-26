@@ -270,7 +270,22 @@ func (c *Client) ListComments(ctx context.Context, n, maxPages int) ([]Comment, 
 	return all, fmt.Errorf("more than %d pages of comments; refusing to guess", maxPages)
 }
 
+// AgentCommentMarker marks every comment this tool posts as an agent comment
+// (#24). The orchestrator never counts such a comment as a user answer when
+// it decides a needs-user resume.
+const AgentCommentMarker = "<!-- agent-comment -->"
+
+// withAgentMarker appends the agent marker once.
+func withAgentMarker(body string) string {
+	if strings.Contains(body, AgentCommentMarker) {
+		return body
+	}
+	return strings.TrimRight(body, "\n") + "\n" + AgentCommentMarker + "\n"
+}
+
+// CreateComment posts a comment; the agent marker is always added.
 func (c *Client) CreateComment(ctx context.Context, n int, body string) error {
+	body = withAgentMarker(body)
 	_, err := c.do(ctx, http.MethodPost, c.repoPath(fmt.Sprintf("/issues/%d/comments", n)), "", map[string]string{"body": body}, nil)
 	return err
 }

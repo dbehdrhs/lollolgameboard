@@ -140,6 +140,34 @@ type fakeGH struct {
 	comments     map[int][]ghclient.Comment
 	commentCalls int
 	commentErr   error
+
+	// #24: label events, API lag (hidden ids per id space) and page failures.
+	events         map[int][]ghclient.Event
+	eventCalls     int
+	eventErr       error
+	eventFailNext  int // the next N event listings fail (e.g. page 2 error)
+	hiddenComments map[int64]bool
+	hiddenEvents   map[int64]bool
+}
+
+func (g *fakeGH) ListEvents(ctx context.Context, owner, repo string, number int) ([]ghclient.Event, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.eventCalls++
+	if g.eventErr != nil {
+		return nil, g.eventErr
+	}
+	if g.eventFailNext > 0 {
+		g.eventFailNext--
+		return nil, fmt.Errorf("github: HTTP 502: events page 2")
+	}
+	var out []ghclient.Event
+	for _, ev := range g.events[number] {
+		if !g.hiddenEvents[ev.ID] {
+			out = append(out, ev)
+		}
+	}
+	return out, nil
 }
 
 func (g *fakeGH) ListComments(ctx context.Context, owner, repo string, number int, since time.Time) ([]ghclient.Comment, error) {
@@ -151,6 +179,9 @@ func (g *fakeGH) ListComments(ctx context.Context, owner, repo string, number in
 	}
 	var out []ghclient.Comment
 	for _, c := range g.comments[number] {
+		if g.hiddenComments[c.ID] {
+			continue
+		}
 		if since.IsZero() || !c.CreatedAt.Before(since) {
 			out = append(out, c)
 		}
