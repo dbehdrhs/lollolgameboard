@@ -1,0 +1,8 @@
+    pm handoff --issue 1 --to reviewer --note h2 1: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    pm handoff --issue 2 --to reviewer --note h2 2: #2 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2 
+    pm handoff --issue 3 --to reviewer --note h2 3: #3 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 3 
+교체 → e9b74540
+    교체 뒤 run 3회 새 create=2 (기대 3)
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+    rows#2 (1): (base)→dev:done
+    rows#3 (2): (base)→dev:done, -h7000000003→rev:pending

@@ -1,0 +1,38 @@
+## #1 순서: row done 먼저 → 다음 폴링 → 인계 댓글 나중
+    status gh:owner/repo#1 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-1 1 done yes+label - 
+    pm handoff --issue 1 --to reviewer --note x1: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+## #2 순서: 라벨만 먼저 바꿈(댓글 없음) → 폴링 → 그 뒤 인계 댓글
+    status gh:owner/repo#2 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-2 1 done yes+label - 대기: 인계 댓글 없음
+    pm handoff --issue 2 --to reviewer --note x2: #2 인계: agent:reviewer → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2 
+    rows#2 (2): (base)→dev:done, -h7000000002→rev:pending
+## #3 인계 대상≠라벨: reviewer로 인계 후 사람이 라벨을 dev로 되돌림
+    pm handoff --issue 3 --to reviewer --note x3: #3 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 3 
+    status gh:owner/repo#3 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-3 1 done yes+label - 대기: 인계 대상≠역할 라벨(인계 agent:reviewer, 라벨 agent:dev)
+    rows#3 (1): (base)→dev:done
+##    라벨을 reviewer로 고침 → 생성
+    rows#3 (2): (base)→dev:done, -h7000000003→rev:pending
+## #4 일반 댓글·옛 표식(v1)·to만 바꾼 가짜·라벨만 편집 → 회차 없음
+    status gh:owner/repo#4 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-4 1 done yes+label - 대기: 인계 댓글 없음
+    rows#4 (1): (base)→dev:done
+## #5 needs-user: 인계 후 needs-user 붙음 → 보류, 떼면 생성
+    pm handoff --issue 5 --to reviewer --note x5: #5 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 5 
+    status gh:owner/repo#5 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-5 1 done yes+label - 대기: needs-user 보류
+    rows#5 (1): (base)→dev:done
+    rows#5 (2): (base)→dev:done, -h7000000007→rev:pending
+## #6 닫힌 이슈 / #7 READY 철회 → 제외
+    pm handoff --issue 6 --to reviewer --note x6: #6 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 6 
+    pm handoff --issue 7 --to reviewer --note x7: #7 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 7 
+    rows#6 (1): 5e817eec8-6→dev:done
+    rows#7 (1): (base)→dev:done
+##    #7 READY 다시 붙임 → 생성(1회)
+    rows#7 (2): (base)→dev:done, -h7000000009→rev:pending
+## #1 같은 댓글 두 개(동시 인계, 다른 사유) → 최신 것 1개만
+    pm handoff --issue 1 --to dev --note y1: #1 인계: agent:reviewer → agent:dev 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    pm handoff --issue 1 --to dev --note y2: #1 인계: agent:dev → agent:dev 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    새 create=1
+    rows#1 (3): (base)→dev:done, -h7000000001→rev:done, -h7000000011→dev:pending
+## #1 이전 회차 row가 canceled → 자동 없음, redispatch 대기
+    pm handoff --issue 1 --to reviewer --note z1: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    status gh:owner/repo#1 dispatched 3 rev→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-1-h7000000011 1 closed:canceled (not completed) no - 대기: 이전 회차 row가 완료 없이 닫힘(canceled); 자동 회차 없�…
+    rows#1 (3): (base)→dev:done, -h7000000001→rev:done, -h7000000011→dev:canceled

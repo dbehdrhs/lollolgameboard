@@ -1,0 +1,36 @@
+## #1 회차 create 응답 유실(lost) → 다음 폴링에서 같은 ID로 복구
+    pm handoff --issue 1 --to reviewer --note a: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-1-h7000000001 1 pending no - 
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-1-h7000000001 1 pending no - 대기: 이전 회차 진행 중(pending)
+## #1 rig 다운(down) 중 회차 → 실패 후 재시도로 같은 ID 1개
+    pm handoff --issue 1 --to dev --note b: #1 인계: agent:reviewer → agent:dev 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    status gh:owner/repo#1 failed 3 rev→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-1-h7000000002 3 - no - max_attempts (3) reached; last error: unknown outcome: exit 1, unparseable outpu…
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:done
+## #2 수동 redispatch가 먼저(인계 댓글 있고 row done) → 자동 회차 없음
+    pm handoff --issue 2 --to reviewer --note c: #2 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2 
+    gh:owner/repo#2: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-2-r1로 배정
+    새 create=1
+    rows#2 (2): (base)→dev:done, -r1→rev:pending
+    status gh:owner/repo#2 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-2-r1 1 pending no - 대기: 이전 회차 진행 중(pending)
+## #3 자동 회차가 먼저 → 그 뒤 redispatch는 거절(열린 row)
+    pm handoff --issue 3 --to reviewer --note d: #3 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 3 
+    redispatch exit=1 error: gh:owner/repo#3: row qitem-gh-owner-repo-65e817eec8-3-h7000000004 is pending (still open); close it in 
+    rows#3 (2): (base)→dev:done, -h7000000004→rev:pending
+## #4 pm start로 이미 progress → orchestrator 라벨 건너뜀(skipped)
+    labels#4 ['agent:dev', 'progress']
+    label_sync skipped:READY 없음(이미 progress이거나 READY 철회)
+## #5 READY 제거(DELETE) 실패 → 다음 폴링에서 재시도
+    labels#5 ['READY', 'agent:dev', 'progress']
+    labels#5 ['agent:dev', 'progress']
+## #6 늦은 상태: 인계로 역할이 바뀐 뒤 이전 row가 in-progress로 보임 → 새 READY를 덮지 않음
+    pm handoff --issue 6 --to reviewer --note e: #6 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 6 
+    labels#6 ['READY', 'agent:reviewer']
+    label_sync skipped:역할이 이 회차 좌석과 다름
+## 재시작: state 파일 그대로 새 프로세스 run 3회 → create 0
+    새 create=0
+## 쓰기 토큰 없음 → 라벨 동기화만 꺼지고 배정은 됨
+    라벨 동기화 꺼짐(READY → progress): write_token_env 미설정 또는 값 없음
+    labels#3 ['READY', 'agent:reviewer']
+## 토큰 노출: 출력·로그·state에 토큰 문자열
+    (없으면 빈 줄)

@@ -7,17 +7,24 @@ package core
 // A new round is created in a poll when ALL hold:
 //  1. the issue is open, READY and not needs-user (visible in this poll);
 //  2. the current round's row is terminal (done / handed-off);
-//  3. there is an unconsumed v2 handoff comment created after that row was
-//     dispatched (the latest one if several);
+//  3. there is an unconsumed v2 handoff comment (the latest one if several);
 //  4. its to= equals the issue's single role label (LabelEq).
 //
 // Arrival order of comment, label change and row closure does not matter:
 // the poll in which all conditions first hold creates the round.
 //
-// Consumption: comment id <= HandoffSeenID, or created at/before the current
-// round's dispatch time, or at/before HandoffBaselineAt (legacy entries and
-// manual redispatch) counts as consumed. The round's qitem id is derived from
-// the comment id, so retries/restarts reuse the same id.
+// Consumption is decided by comment ID only — never by comparing this
+// host's clock with GitHub's created_at (review of #19: clock skew caused a
+// duplicate after redispatch, or a missed fast handoff). A v2 handoff with
+// id <= HandoffSeenID is consumed. The watermark is raised:
+//   - when a round is opened by a handoff: that comment's id;
+//   - when an initial or redispatched round is prepared, and by the
+//     `redispatch` command itself: the newest v2 handoff id at that moment;
+//   - once, for entries written by older (time-based) binaries: their time
+//     cut-off is converted to an id (migrateWatermark). This is the only
+//     place a time is compared, and only for state predating this rule.
+// The round's qitem id is derived from the comment id, so retries/restarts
+// reuse the same id.
 
 import (
 	"context"
@@ -55,10 +62,6 @@ func ParseHandoff(c ghclient.Comment) (Handoff, bool) {
 	return Handoff{CommentID: c.ID, To: m[1], Key: m[2], CreatedAt: c.CreatedAt}, true
 }
 
-// commentSkew widens the since= window against clock differences between
-// this host and GitHub. Consumption itself is decided by id and time below.
-const commentSkew = 10 * time.Minute
-
 // Wait reasons shown in status (Korean, operator-facing).
 const (
 	waitRunning  = "이전 회차 진행 중"
@@ -78,7 +81,7 @@ func (o *Orchestrator) baseline(e *store.Entry) {
 		return
 	}
 	now := o.now()
-	e.HandoffBaselineAt = now
+	e.HandoffBaselineAt = now // converted to an id watermark on the first comment fetch
 	if e.QitemID != "" {
 		e.Rounds = append(e.Rounds, store.Round{N: len(e.PrevQitemIDs) + 1, Via: "legacy", Seat: e.Seat,
 			QitemID: e.QitemID, At: e.DispatchedAt, QueueState: e.QueueState,
@@ -93,13 +96,22 @@ func recordRound(e *store.Entry, via string, at time.Time) {
 	if n := len(e.Rounds); n > 0 && e.Rounds[n-1].QitemID == e.QitemID {
 		return
 	}
-	r := store.Round{N: len(e.Rounds) + 1, Via: via, Seat: e.Seat, QitemID: e.QitemID, At: at}
+	r := store.Round{N: nextRoundN(e), Via: via, Seat: e.Seat, QitemID: e.QitemID, At: at}
 	if n := len(e.Rounds); n > 0 {
 		r.Prev, r.PrevSeat = e.Rounds[n-1].QitemID, e.Rounds[n-1].Seat
 	} else if k := len(e.PrevQitemIDs); k > 0 {
 		r.Prev = e.PrevQitemIDs[k-1]
 	}
 	e.Rounds = append(e.Rounds, r)
+}
+
+// nextRoundN continues the numbering of the last round (a legacy round may
+// start above 1), so numbers never go backwards.
+func nextRoundN(e *store.Entry) int {
+	if n := len(e.Rounds); n > 0 {
+		return e.Rounds[n-1].N + 1
+	}
+	return len(e.PrevQitemIDs) + 1
 }
 
 func currentRound(e *store.Entry) *store.Round {
@@ -118,19 +130,13 @@ func (o *Orchestrator) setWait(e *store.Entry, w string) {
 	e.Wait = w
 }
 
-// latestHandoff returns the newest unconsumed handoff for the entry.
+// latestHandoff returns the newest unconsumed handoff (id > watermark).
 func latestHandoff(e *store.Entry, comments []ghclient.Comment) (Handoff, bool) {
 	var best Handoff
 	ok := false
 	for _, c := range comments {
 		h, is := ParseHandoff(c)
 		if !is || h.CommentID <= e.HandoffSeenID {
-			continue
-		}
-		if !e.DispatchedAt.IsZero() && !h.CreatedAt.After(e.DispatchedAt) {
-			continue
-		}
-		if !e.HandoffBaselineAt.IsZero() && !h.CreatedAt.After(e.HandoffBaselineAt) {
 			continue
 		}
 		if !ok || h.CommentID > best.CommentID {
@@ -140,28 +146,61 @@ func latestHandoff(e *store.Entry, comments []ghclient.Comment) (Handoff, bool) 
 	return best, ok
 }
 
-// baselineConsumed finds a handoff made after the current row was
-// dispatched but consumed only by the baseline (upgrade or manual
-// redispatch), so status can say a manual redispatch may still be needed.
-func baselineConsumed(e *store.Entry, comments []ghclient.Comment) (Handoff, bool) {
-	if e.HandoffBaselineAt.IsZero() {
-		return Handoff{}, false
-	}
-	var best Handoff
-	ok := false
+// maxHandoffID is the newest v2 handoff id among comments (0 if none).
+func maxHandoffID(comments []ghclient.Comment) int64 {
+	var m int64
 	for _, c := range comments {
-		h, is := ParseHandoff(c)
-		if !is || h.CommentID <= e.HandoffSeenID || h.CreatedAt.After(e.HandoffBaselineAt) {
-			continue
-		}
-		if !e.DispatchedAt.IsZero() && !h.CreatedAt.After(e.DispatchedAt) {
-			continue
-		}
-		if !ok || h.CommentID > best.CommentID {
-			best, ok = h, true
+		if h, ok := ParseHandoff(c); ok && h.CommentID > m {
+			m = h.CommentID
 		}
 	}
-	return best, ok
+	return m
+}
+
+func marked(e *store.Entry) bool { return e.HandoffMarked == e.Generation+1 }
+
+// markWatermark consumes every v2 handoff existing now (initial/redispatch).
+func (o *Orchestrator) markWatermark(e *store.Entry, comments []ghclient.Comment, why string) {
+	if m := maxHandoffID(comments); m > e.HandoffSeenID {
+		e.HandoffSeenID = m
+	}
+	e.HandoffMarked, e.BaselineSkipped = e.Generation+1, 0
+	o.Log.Log(logx.Info, "handoff_watermark", e.Key, why, map[string]string{"seen_id": strconv.FormatInt(e.HandoffSeenID, 10)})
+}
+
+// migrateWatermark converts the time cut-off recorded by an older binary
+// (dispatch time, upgrade baseline or redispatch time) into an id watermark,
+// once. A handoff made after the row's dispatch but consumed only by the
+// baseline is remembered in BaselineSkipped for status.
+func (o *Orchestrator) migrateWatermark(e *store.Entry, comments []ghclient.Comment) {
+	cut := e.DispatchedAt
+	if e.HandoffBaselineAt.After(cut) {
+		cut = e.HandoffBaselineAt
+	}
+	var skipped int64
+	for _, c := range comments {
+		h, ok := ParseHandoff(c)
+		if !ok || (!cut.IsZero() && h.CreatedAt.After(cut)) {
+			continue
+		}
+		if h.CommentID > e.HandoffSeenID {
+			e.HandoffSeenID = h.CommentID
+		}
+		if !e.HandoffBaselineAt.IsZero() && (e.DispatchedAt.IsZero() || h.CreatedAt.After(e.DispatchedAt)) && h.CommentID > skipped {
+			skipped = h.CommentID
+		}
+	}
+	e.HandoffMarked, e.BaselineSkipped = e.Generation+1, skipped
+	o.Log.Log(logx.Info, "handoff_watermark", e.Key, "migrated from time cut-off "+cut.Format(time.RFC3339),
+		map[string]string{"seen_id": strconv.FormatInt(e.HandoffSeenID, 10)})
+}
+
+// fetchComments lists all comments of an issue (no since= window: the
+// decision is by id, so a time window could only hide comments).
+func (o *Orchestrator) fetchComments(ctx context.Context, owner, repo string, number int) ([]ghclient.Comment, error) {
+	cctx, cancel := context.WithTimeout(ctx, o.Cfg.GitHubTimeout.Duration)
+	defer cancel()
+	return o.Comments.ListComments(cctx, owner, repo, number, time.Time{})
 }
 
 // roleLabel returns the issue's single configured role label, or "".
@@ -196,27 +235,19 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 		}
 		return nil
 	}
-	// Window starts at the current row's dispatch (not the baseline), so a
-	// handoff consumed by the baseline can still be explained in status.
-	since := e.DispatchedAt
-	if since.IsZero() {
-		since = e.HandoffBaselineAt
-	}
-	if !since.IsZero() {
-		since = since.Add(-commentSkew)
-	}
-	cctx, cancel := context.WithTimeout(ctx, o.Cfg.GitHubTimeout.Duration)
-	comments, err := o.Comments.ListComments(cctx, iss.Owner, iss.Repo, iss.Number, since)
-	cancel()
+	comments, err := o.fetchComments(ctx, iss.Owner, iss.Repo, iss.Number)
 	if err != nil {
 		o.Log.Log(logx.Warn, "comments_failed", e.Key, err.Error(), nil)
 		o.setWait(e, waitCommErr+"; 다음 폴링에서 다시")
 		return nil
 	}
+	if !marked(e) {
+		o.migrateWatermark(e, comments)
+	}
 	h, ok := latestHandoff(e, comments)
 	if !ok {
-		if b, was := baselineConsumed(e, comments); was {
-			o.setWait(e, fmt.Sprintf("%s(도입 전 인계 댓글 %d to=%s는 기준선으로 소비됨 — 필요하면 redispatch)", waitNoHand, b.CommentID, b.To))
+		if e.BaselineSkipped > 0 {
+			o.setWait(e, fmt.Sprintf("%s(도입 전 인계 댓글 %d는 기준선으로 소비됨 — 필요하면 redispatch)", waitNoHand, e.BaselineSkipped))
 			return nil
 		}
 		o.setWait(e, waitNoHand)
@@ -239,17 +270,18 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 	}
 	e.Generation++
 	id := HandoffQitemID(iss.Owner, iss.Repo, iss.Number, h.CommentID)
-	e.HandoffSeenID = h.CommentID
+	e.HandoffSeenID, e.HandoffMarked, e.BaselineSkipped = h.CommentID, e.Generation+1, 0
 	e.Seat, e.Priority, e.QitemID, e.Reason, e.Wait = d.Seat, d.Priority, id, "", ""
 	e.Attempts, e.LastError, e.QueueState, e.ClosureReason, e.ClosureRequiredAt, e.Overdue = 0, "", "", "", "", false
 	e.DispatchedAt = time.Time{}
-	e.Rounds = append(e.Rounds, store.Round{N: len(e.Rounds) + 1, Prev: prevID, PrevSeat: prevSeat, Via: "handoff",
+	n := nextRoundN(e)
+	e.Rounds = append(e.Rounds, store.Round{N: n, Prev: prevID, PrevSeat: prevSeat, Via: "handoff",
 		CommentID: h.CommentID, To: h.To, Seat: d.Seat, QitemID: id, At: now})
 	e.Payload = o.payload(iss, e, d, id)
 	e.Payload.Body += fmt.Sprintf("\n## 회차\n- 회차 %d (이전 %s → %s)\n- 인계 댓글: %s#issuecomment-%d (to=%s)\n- 이전 qitem: %s\n",
-		len(e.Rounds), dash(prevSeat), d.Seat, iss.HTMLURL, h.CommentID, h.To, dash(prevID))
+		n, dash(prevSeat), d.Seat, iss.HTMLURL, h.CommentID, h.To, dash(prevID))
 	e.State, e.UpdatedAt = store.Pending, now
-	o.Log.Log(logx.Info, "round_created", e.Key, "", map[string]string{"round": strconv.Itoa(len(e.Rounds)),
+	o.Log.Log(logx.Info, "round_created", e.Key, "", map[string]string{"round": strconv.Itoa(n),
 		"comment_id": strconv.FormatInt(h.CommentID, 10), "to": h.To, "prev_seat": prevSeat, "seat": d.Seat, "qitem_id": id})
 	if err := save(); err != nil {
 		return err

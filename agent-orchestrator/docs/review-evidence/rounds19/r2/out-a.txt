@@ -1,0 +1,58 @@
+orchestrator e9b74540 pm 499c0307
+## 회차1 배정
+    rows#1 (1): (base)→dev:pending
+    labels#1 ['READY', 'agent:dev', 'P1']
+## 회차1 착수(claim) → 라벨
+    labels#1 ['agent:dev', 'P1', 'progress']
+    status gh:owner/repo#1 dispatched 1 -→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1 1 in-progress yes+label - 대기: 이전 회차 진행 중(in-progress)
+## 회차1 인계 → reviewer (row는 아직 in-progress)
+    pm handoff --issue 1 --to reviewer --note 구현 끝. 남은 일: 독립 검증: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    labels#1 ['P1', 'agent:reviewer', 'READY']
+    새 create=0
+    status gh:owner/repo#1 dispatched 1 -→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1 1 in-progress yes+label - 대기: 이전 회차 진행 중(in-progress)
+## 회차1 row done
+    run 2회 새 create=1
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000001 1 pending no - 대기: 이전 회차 진행 중(pending)
+## 회차2 착수(claim) → 라벨
+    labels#1 ['P1', 'agent:reviewer', 'progress']
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000001 1 in-progress yes+label - 대기: 이전 회차 진행 중(in-progress)
+## 회차2 인계 → dev (row는 아직 in-progress)
+    pm handoff --issue 1 --to dev --note 리뷰 지적: 경계 처리 수정 필요: #1 인계: agent:reviewer → agent:dev 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    labels#1 ['P1', 'agent:dev', 'READY']
+    새 create=0
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000001 1 in-progress yes+label - 대기: 이전 회차 진행 중(in-progress)
+## 회차2 row done
+    run 2회 새 create=1
+    rows#1 (3): (base)→dev:done, -h7000000001→rev:done, -h7000000002→dev:pending
+    status gh:owner/repo#1 dispatched 3 rev→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000002 1 pending no - 대기: 이전 회차 진행 중(pending)
+## 회차3 착수(claim) → 라벨
+    labels#1 ['P1', 'agent:dev', 'progress']
+    status gh:owner/repo#1 dispatched 3 rev→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000002 1 in-progress yes+label - 대기: 이전 회차 진행 중(in-progress)
+## 회차3 인계 → reviewer (row는 아직 in-progress)
+    pm handoff --issue 1 --to reviewer --note 구현 끝. 남은 일: 독립 검증: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    labels#1 ['P1', 'agent:reviewer', 'READY']
+    새 create=0
+    status gh:owner/repo#1 dispatched 3 rev→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000002 1 in-progress yes+label - 대기: 이전 회차 진행 중(in-progress)
+## 회차3 row done
+    run 2회 새 create=1
+    rows#1 (4): (base)→dev:done, -h7000000001→rev:done, -h7000000002→dev:done, -h7000000003→rev:pending
+    status gh:owner/repo#1 dispatched 4 dev→rev rev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7000000003 1 pending no - 대기: 이전 회차 진행 중(pending)
+## 회차4 착수 → 라벨
+    labels#1 ['P1', 'agent:reviewer', 'progress']
+## 같은 인계 재실행(재시도) + 재시작(run 3회)
+    pm handoff --issue 1 --to reviewer --note 구현 끝. 남은 일: 독립 검증: #1 인계 댓글은 이미 있다(다시 달지 않는다) #1 인계는 이미 끝났다(현재 역할 agent:reviewer) 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    새 create=0
+    rows#1 (4): (base)→dev:done, -h7000000001→rev:done, -h7000000002→dev:done, -h7000000003→rev:done
+## 회차 목록(status --json rounds)
+    1 initial - → dev@rig wner-repo-65e817eec8-1 comment - to - label_sync done queue done
+    2 handoff dev@rig → rev@rig e817eec8-1-h7000000001 comment 7000000001 to agent:reviewer label_sync done queue done
+    3 handoff rev@rig → dev@rig e817eec8-1-h7000000002 comment 7000000002 to agent:dev label_sync done queue done
+    4 handoff dev@rig → rev@rig e817eec8-1-h7000000003 comment 7000000003 to agent:reviewer label_sync done queue done
+## status 표
+ISSUE            STATE       ROUND      SEAT     PRIO    QITEM                                         TRIES  QUEUE  STARTED    CLOSURE  NOTE
+gh:owner/repo#1  dispatched  4 dev→rev  rev@rig  urgent  qitem-gh-owner-repo-65e817eec8-1-h7000000003  1      done   yes+label  -        대기: 인계 댓글 없음
+## 쓰기 요청 토큰 종류
+    {('POST', 'write'): 8, ('DELETE', 'write'): 4, ('POST', 'pm'): 10, ('DELETE', 'pm'): 7}
+    GET {'read': 24, 'pm': 16}
+## 로그 이벤트

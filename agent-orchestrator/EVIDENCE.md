@@ -179,3 +179,31 @@ $ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/orchestrator.n
 - 라벨 동기화에는 `ORCH_GITHUB_WRITE_TOKEN`(사용자 결정, #19 댓글 7165332220)이 필요하다. 없으면 동기화만 꺼지고, 회차 자동 배정은 읽기 토큰으로 동작한다. 그동안 착수 표시는 `pm start`(수동)로 한다.
 - 교체와 재시작은 외부 조정자가 README '재시작' 절차대로 한다. 운영 프로세스, config.json, state, logs, `bin/orchestrator`는 건드리지 않았다. 실제 GitHub 라벨과 큐에는 쓰지 않았다(dev의 #19 확인 댓글 1건 제외).
 - 시각 비교: 댓글 created_at(GitHub)과 로컬 배정 시각을 비교한다. 자동 회차는 댓글 ID로도 소비를 기록하므로 시계 차이로 중복이 생기지 않는다. since 창에는 10분 여유를 둔다.
+
+### #19 리뷰 결함 수정: 인계 소비를 댓글 ID 워터마크로 (2026-11-26, 회차 row `qitem-gh-…-19-h7166107294`, 리뷰 댓글 7166107294)
+결함: 인계를 소비했는지를 로컬 시각과 GitHub `created_at`으로 판정했다.
+- GitHub 시계가 앞서면 redispatch 뒤 같은 인계로 자동 회차가 또 생겼다(중복).
+- 로컬 시계가 앞서면 배정 직후의 인계를 놓쳤다(누락).
+
+수정 (`internal/core/rounds.go`, `core.go`, `store/store.go`):
+- 소비는 `id > handoff_seen_id`로만 판정한다. 시간 창(`since`)도 없앴다.
+- 워터마크는 세 곳에서 올린다. 자동 회차는 그 댓글 ID로 올린다. 첫 배정·redispatch 회차 준비와 `redispatch` 명령은 그 순간의 최신 v2 인계 ID로 올린다.
+- 첫 배정 때 댓글 조회에 실패하면 그 폴링에는 배정하지 않는다.
+- 이전 버전이 시각 기준으로 남긴 state는 첫 조회 때 한 번만 ID로 바꾼다(`handoff_marked`, 로그 `handoff_watermark`).
+- 회차 번호는 마지막 번호 다음으로 잇는다(legacy 3 → 4).
+- README에 '회차 row failed → `retry N`' 안내를 넣었다.
+
+| 확인 | 결과 |
+|---|---|
+| 새 단위 테스트 `TestClockSkewRedispatchNoDuplicate`(GitHub +30초, redispatch 때 조회 성공/실패) | 중복 0 |
+| `TestClockSkewFastHandoffNotMissed`(GitHub −30초) | 누락 0 |
+| `TestTimeBasedStateMigratesToWatermark` | 옛 인계 재실행 없음, 번호 3→4 |
+| `TestInitialDispatchWaitsForWatermark` | 조회 실패 시 배정 보류, 복구 후 1개 |
+| 리뷰어 재현 G(GitHub 0/30/3초 앞섬 + redispatch) | 새 create 1→**0** (세 경우 모두) |
+| 리뷰어 재현 D(로컬 0.5/30/300초 앞섬) | 30·300초 누락 → **모두 생성** |
+| 리뷰어 재현 A·B·C·E·F | 이전과 동일(E 회차 번호만 2→4로 바로잡힘) |
+| `go test -count=1 ./...` | 75 PASS / 0 FAIL, gofmt·vet 깨끗 |
+| 운영 state 사본 리허설(실제 GitHub 읽기, create 차단) | create 0건, 운영 state·`bin/orchestrator`(9f2eeaf0) 불변 |
+
+- 산출물: `bin/orchestrator.new` md5 e9b74540a2e68e9bea805ef07d038b6f. 교체는 외부 조정자가 한다.
+- 재현 방법: 운영 bin을 건드리지 않도록 세션 스크래치에 `docs/review-evidence` 구조를 복사했다. 거기에 새 빌드를 `bin/orchestrator`로 넣고 `rounds19/run_*.sh`를 실행했다.

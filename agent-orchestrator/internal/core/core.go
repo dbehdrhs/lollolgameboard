@@ -289,6 +289,17 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 			rep.Unrouted++
 			continue
 		}
+		// Every handoff that exists before this round is prepared is consumed
+		// (by comment id). Without that watermark the round is not sent yet.
+		if o.Comments != nil && !marked(e) {
+			comments, cerr := o.fetchComments(ctx, iss.Owner, iss.Repo, iss.Number)
+			if cerr != nil {
+				o.Log.Log(logx.Warn, "comments_failed", key, cerr.Error(), nil)
+				e.State, e.Reason, e.UpdatedAt = store.Pending, "댓글 조회 실패(인계 기준점); 다음 폴링에서 배정", now
+				continue
+			}
+			o.markWatermark(e, comments, "round prepared")
+		}
 		id := QitemID(iss.Owner, iss.Repo, iss.Number, e.Generation)
 		e.Seat, e.Priority, e.QitemID, e.Reason, e.Wait = d.Seat, d.Priority, id, "", ""
 		e.Payload = o.payload(iss, e, d, id)
@@ -702,14 +713,25 @@ func (o *Orchestrator) RedispatchCtx(ctx context.Context, arg string) (string, e
 		}
 		e.Generation++
 		// Manual and automatic dispatch must not both act on the same
-		// handoff: every handoff comment made up to now counts as consumed.
-		e.HandoffBaselineAt, e.Wait = o.now(), ""
+		// handoff: every handoff existing now is consumed, by comment id.
+		// If GitHub cannot be read now, the next poll records it before
+		// preparing this round.
+		e.Wait = ""
+		mark := "다음 run에서 인계 기준점 기록"
+		if o.Comments != nil {
+			if comments, cerr := o.fetchComments(ctx, e.Owner, e.Repo, e.Number); cerr == nil {
+				o.markWatermark(e, comments, "redispatch")
+				mark = fmt.Sprintf("인계 댓글 %d까지 소비", e.HandoffSeenID)
+			} else {
+				o.Log.Log(logx.Warn, "comments_failed", k, cerr.Error(), nil)
+			}
+		}
 		e.State, e.Reason, e.Payload, e.QitemID = store.Pending, "", nil, ""
 		e.Attempts, e.LastError, e.QueueState, e.ClosureReason, e.ClosureRequiredAt, e.Overdue = 0, "", "", "", "", false
 		e.DispatchedAt, e.UpdatedAt = time.Time{}, o.now()
 		next := QitemID(e.Owner, e.Repo, e.Number, e.Generation)
 		o.Log.Log(logx.Info, "redispatch_requested", k, "", map[string]string{"next_qitem_id": next})
-		msg = fmt.Sprintf("%s: 다음 run에서 이슈가 READY이면 새 ID %s로 배정", k, next)
+		msg = fmt.Sprintf("%s: 다음 run에서 이슈가 READY이면 새 ID %s로 배정 (%s)", k, next, mark)
 		return o.Store.Save(st)
 	})
 	if busy {

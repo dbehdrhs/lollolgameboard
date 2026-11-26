@@ -1,0 +1,3 @@
+2026-11-25T16:23:05Z info  github_listed
+2026-11-25T16:23:05Z info  round_wait gh:owner/repo#4 이전 회차 진행 중(pending)
+fetched=4 dispatched=0 rounds=0 label_sync=0 unrouted=0 held=0 failed(total)=0

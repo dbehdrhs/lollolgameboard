@@ -1,0 +1,18 @@
+5,6c5,6
+<     redispatch row done 뒤 새 create=1
+<     rows#2 (3): (base)→dev:done, -r1→rev:done, -h7000000002→rev:pending
+---
+>     redispatch row done 뒤 새 create=0
+>     rows#2 (2): (base)→dev:done, -r1→rev:done
+8,10c8,10
+<     status gh:owner/repo#2 dispatched 3 rev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-2-h7000000002 1 pending no - 대기: 이전 회차 진행 중(pending)
+<     redispatch row done 뒤 새 create=1
+<     rows#3 (3): (base)→dev:done, -r1→rev:done, -h7000000003→rev:pending
+---
+>     status gh:owner/repo#2 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-2-r1 1 done yes - 대기: 인계 댓글 없음
+>     redispatch row done 뒤 새 create=0
+>     rows#3 (2): (base)→dev:done, -r1→rev:done
+12c12
+<     status gh:owner/repo#3 dispatched 3 rev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-3-h7000000003 1 pending no - 대기: 이전 회차 진행 중(pending)
+---
+>     status gh:owner/repo#3 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-3-r1 1 done yes - 대기: 인계 댓글 없음

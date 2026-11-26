@@ -70,7 +70,14 @@ type Entry struct {
 	Rounds []Round `json:"rounds,omitempty"`
 	// HandoffSeenID: handoff comments with id <= this are consumed.
 	HandoffSeenID int64 `json:"handoff_seen_id,omitempty"`
-	// HandoffBaselineAt: handoff comments created at or before this are
+	// HandoffMarked = Generation+1 once HandoffSeenID is final for the
+	// current generation (set by id, never by time). 0 = written by an older
+	// binary: converted once from the time fields below.
+	HandoffMarked int `json:"handoff_marked,omitempty"`
+	// BaselineSkipped: a handoff consumed only by the upgrade/redispatch
+	// cut-off (shown in status so the operator can redispatch by hand).
+	BaselineSkipped int64 `json:"baseline_skipped,omitempty"`
+	// HandoffBaselineAt (legacy, migration only): handoff comments created at or before this are
 	// consumed. Set once for entries dispatched before round tracking existed.
 	HandoffBaselineAt time.Time `json:"handoff_baseline_at,omitempty"`
 	// Wait explains why a dispatched issue gets no next round yet.

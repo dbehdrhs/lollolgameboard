@@ -1,0 +1,14 @@
+## #1 GitHub 시계가 로컬보다 0초 같음(기준)
+    pm handoff --issue 1 --to reviewer --note r 1: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    gh:owner/repo#1: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-1-r1로 배정
+    redispatch row: r1
+    redispatch row done 뒤 새 create=0
+    rows#1 (2): (base)→dev:done, -r1→rev:done
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-1-r1 1 done yes+label - 
+## #2 GitHub 시계가 로컬보다 30초 앞섬
+    pm handoff --issue 2 --to reviewer --note r 2: #2 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2 
+    gh:owner/repo#2: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo-65e817eec8-2-r1로 배정
+    redispatch row: r1
+    redispatch row done 뒤 새 create=0
+    rows#2 (2): (base)→dev:done, -r1→rev:done
+    status gh:owner/repo#2 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-2-r1 1 done yes+label - 

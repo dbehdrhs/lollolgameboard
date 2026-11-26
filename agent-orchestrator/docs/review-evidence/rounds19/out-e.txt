@@ -1,0 +1,11 @@
+    옛 state 형식: False False (rounds·baseline 필드 있음?)
+    rows#1 (3): (base)→dev:done, -r1→rev:done, -r2→pm:done
+    업그레이드 뒤 run 3회 새 create=0
+    status gh:owner/repo#1 dispatched 3 -→pm pm@rig urgent qitem-gh-owner-repo-65e817eec8-1-r2 1 done yes - 대기: 인계 댓글 없음(도입 전 인계 댓글 7100000001 to=agent:review…
+    status gh:owner/repo#2 unrouted - - - - 0 - - - multiple role labels: agent:dev,agent:reviewer
+## 업그레이드 뒤의 새 인계 → 자동 회차 1개
+    pm handoff --issue 1 --to dev --note after-upgrade: #1 인계: agent:reviewer → agent:dev 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    새 create=1
+    rows#1 (4): (base)→dev:done, -r1→rev:done, -r2→pm:done, -h7100000011→dev:pending
+    status gh:owner/repo#1 dispatched 2 pm→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7100000011 1 pending no - 대기: 이전 회차 진행 중(pending)
+    log {"time":"2026-11-25T14:56:06.911894552Z","level":"info","event":"round_baseline","issue":"gh:owner/repo#1","msg":"handoff comments up to now are consumed","fiel

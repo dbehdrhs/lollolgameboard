@@ -1,0 +1,3 @@
+#1 인계 댓글은 이미 있다(다시 달지 않는다)
+#1 인계는 이미 끝났다(현재 역할 agent:reviewer)
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1

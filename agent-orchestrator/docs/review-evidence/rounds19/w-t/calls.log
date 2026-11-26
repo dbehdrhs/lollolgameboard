@@ -1,0 +1,2 @@
+{"args": ["queue", "create", "qitem-gh-owner-repo-65e817eec8-1"], "mode": "normal", "token_in_env": false, "seat": null}
+{"args": ["queue", "show", "qitem-gh-owner-repo-65e817eec8-1"], "mode": "normal", "token_in_env": false, "seat": null}

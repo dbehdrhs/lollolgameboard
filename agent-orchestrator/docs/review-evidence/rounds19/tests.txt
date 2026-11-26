@@ -1,0 +1,15 @@
+gofmt: []
+vet ok
+80
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.022s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.007s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.207s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.010s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.003s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.003s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.005s
+9
+9f2eeaf0e7f6
+9f2eeaf0e7f6
+dc8a2c069a01

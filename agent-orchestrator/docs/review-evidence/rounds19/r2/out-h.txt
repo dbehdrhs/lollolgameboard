@@ -1,0 +1,29 @@
+phase1 orchestrator 9f2eeaf0
+    pm handoff --issue 1 --to reviewer --note m1: #1 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+    pm handoff --issue 2 --to reviewer --note m2: #2 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 2 
+    pm handoff --issue 3 --to reviewer --note m3: #3 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 3 
+    rows#3 (2): (base)→dev:done, -r1→rev:pending
+    pm handoff --issue 4 --to reviewer --note m4: #4 인계: agent:dev → agent:reviewer 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 4 
+    rows#4 (2): (base)→dev:done, -h7000000004→rev:done
+## 교체: e9b74540
+phase2 orchestrator e9b74540
+    교체 뒤 run 3회 새 create=0 (기대 1: M2만)
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+    status gh:owner/repo#1 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-1-h7000000001 1 pending no - 대기: 이전 회차 진행 중(pending)
+    rows#2 (2): (base)→dev:done, -h7000000002→rev:pending
+    status gh:owner/repo#2 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-2-h7000000002 1 pending no - 대기: 이전 회차 진행 중(pending)
+    rows#3 (2): (base)→dev:done, -r1→rev:pending
+    status gh:owner/repo#3 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-3-r1 1 pending no - 대기: 이전 회차 진행 중(pending)
+    rows#4 (2): (base)→dev:done, -h7000000004→rev:done
+    status gh:owner/repo#4 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-4-h7000000004 1 done yes - 대기: 인계 댓글 없음
+## M3의 r1 row done → 이미 소비된 인계로 또 생기지 않나
+    새 create=0
+    rows#3 (2): (base)→dev:done, -r1→rev:done
+## M1 회차 row done 뒤 새 인계 → 1개
+    pm handoff --issue 1 --to dev --note m1b: #1 인계: agent:reviewer → agent:dev 다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1 
+    새 create=1
+    rows#1 (3): (base)→dev:done, -h7000000001→rev:done, -h7000000005→dev:pending
+    log gh:owner/repo#4 migrated from time cut-off 2026-11-25T16:23:55Z 7000000004
+    log gh:owner/repo#3 migrated from time cut-off 2026-11-25T16:23:55Z 7000000003
+    log gh:owner/repo#1 migrated from time cut-off 2026-11-25T16:23:54Z 7000000001

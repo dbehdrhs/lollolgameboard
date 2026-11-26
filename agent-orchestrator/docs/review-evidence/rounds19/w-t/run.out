@@ -1,0 +1,4 @@
+2026-11-25T14:53:26Z info  github_listed
+2026-11-25T14:53:26Z info  dispatched gh:owner/repo#1
+2026-11-25T14:53:27Z info  round_wait gh:owner/repo#1 이전 회차 진행 중(pending)
+fetched=1 dispatched=1 rounds=0 label_sync=0 unrouted=0 held=0 failed(total)=0

@@ -1,0 +1,8 @@
+3c3
+<     status gh:owner/repo#1 dispatched 3 -→pm pm@rig urgent qitem-gh-owner-repo-65e817eec8-1-r2 1 done yes - 대기: 인계 댓글 없음(도입 전 인계 댓글 7100000001 to=agent:review…
+---
+>     status gh:owner/repo#1 dispatched 3 -→pm pm@rig urgent qitem-gh-owner-repo-65e817eec8-1-r2 1 done yes - 대기: 인계 댓글 없음(도입 전 인계 댓글 7100000001는 기준선으…
+7c7
+<     status gh:owner/repo#1 dispatched 2 pm→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7100000011 1 pending no - 대기: 이전 회차 진행 중(pending)
+---
+>     status gh:owner/repo#1 dispatched 4 pm→dev dev@rig urgent qitem-gh-owner-repo-65e817eec8-1-h7100000011 1 pending no - 대기: 이전 회차 진행 중(pending)

@@ -94,6 +94,7 @@ type roundHarness struct {
 	mu     sync.Mutex
 	labels *fakeLabels
 	nextID int64
+	ghSkew time.Duration // GitHub clock minus local clock (created_at of new comments)
 }
 
 func newRoundHarness(t *testing.T) *roundHarness {
@@ -166,7 +167,7 @@ func (h *roundHarness) comment(n int, to string, handoff bool) int64 {
 		// identical reason every time: same role + same reason must still be a new round
 		body = fmt.Sprintf("**인계** → %s\n\n사유 동일\n\n<!-- pm-handoff: v2 to=%s key=0123456789abcdef -->\n", to, to)
 	}
-	c := ghclient.Comment{ID: id, Body: body, CreatedAt: h.now()}
+	c := ghclient.Comment{ID: id, Body: body, CreatedAt: h.now().Add(h.ghSkew)}
 	h.gh.mu.Lock()
 	h.gh.comments[n] = append(h.gh.comments[n], c)
 	h.gh.mu.Unlock()
@@ -554,12 +555,15 @@ func TestLabelSyncSkipsManualStart(t *testing.T) {
 func TestCommentsFetchedOnlyWhenDue(t *testing.T) {
 	h := newRoundHarness(t)
 	h.setIssue(48, "READY", "agent:dev")
-	h.run(false)
+	h.run(false) // one fetch: the watermark recorded when the round is prepared
+	if h.gh.commentCalls != 1 {
+		t.Fatalf("comment calls at initial dispatch: %d, want 1", h.gh.commentCalls)
+	}
 	h.run(false)
 	h.rowState(QitemID("acme", "board", 48, 0), "in-progress")
 	h.run(false)
-	if h.gh.commentCalls != 0 {
-		t.Fatalf("comment calls while running: %d", h.gh.commentCalls)
+	if h.gh.commentCalls != 1 {
+		t.Fatalf("comment calls while running: %d", h.gh.commentCalls-1)
 	}
 	h.rowState(QitemID("acme", "board", 48, 0), "done")
 	h.gh.commentErr = errors.New("boom")
@@ -586,5 +590,113 @@ func TestHandoffQitemIDDeterministicAndBounded(t *testing.T) {
 	}
 	if _, ok := ParseHandoff(ghclient.Comment{ID: 1, Body: "<!-- pm-handoff: bdad77eba370ea46 -->"}); ok {
 		t.Fatal("old marker accepted")
+	}
+}
+
+// Review of #19: consumption must not depend on clock agreement between this
+// host and GitHub. GitHub 30s AHEAD + redispatch right after the handoff must
+// not create a second row for the same handoff (was rev→rev duplicate).
+func TestClockSkewRedispatchNoDuplicate(t *testing.T) {
+	for _, fetchFails := range []bool{false, true} {
+		t.Run(fmt.Sprintf("redispatchFetchFails=%v", fetchFails), func(t *testing.T) {
+			h := newRoundHarness(t)
+			h.ghSkew = 30 * time.Second
+			h.setIssue(60, "READY", "agent:dev")
+			h.run(false)
+			h.rowState(QitemID("acme", "board", 60, 0), "done")
+			cid := h.handoff(60, "agent:reviewer")
+			if fetchFails {
+				h.gh.commentErr = errors.New("github 503")
+			}
+			msg, err := h.orchR(false).RedispatchCtx(context.Background(), "60")
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.gh.commentErr = nil
+			h.run(false)
+			ids := h.rowIDs()
+			if len(ids) != 2 || h.rig.rows[ids[1]].Dest != seatRev {
+				t.Fatalf("rows %v (msg %q)", ids, msg)
+			}
+			h.rowState(ids[1], "done") // reviewer done without any new handoff
+			for i := 0; i < 3; i++ {
+				h.run(false)
+			}
+			if n := h.rig.rowCount(); n != 2 || h.rig.rows[HandoffQitemID("acme", "board", 60, cid)] != nil {
+				t.Fatalf("duplicate round for an already redispatched handoff: rows %v", h.rowIDs())
+			}
+			if e := h.entry(60); e.HandoffSeenID != cid || e.Wait != waitNoHand {
+				t.Fatalf("seen %d wait %q", e.HandoffSeenID, e.Wait)
+			}
+		})
+	}
+}
+
+// GitHub 30s BEHIND: a handoff posted right after the dispatch has a
+// created_at earlier than the local dispatch time; it must still count.
+func TestClockSkewFastHandoffNotMissed(t *testing.T) {
+	h := newRoundHarness(t)
+	h.ghSkew = -30 * time.Second
+	h.setIssue(61, "READY", "agent:dev")
+	h.run(false)
+	id0 := QitemID("acme", "board", 61, 0)
+	cid := h.handoff(61, "agent:reviewer") // created_at < DispatchedAt (local)
+	h.rowState(id0, "done")
+	h.run(false)
+	if ids := h.rowIDs(); len(ids) != 2 || ids[1] != HandoffQitemID("acme", "board", 61, cid) {
+		t.Fatalf("fast handoff missed: rows %v wait %q", ids, h.entry(61).Wait)
+	}
+	// and the auto round itself is watermarked by id: one more poll, no more rows
+	h.rowState(HandoffQitemID("acme", "board", 61, cid), "done")
+	h.run(false)
+	if n := h.rig.rowCount(); n != 2 {
+		t.Fatalf("rows %d", n)
+	}
+}
+
+// State written by the previous (time-based) binary converts once to an id
+// watermark, keeps already-consumed handoffs consumed, and round numbers
+// continue from the legacy round (no 3 → 2).
+func TestTimeBasedStateMigratesToWatermark(t *testing.T) {
+	h := newRoundHarness(t)
+	h.setIssue(62, "READY", "agent:reviewer")
+	h.run(false)
+	h.rowState(QitemID("acme", "board", 62, 0), "done")
+	old := h.handoff(62, "agent:reviewer") // made before the "upgrade"
+	st := h.state()
+	e := st.Issues[Key("acme", "board", 62)]
+	// what the time-based binary left: a legacy round N=3, baseline time, no id mark
+	e.PrevQitemIDs = []string{"qitem-old-a", "qitem-old-b"}
+	e.Rounds = []store.Round{{N: 3, Via: "legacy", Seat: seatRev, QitemID: e.QitemID, At: e.DispatchedAt, QueueState: "done", Started: true}}
+	e.HandoffBaselineAt, e.HandoffMarked, e.HandoffSeenID = h.now(), 0, 0
+	if err := (store.Store{Dir: h.cfg.StateDir}).Save(st); err != nil {
+		t.Fatal(err)
+	}
+	h.run(false)
+	e = h.entry(62)
+	if h.rig.rowCount() != 1 || e.HandoffSeenID != old || !marked(e) || !strings.Contains(e.Wait, "기준선으로 소비됨") {
+		t.Fatalf("migration: rows %d seen %d marked %v wait %q", h.rig.rowCount(), e.HandoffSeenID, marked(e), e.Wait)
+	}
+	h.handoff(62, "agent:dev")
+	h.run(false)
+	e = h.entry(62)
+	if h.rig.rowCount() != 2 || len(e.Rounds) != 2 || e.Rounds[1].N != 4 {
+		t.Fatalf("after migration: rows %d rounds %+v", h.rig.rowCount(), e.Rounds)
+	}
+}
+
+// A failed watermark fetch delays the initial dispatch instead of guessing.
+func TestInitialDispatchWaitsForWatermark(t *testing.T) {
+	h := newRoundHarness(t)
+	h.setIssue(63, "READY", "agent:dev")
+	h.gh.commentErr = errors.New("github 503")
+	h.run(false)
+	if e := h.entry(63); h.rig.rowCount() != 0 || e.State != store.Pending || !strings.Contains(e.Reason, "댓글 조회 실패") {
+		t.Fatalf("rows %d state %s reason %q", h.rig.rowCount(), e.State, e.Reason)
+	}
+	h.gh.commentErr = nil
+	h.run(false)
+	if h.rig.rowCount() != 1 {
+		t.Fatalf("rows %d after recovery", h.rig.rowCount())
 	}
 }

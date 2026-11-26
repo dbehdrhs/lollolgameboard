@@ -1,0 +1,10 @@
+4,7c4,7
+<     rows#3 (1): (base)→dev:done
+<     status gh:owner/repo#3 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-3 1 done yes - 대기: 인계 댓글 없음
+<     rows#4 (1): (base)→dev:done
+<     status gh:owner/repo#4 dispatched 1 -→dev dev@rig routine qitem-gh-owner-repo-65e817eec8-4 1 done yes - 대기: 인계 댓글 없음
+---
+>     rows#3 (2): (base)→dev:done, -h7000000003→rev:pending
+>     status gh:owner/repo#3 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-3-h7000000003 1 pending no - 대기: 이전 회차 진행 중(pending)
+>     rows#4 (2): (base)→dev:done, -h7000000004→rev:pending
+>     status gh:owner/repo#4 dispatched 2 dev→rev rev@rig routine qitem-gh-owner-repo-65e817eec8-4-h7000000004 1 pending no - 대기: 이전 회차 진행 중(pending)

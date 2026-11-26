@@ -1,0 +1,2 @@
+#1 인계: agent:reviewer → agent:dev
+다음: 이전 큐 row가 terminal인지 확인한 뒤 orchestrator redispatch 1

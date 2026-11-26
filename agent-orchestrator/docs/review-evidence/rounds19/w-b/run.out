@@ -1,0 +1,4 @@
+2026-11-25T16:22:41Z info  github_listed
+2026-11-25T16:22:41Z info  queue_state gh:owner/repo#1 pending -> canceled
+2026-11-25T16:22:41Z info  round_wait gh:owner/repo#1 이전 회차 row가 완료 없이 닫힘(canceled); 자동 회차 없음 — 필요하면 redispatch
+fetched=6 dispatched=0 rounds=0 label_sync=0 unrouted=0 held=0 failed(total)=0
