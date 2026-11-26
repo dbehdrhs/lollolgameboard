@@ -1,0 +1,10 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator e9c3bbe7000f (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
+## #1 표식 없는 에이전트 요청 댓글(실제 #21 첫 줄 그대로)
+    status #1 dispatched round=1 via=initial seat=rev@rig queue=done wait=needs-user 보류
+    [OK] #1 답 없는 해제 새 create: 1 (기대 1)
+    status #1 dispatched round=2 via=label seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #2 같은 흐름, 요청 댓글이 **[reviewer]로 시작
+    [OK] #2 답 없는 해제 새 create: 1 (기대 1)
+    status #2 dispatched round=2 via=label seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 결과: FAIL 0

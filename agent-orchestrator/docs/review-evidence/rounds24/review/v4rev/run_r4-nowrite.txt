@@ -1,0 +1,19 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator f57b4f18b99a (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v4)  pm ac1cfc263bce
+## #1 pm handoff to=reviewer 뒤 사람이 라벨을 agent:pm으로 고침(한 폴링 사이)
+    pm handoff --issue 1 --to reviewer --note r4
+    [OK] #1 새 create(pm으로 1개): 1 (기대 1)
+    rows#1 (2): (base)→dev:done, -e112→pm:pending
+    status #1 dispatched round=2 via=label seat=pm@rig queue=pending wait=이전 회차 진행 중(pending)
+    [OK] #1 끝난 뒤 추가 create: 0 (기대 0)
+## #2 진행 중에 needs-user 부착·답·해제 → 같은 row가 done → 사람이 READY만 다시 붙임
+    #2 새 create 1 (새 규칙: READY 재부착은 사용자 변화 → 1)
+    status #2 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #3 PM→PM: 사람이 agent:pm을 뗐다 다시 붙임 + READY (라벨만)
+    #3 새 create 1 (새 규칙: 같은 좌석 라벨 재부착 → 1)
+    status #3 dispatched round=2 via=label seat=pm@rig queue=pending wait=이전 회차 진행 중(pending)
+## #4 PM→PM: bin/pm handoff --to pm
+    pm handoff --issue 4 --to pm --note same-seat
+    [OK] #4 pm handoff 같은 좌석 새 create: 1 (기대 1)
+    rows#4 (2): (base)→pm:done, -h7000000003→pm:pending
+## 결과: FAIL 0

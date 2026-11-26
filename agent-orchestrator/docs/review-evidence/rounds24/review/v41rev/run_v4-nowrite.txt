@@ -1,0 +1,13 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator e9c3bbe7000f (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v41)  pm ac1cfc263bce
+    rows#1 (1): (base)→dev:canceled
+    rows#2 (1): (base)→dev:canceled
+    rows#3 (1): (base)→dev:failed
+    rows#4 (1): (base)→dev:canceled
+    [OK] #1 취소 뒤 자동 create: 0 (기대 0)
+    [OK] #2 취소(변화 없음): 0 (기대 0)
+    #3 failed 뒤 create 0 (참고)
+    [OK] #4 취소+READY 뗌: 0 (기대 0)
+    status #1 dispatched round=1 via=initial seat=dev@rig queue=canceled wait=인계 신호 없음
+    status #3 dispatched round=1 via=initial seat=dev@rig queue=failed wait=인계 신호 없음
+## 결과: FAIL 0

@@ -1,0 +1,17 @@
+orchestrator d953575835e5 (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
+    status #1 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    status #2 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    status #3 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    #1 rows 2
+    #2 rows 2
+    #3 rows 2
+## #6·#7 새 이슈(라벨 3개 → 사건 2페이지), 첫 배정 폴링에서 사건 2페이지 실패
+    [OK] #6·#7 첫 배정 create: 2 (기대 2)
+    status #6 dispatched round=1 via=initial seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #7: 다음 폴링 전에 row 끝 + 사람이 reviewer + READY
+    [OK] #7 새 create: 1 (기대 1)
+    status #7 dispatched round=2 via=label seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #6: 기준선 뒤 끝 → reviewer
+    [OK] #6 새 create: 1 (기대 1)
+    rows#6 (2): 5e817eec8-6→dev:done, 5e817eec8-6-e138→rev:pending
+## 결과: FAIL 0

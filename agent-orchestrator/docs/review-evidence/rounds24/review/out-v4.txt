@@ -1,0 +1,12 @@
+orchestrator d953575835e5 (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v3)  pm ac1cfc263bce
+    rows#1 (2): (base)→dev:canceled, -c7000000001→dev:pending
+    rows#2 (1): (base)→dev:canceled
+    rows#3 (2): (base)→dev:failed, -c7000000002→dev:pending
+    rows#4 (1): (base)→dev:canceled
+    [FAIL] #1 취소 뒤 자동 create: 1 (기대 0)
+    [OK] #2 취소(변화 없음): 0 (기대 0)
+    #3 failed 뒤 create 1 (참고)
+    [OK] #4 취소+READY 뗌: 0 (기대 0)
+    status #1 dispatched round=2 via=comment seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    status #3 dispatched round=2 via=comment seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 결과: FAIL 1

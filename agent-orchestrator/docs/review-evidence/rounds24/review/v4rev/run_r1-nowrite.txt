@@ -1,0 +1,14 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator f57b4f18b99a (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v4)  pm ac1cfc263bce
+## #1 dev 끝 → 폴링 사이에 reviewer 붙였다가 다시 dev(제자리)
+    [OK] #1 제자리 왕복 새 create: 1 (기대 1)
+    status #1 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #2 dev 끝 → 폴링 사이에 reviewer → pm (마지막 라벨 pm)
+    [OK] #2 새 create(pm 1개): 1 (기대 1)
+    rows#2 (2): (base)→dev:done, -e116→pm:pending
+## #3·#4 사건이 섞여 도착(3→rev, 4→pm, 3→pm, 4→rev 순으로 라벨 변경), 사건 목록은 최신→과거 순
+    [OK] #3·#4 새 create 합: 2 (기대 2)
+    rows#3 (2): (base)→dev:done, -e122→pm:pending
+    rows#4 (2): (base)→dev:done, -e124→rev:pending
+    [OK] #3·#4 끝난 뒤 추가 create: 0 (기대 0)
+## 결과: FAIL 0

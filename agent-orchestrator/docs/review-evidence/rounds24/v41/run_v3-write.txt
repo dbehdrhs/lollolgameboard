@@ -1,0 +1,25 @@
+쓰기 토큰: 있음
+orchestrator e9c3bbe7000f (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
+## #1
+    pm handoff --issue 1 --to reviewer --note v31
+    [OK] #1 사건 지연 뒤 create: 1 (기대 1)
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:done
+## #2
+    rows#2 (2): (base)→dev:done, -e112→rev:pending
+    [OK] #2 reviewer row 수: 1 (기대 1)
+    [OK] #2 dev 추가 row: 0 (기대 0)
+    rows#2 (2): (base)→dev:done, -e112→rev:done
+    status #2 dispatched round=2 via=label seat=rev@rig queue=done wait=인계 신호 없음
+## #3
+    rows#3 (1): (base)→dev:done
+    [OK] #3 reviewer row 수: 1 (기대 1)
+    [OK] #3 dev 추가 row: 0 (기대 0)
+    rows#3 (2): (base)→dev:done, -h7000000002→rev:pending
+    status #3 dispatched round=2 via=handoff seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #4
+    rows#4 (1): (base)→dev:done
+    [OK] #4 reviewer row 수: 1 (기대 1)
+    [OK] #4 dev 추가 row: 0 (기대 0)
+    rows#4 (2): (base)→dev:done, -h7000000003→rev:pending
+    status #4 dispatched round=2 via=handoff seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 결과: FAIL 0

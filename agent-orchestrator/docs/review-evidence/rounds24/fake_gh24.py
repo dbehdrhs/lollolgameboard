@@ -3,6 +3,7 @@
 - 서버 시각은 항목마다 1초 이상 늘어난다(같은 초 충돌 없음). 로컬 시계와 무관.
 - 사건 ID(100부터)와 댓글 ID(7000000000부터)는 서로 다른 번호 공간이다.
 - /issues/N/events 는 한 페이지 2개로 나눠 Link rel=next 를 준다. fault events_page2_500 이면 2페이지가 500.
+- 라벨·댓글이 바뀌면 이슈 updated_at도 그 서버 시각으로 바뀐다.
 - hidden_c / hidden_e 에 든 ID는 아직 안 보인다(API 지연 흉내).
 요청 기록 $W/req.log: method path 토큰종류(read/write/pm/none). 토큰 값은 기록하지 않는다."""
 import json,os,sys,time,datetime
@@ -20,7 +21,7 @@ def fault(n):
 def tick(s):
     s['clock']=max(s['clock']+1,int(time.time())); return datetime.datetime.fromtimestamp(s['clock'],datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def ev(s,n,kind,label):
-    s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':kind,'label':{'name':label},'created_at':tick(s)})
+    t=tick(s); s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':kind,'label':{'name':label},'created_at':t}); s['issues'][n]['updated_at']=t
 class H(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def log_message(self,*a): pass
@@ -60,7 +61,7 @@ class H(BaseHTTPRequestHandler):
             s['repo_labels'].append(b['name']); save(s); return self.send(201,{'name':b['name']})
         n=p[4]
         if p[5]=='comments':
-            s['next_cid']+=1; c={'id':s['next_cid'],'body':b['body'],'created_at':tick(s)}; s['comments'].setdefault(n,[]).append(c); save(s); return self.send(201,c)
+            s['next_cid']+=1; c={'id':s['next_cid'],'body':b['body'],'created_at':tick(s)}; s['issues'][n]['updated_at']=c['created_at']; s['comments'].setdefault(n,[]).append(c); save(s); return self.send(201,c)
         if p[5]=='labels':
             ls=s['issues'][n]['labels']
             for l in b['labels']:

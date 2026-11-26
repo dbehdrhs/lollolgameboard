@@ -1,0 +1,24 @@
+orchestrator d953575835e5 (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v3)  pm ac1cfc263bce
+## #1
+    pm handoff --issue 1 --to reviewer --note v31
+    [OK] #1 사건 지연 뒤 create: 1 (기대 1)
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:done
+## #2
+    rows#2 (2): (base)→dev:done, -e112→dev:pending
+    [FAIL] #2 reviewer row 수: 0 (기대 1)
+    [FAIL] #2 dev 추가 row: 1 (기대 0)
+    rows#2 (2): (base)→dev:done, -e112→dev:done
+    status #2 dispatched round=2 via=label seat=dev@rig queue=done wait=인계 신호 없음
+## #3
+    rows#3 (2): (base)→dev:done, -h7000000002→dev:pending
+    [FAIL] #3 reviewer row 수: 0 (기대 1)
+    [FAIL] #3 dev 추가 row: 1 (기대 0)
+    rows#3 (2): (base)→dev:done, -h7000000002→dev:done
+    status #3 dispatched round=2 via=handoff seat=dev@rig queue=done wait=인계 신호 없음
+## #4
+    rows#4 (2): (base)→dev:done, -h7000000003→dev:pending
+    [OK] #4 reviewer row 수: 1 (기대 1)
+    [FAIL] #4 dev 추가 row: 1 (기대 0)
+    rows#4 (3): (base)→dev:done, -h7000000003→dev:done, -e116→rev:pending
+    status #4 dispatched round=3 via=label seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 결과: FAIL 5

@@ -1,29 +1,44 @@
 package core
 
-// Signals (issue #24): besides the v2 handoff comment of #19, two GitHub
-// actions a person can do by hand open the next round:
+// Signals (issue #24, v4 after the #22 incident and review v3).
 //
-//  1. label: a `labeled` event of a role label, made after the watermark,
-//     equal to the issue's single role label now, whose seat differs from
-//     the current round's seat (Dev→Reviewer→Dev by labels only).
-//  2. resume: the MOST RECENT `unlabeled needs-user` event, if it is after
-//     the watermark and a user answer exists in its answer window (see
-//     answerFor). The seat may be the same as before.
+// The person decides the next seat with explicit GitHub label decisions.
+// When the current round's row is finished (done / handed-off / canceled /
+// denied / failed), the issue is open with exactly one role label + READY and
+// no needs-user, and there is at least one TRIGGER after the last round's
+// cut, one new round is made for the role label shown now (same seat
+// allowed). Triggers:
+//   - label events: `labeled agent:*` (configured role), `labeled READY`,
+//     `unlabeled needs-user`;
+//   - a v2 handoff comment of `pm handoff`.
 //
-// History, not current labels, decides: needs-user may be added, answered
-// and removed between two polls.
+// Comments (marked or not) and other label events (priority, progress,
+// unlabeled READY / role) never trigger: an agent's own comments or label
+// edits cannot loop its seat.
 //
-// Ordering rules:
-//   - Event ids and comment ids are different number spaces. Each has its own
-//     watermark (EventSeenID, HandoffSeenID); they are never compared with
-//     each other. Across the two, order is by GitHub created_at only.
-//   - This host's clock is never compared with GitHub times (#19 lesson).
-//   - When a round is created from any signal, every comment and event
-//     visible now is consumed (both watermarks), and SignalCut records the
-//     newest GitHub created_at seen. A comment or event that becomes visible
-//     later (API lag) but was created at or before SignalCut is consumed too.
+// Before deciding, the issue is read again (GET /issues/N) after the
+// comments and events, and its labels are used:
+//   - the newest `labeled agent:*` trigger must be the role shown now
+//     (unless that label was removed again); otherwise wait (event/label lag);
+//   - a v2 handoff whose to= is the current role gives -h{commentID};
+//     if to= differs, follow the labels only when a trigger event came after
+//     that comment, else wait (as in #19);
+//   - a bundle without a role label decision (READY re-added and/or
+//     needs-user removed only) is confirmed on the next poll, because the
+//     person may still be changing the role. A role label assigns at once.
 //
-// A user answer is a comment without an agent marker (see IsAgentComment).
+// Ordering and consumption:
+//   - Event ids and comment ids are different number spaces with their own
+//     watermarks (EventSeenID, HandoffSeenID); never compared with each other.
+//     Across them, order is by GitHub created_at only; this host's clock is
+//     never compared with GitHub times (#19 lesson).
+//   - Making a round consumes everything visible and sets SignalCut =
+//     max(newest created_at seen, trigger time). Triggers consistent with
+//     that round (READY, needs-user removal, the same seat's role label) are
+//     consumed up to SignalCut + SignalGrace (one burst of edits, even if
+//     seen late). A role label for another seat is always a new decision.
+//     v2 comments use SignalCut without grace.
+//
 // Logins are not used: the PM and the user share one GitHub account.
 
 import (
@@ -142,12 +157,12 @@ func horizon(s signals) time.Time {
 // consumeAll raises both watermarks to everything visible now and moves the
 // cut to the newest GitHub time seen. Used when a round is prepared
 // (initial / redispatch / automatic).
-func (o *Orchestrator) consumeAll(e *store.Entry, s signals) { o.consume(e, s, true) }
+func (o *Orchestrator) consumeAll(e *store.Entry, s signals) { o.consume(e, s, true, time.Time{}) }
 
 // consume: eventsOK=false when the events list could not be read (first
 // dispatch only); then the event watermark stays unset and the baseline
 // pass sets it on a later poll.
-func (o *Orchestrator) consume(e *store.Entry, s signals, eventsOK bool) {
+func (o *Orchestrator) consume(e *store.Entry, s signals, eventsOK bool, at time.Time) {
 	if m := maxHandoffID(s.comments); m > e.HandoffSeenID {
 		e.HandoffSeenID = m
 	}
@@ -158,9 +173,40 @@ func (o *Orchestrator) consume(e *store.Entry, s signals, eventsOK bool) {
 		}
 		e.EventMarked = e.Generation + 1
 	}
-	if h := horizon(s); h.After(e.SignalCut) {
+	h := horizon(s)
+	if at.After(h) {
+		h = at
+	}
+	if h.After(e.SignalCut) {
 		e.SignalCut = h
 	}
+}
+
+// DefaultSignalGrace: GitHub-time window after a round's trigger whose
+// changes belong to the same burst of edits.
+const DefaultSignalGrace = 60 * time.Second
+
+func (o *Orchestrator) grace() time.Duration {
+	if o.SignalGrace > 0 {
+		return o.SignalGrace
+	}
+	return DefaultSignalGrace
+}
+
+// changeCut is the point after which label events and plain comments
+// count: SignalCut + grace (the rest of the same burst of edits), or the
+// baseline floor (answer_floor) for entries dispatched by older binaries.
+// v2 handoff comments use SignalCut without the grace: an agent's next
+// handoff must never be swallowed.
+func (o *Orchestrator) changeCut(e *store.Entry) time.Time {
+	c := e.SignalCut
+	if !c.IsZero() {
+		c = c.Add(o.grace())
+	}
+	if e.AnswerFloor.After(c) {
+		return e.AnswerFloor
+	}
+	return c
 }
 
 // markAll consumes every signal existing now (initial / redispatch).
@@ -174,16 +220,27 @@ func (o *Orchestrator) markAll(e *store.Entry, s signals, why string) {
 // a row. Every label event so far is consumed, so running issues (#21, #22)
 // get no replayed round. SignalCut is left alone on purpose: a pending #19
 // handoff comment must stay valid.
-func (o *Orchestrator) baselineEvents(e *store.Entry, evs []ghclient.Event) {
+func (o *Orchestrator) baselineEvents(e *store.Entry, evs []ghclient.Event, comments []ghclient.Comment) {
+	if !e.EventCutPending.IsZero() { // first dispatch without events: consume up to that poll only
+		for _, ev := range evs {
+			if !ev.CreatedAt.After(e.EventCutPending) && ev.ID > e.EventSeenID {
+				e.EventSeenID = ev.ID
+			}
+		}
+		e.EventMarked, e.EventCutPending = e.Generation+1, time.Time{}
+		o.Log.Log(logx.Info, "event_baseline", e.Key, "label events up to the first dispatch are consumed",
+			map[string]string{"event_seen_id": strconv.FormatInt(e.EventSeenID, 10), "qitem_id": e.QitemID})
+		return
+	}
 	if m := maxEventID(evs); m > e.EventSeenID {
 		e.EventSeenID = m
 	}
 	e.EventMarked = e.Generation + 1
-	// Comments older than this floor are never answers to a later needs-user
-	// removal (SignalCut itself is left alone, see above). If the issue is on
-	// hold right now (last needs-user event is an add), the floor is that add,
-	// so an answer already posted during this hold still counts.
-	floor := horizon(signals{events: evs})
+	// Changes up to this floor are consumed (SignalCut itself is left alone,
+	// see above). If the issue is on hold right now (last needs-user event is
+	// an add), the floor is that add, so what the person writes during this
+	// hold still counts when they release it.
+	floor := horizon(signals{events: evs, comments: comments})
 	var last *ghclient.Event
 	for i := range evs {
 		if LabelEq(evs[i].Label, HoldLabel) && (last == nil || evs[i].ID > last.ID) {
@@ -218,146 +275,177 @@ func (o *Orchestrator) baselineEventsAll(ctx context.Context, st *store.State) {
 			o.Log.Log(logx.Warn, "events_failed", e.Key, "baseline: "+err.Error(), nil)
 			continue
 		}
-		o.baselineEvents(e, evs)
+		var cs []ghclient.Comment
+		if o.Comments != nil {
+			if cs, err = o.fetchComments(ctx, e.Owner, e.Repo, e.Number); err != nil {
+				o.Log.Log(logx.Warn, "comments_failed", e.Key, "baseline: "+err.Error(), nil)
+				continue
+			}
+		}
+		o.baselineEvents(e, evs, cs)
 	}
 }
 
 // trigger is the signal chosen to open the next round.
 type trigger struct {
-	via       string // handoff | label | resume
-	commentID int64  // handoff comment
-	eventID   int64  // label / needs-user removal event
-	answerID  int64  // resume: the user answer comment
-	to        string // role label
+	via       string // handoff | label | comment
+	commentID int64  // handoff / plain comment
+	eventID   int64  // label event
+	to        string // role label of the new round (the current one)
 	at        time.Time
 }
 
-// Wait reasons added by #24.
+// Wait reasons added by #24 v4.
 const (
-	waitNoAnswer = "needs-user 해제 전 사용자 답변 없음"
+	waitLabelSettle = "라벨 변경 반영 대기"
+	waitReadyOnly   = "READY만 다시 붙음 — 다음 폴링에 확정"
+	waitUnholdOnly  = "needs-user 해제만 — 다음 폴링에 확정"
+	waitIssueErr    = "이슈 조회 실패"
 )
 
-// pick chooses at most one trigger. Preference when several are due (they
-// all lead to the issue's single role label, and all are consumed anyway):
-// v2 handoff comment (keeps #19 ids) > role label event > needs-user resume.
-func (o *Orchestrator) pick(e *store.Entry, iss ghclient.Issue, d Decision, s signals) (trigger, string) {
-	cut := e.SignalCut
-	fresh := func(t time.Time) bool { return cut.IsZero() || t.After(cut) }
-	role := o.roleLabel(iss.Labels)
-	routed := d.Reason == "" && role != ""
+// triggerKind classifies a label event (#24 v4). Only explicit label
+// decisions trigger: labeled role, labeled READY, unlabeled needs-user.
+func (o *Orchestrator) triggerKind(ev ghclient.Event) string {
+	switch {
+	case ev.Event == "labeled" && LabelEq(ev.Label, o.Cfg.ReadyLabel):
+		return "ready"
+	case ev.Event == "unlabeled" && LabelEq(ev.Label, HoldLabel):
+		return "unhold"
+	case ev.Event == "labeled":
+		if _, ok := lookupLabel(o.Cfg.RoleLabelSeats, ev.Label); ok {
+			return "role"
+		}
+	}
+	return ""
+}
 
-	h, okH := latestHandoff(e, s.comments, fresh)
-	if okH && routed && LabelEq(role, h.To) {
+// pick chooses at most one trigger (see the file comment). iss carries the
+// labels confirmed by GET /issues/N after the signals were read.
+func (o *Orchestrator) pick(e *store.Entry, iss ghclient.Issue, d Decision, s signals) (trigger, string) {
+	role := o.roleLabel(iss.Labels)
+	if o.Events == nil { // #19 mode: v2 handoff comments only
+		cut := e.SignalCut
+		h, ok := latestHandoff(e, s.comments, func(t time.Time) bool { return cut.IsZero() || t.After(cut) })
+		switch {
+		case !ok && e.BaselineSkipped > 0:
+			return trigger{}, fmt.Sprintf("%s(도입 전 인계 댓글 %d는 기준선으로 소비됨 — 필요하면 redispatch)", waitNoHand, e.BaselineSkipped)
+		case !ok:
+			return trigger{}, waitNoHand
+		case d.Reason != "":
+			return trigger{}, waitUnrouted + "(" + d.Reason + ")"
+		case role == "" || !LabelEq(role, h.To):
+			return trigger{}, fmt.Sprintf("%s(인계 %s, 라벨 %s)", waitMismatch, h.To, dash(role))
+		}
 		return trigger{via: "handoff", commentID: h.CommentID, to: h.To, at: h.CreatedAt}, ""
 	}
 
-	var label, unl *ghclient.Event
-	var answer int64
-	noAnswer, roleEvent := false, false
-	if o.Events != nil {
-		for i := range s.events {
-			ev := &s.events[i]
-			if ev.ID <= e.EventSeenID || !fresh(ev.CreatedAt) {
-				continue
-			}
-			if ev.Event == "labeled" {
-				_, isRole := lookupLabel(o.Cfg.RoleLabelSeats, ev.Label)
-				roleEvent = roleEvent || isRole
-			}
-			if ev.Event == "labeled" && routed && LabelEq(ev.Label, role) && d.Seat != e.Seat {
-				if label == nil || ev.ID > label.ID {
-					label = ev
-				}
-			}
-		}
-		if label != nil {
-			return trigger{via: "label", eventID: label.ID, to: role, at: label.CreatedAt}, ""
-		}
-		// needs-user: only the most recent removal counts (event id, same id
-		// space). If that hold was released without an answer, wait.
-		var last *ghclient.Event
-		for i := range s.events {
-			ev := &s.events[i]
-			if ev.Event == "unlabeled" && LabelEq(ev.Label, HoldLabel) && (last == nil || ev.ID > last.ID) {
-				last = ev
-			}
-		}
-		if last != nil && last.ID > e.EventSeenID && fresh(last.CreatedAt) {
-			if a := answerFor(e, s, *last); a != 0 {
-				unl, answer = last, a
-			} else {
-				noAnswer = true
-			}
-		}
-		if unl != nil && routed {
-			return trigger{via: "resume", eventID: unl.ID, answerID: answer, to: role, at: unl.CreatedAt}, ""
+	// Cuts. Events consistent with the round that was made (READY, needs-user
+	// removal, the same seat's role label) are consumed up to SignalCut +
+	// grace. A role label for another seat is a new decision: only SignalCut.
+	base := e.SignalCut
+	if e.AnswerFloor.After(base) {
+		base = e.AnswerFloor
+	}
+	graceCut := base
+	if !e.SignalCut.IsZero() {
+		if g := e.SignalCut.Add(o.grace()); g.After(graceCut) {
+			graceCut = g
 		}
 	}
-
-	switch {
-	case (okH || unl != nil || roleEvent) && d.Reason != "":
-		return trigger{}, waitUnrouted + "(" + d.Reason + ")"
-	case okH:
-		return trigger{}, fmt.Sprintf("%s(인계 %s, 라벨 %s)", waitMismatch, h.To, dash(role))
-	case unl != nil:
-		return trigger{}, waitUnrouted + "(역할 라벨 1개 필요)"
-	case noAnswer:
-		return trigger{}, waitNoAnswer + "(답 댓글을 달고 needs-user를 다시 붙였다 떼면 재개)"
-	case e.BaselineSkipped > 0:
-		return trigger{}, fmt.Sprintf("%s(도입 전 인계 댓글 %d는 기준선으로 소비됨 — 필요하면 redispatch)", waitNoHand, e.BaselineSkipped)
-	}
-	return trigger{}, waitNoHand
-}
-
-// answerFor returns the newest user answer for the latest needs-user
-// removal unl: a comment without an agent marker, created inside the answer
-// window and at or before the removal (GitHub created_at only).
-//
-// Floor F = the later of SignalCut (comments seen when the current round was
-// made are used up) and AnswerFloor (event baseline of an entry from before
-// #24). The window starts at
-//   - the latest needs-user removal after F and before unl, exclusive (so an
-//     answer to an earlier hold counts only if posted after that hold was
-//     released, e.g. "removed without answer → answer → add → remove");
-//   - otherwise the first needs-user add at or after F, inclusive (comments
-//     made before the hold are not answers);
-//   - otherwise F itself (exclusive). Without any floor and add: no answer.
-func answerFor(e *store.Entry, s signals, unl ghclient.Event) int64 {
-	floor := e.SignalCut
-	if e.AnswerFloor.After(floor) {
-		floor = e.AnswerFloor
-	}
-	var prev, add *ghclient.Event
-	for i := range s.events {
-		ev := &s.events[i]
-		if ev.ID >= unl.ID || !LabelEq(ev.Label, HoldLabel) || ev.CreatedAt.Before(floor) {
+	var trig []ghclient.Event // explicit decisions after the cut
+	var lastRole *ghclient.Event
+	for _, ev := range s.events {
+		k := o.triggerKind(ev)
+		if k == "" || ev.ID <= e.EventSeenID {
 			continue
 		}
-		if ev.Event == "unlabeled" && ev.CreatedAt.After(floor) && (prev == nil || ev.ID > prev.ID) {
-			prev = ev
+		cut := graceCut
+		if k == "role" {
+			if seat, _ := lookupLabel(o.Cfg.RoleLabelSeats, ev.Label); seat != e.Seat {
+				cut = base
+			}
 		}
-		if ev.Event == "labeled" && (add == nil || ev.ID < add.ID) {
-			add = ev
-		}
-	}
-	start, inclusive := floor, false
-	switch {
-	case prev != nil:
-		start = prev.CreatedAt
-	case add != nil:
-		start, inclusive = add.CreatedAt, true
-	case floor.IsZero():
-		return 0
-	}
-	var best int64
-	for _, c := range s.comments {
-		in := c.CreatedAt.After(start) || (inclusive && c.CreatedAt.Equal(start))
-		if !in || c.CreatedAt.After(unl.CreatedAt) || IsAgentComment(c.Body) {
+		if !cut.IsZero() && !ev.CreatedAt.After(cut) {
 			continue
 		}
-		if c.ID > best {
-			best = c.ID
+		trig = append(trig, ev)
+		if k == "role" && (lastRole == nil || ev.ID > lastRole.ID) {
+			ev := ev
+			lastRole = &ev
 		}
 	}
-	return best
+	var v2 *Handoff
+	if h, ok := latestHandoff(e, s.comments, func(t time.Time) bool { return e.SignalCut.IsZero() || t.After(e.SignalCut) }); ok {
+		v2 = &h
+	}
+	if len(trig) == 0 && v2 == nil {
+		if e.BaselineSkipped > 0 {
+			return trigger{}, fmt.Sprintf("%s(도입 전 인계 댓글 %d는 기준선으로 소비됨 — 필요하면 redispatch)", waitNoHand, e.BaselineSkipped)
+		}
+		return trigger{}, waitNoHand
+	}
+	if d.Reason != "" || role == "" {
+		return trigger{}, waitUnrouted + "(" + dash(d.Reason) + "; 역할 라벨 1개 + READY 필요)"
+	}
+	// Confirm the role: the newest role decision must be what the issue
+	// shows now, unless it was undone (unlabeled later).
+	if lastRole != nil && !LabelEq(lastRole.Label, role) {
+		undone := false
+		for _, ev := range s.events {
+			if ev.Event == "unlabeled" && LabelEq(ev.Label, lastRole.Label) && ev.ID > lastRole.ID {
+				undone = true
+			}
+		}
+		if !undone {
+			return trigger{}, fmt.Sprintf("%s(최근 부착 %s, 지금 %s)", waitLabelSettle, lastRole.Label, role)
+		}
+	}
+	// Decisions that lead to the current role.
+	var cur []ghclient.Event
+	for _, ev := range trig {
+		if o.triggerKind(ev) == "role" && !LabelEq(ev.Label, role) {
+			continue // another role, undone above
+		}
+		cur = append(cur, ev)
+	}
+	if v2 != nil {
+		if LabelEq(v2.To, role) {
+			e.PendingReady = 0
+			return trigger{via: "handoff", commentID: v2.CommentID, to: role, at: v2.CreatedAt}, ""
+		}
+		after := false
+		for _, ev := range cur {
+			after = after || ev.CreatedAt.After(v2.CreatedAt)
+		}
+		if !after { // as in #19: wait until the labels follow the handoff
+			return trigger{}, fmt.Sprintf("%s(인계 %s, 라벨 %s)", waitMismatch, v2.To, role)
+		}
+	}
+	if len(cur) == 0 {
+		return trigger{}, waitNoHand
+	}
+	latest, noRole, unhold := cur[0], true, false
+	for _, ev := range cur {
+		if ev.ID > latest.ID {
+			latest = ev
+		}
+		switch o.triggerKind(ev) {
+		case "role":
+			noRole = false
+		case "unhold":
+			unhold = true
+		}
+	}
+	// No role label decision in the bundle (READY and/or needs-user removal
+	// only): the person may still be changing the role. Confirm it on the
+	// next poll with nothing newer (v4.1: also for a needs-user removal).
+	if noRole && e.PendingReady != latest.ID {
+		e.PendingReady = latest.ID
+		if unhold {
+			return trigger{}, waitUnholdOnly
+		}
+		return trigger{}, waitReadyOnly
+	}
+	e.PendingReady = 0
+	return trigger{via: "label", eventID: latest.ID, to: role, at: latest.CreatedAt}, ""
 }

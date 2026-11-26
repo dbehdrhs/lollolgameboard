@@ -1,8 +1,8 @@
-orchestrator ef337fbb7ade (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator)  pm ac1cfc263bce
+orchestrator ef337fbb7ade (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.prev-e9b74540)  pm ac1cfc263bce
 ## 옛 바이너리 ef337fbb7ade: 배정과 이력 만들기
     pm handoff --issue 4 --to reviewer --note m4
     옛 바이너리 row 수: #1 1 #2 1 #3 1 #4 1 #5 1
-## 교체: 새 바이너리 fb38f63dc8cc
+## 교체: 새 바이너리 d953575835e5
     [OK] 교체 뒤 run 3회 새 create(#4 인계 댓글만): 1 (기대 1)
     rows#1 (1): (base)→dev:done
     status #1 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
@@ -24,7 +24,7 @@ orchestrator ef337fbb7ade (/mnt/c/Users/user/Documents/project/lollolfcGameBoard
     [OK] #5 needs-user 해제(답은 교체 전) 새 create: 1 (기대 1)
     [OK] #2 reviewer 라벨 다시 붙임 새 create: 1 (기대 1)
     rows#2 (2): (base)→dev:done, -e142→rev:pending
-    rows#3 (2): (base)→dev:done, -e138→rev:pending
+    rows#3 (2): (base)→dev:done, -e139→rev:pending
     rows#5 (2): (base)→dev:done, -e140→dev:pending
     log event_baseline gh:owner/repo#1 124
     log event_baseline gh:owner/repo#2 128

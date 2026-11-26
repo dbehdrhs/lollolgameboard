@@ -98,6 +98,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		GH:           gh,
 		Comments:     gh,
 		Events:       gh,
+		Issues:       gh,
 		Rig:          rigq.Client{Runner: rigq.ExecRunner{Bin: cfg.RigBin, DropEnv: drop}},
 		Store:        store.Store{Dir: cfg.StateDir},
 		Log:          lg,

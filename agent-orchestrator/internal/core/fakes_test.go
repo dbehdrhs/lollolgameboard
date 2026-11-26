@@ -148,6 +148,21 @@ type fakeGH struct {
 	eventFailNext  int // the next N event listings fail (e.g. page 2 error)
 	hiddenComments map[int64]bool
 	hiddenEvents   map[int64]bool
+	staleList      map[int][]string // #24 v4: the list shows old labels (list → events race)
+}
+
+// GetIssue returns the current issue (any labels), like GET /issues/N.
+func (g *fakeGH) GetIssue(ctx context.Context, owner, repo string, number int) (ghclient.Issue, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, iss := range g.issues[owner+"/"+repo] {
+		if iss.Number == number {
+			iss.Labels = append([]string(nil), iss.Labels...)
+			iss.State = "open"
+			return iss, nil
+		}
+	}
+	return ghclient.Issue{}, fmt.Errorf("github: HTTP 404: not found")
 }
 
 func (g *fakeGH) ListEvents(ctx context.Context, owner, repo string, number int) ([]ghclient.Event, error) {
@@ -198,6 +213,9 @@ func (g *fakeGH) ListReady(ctx context.Context, owner, repo, label string) ([]gh
 	}
 	var out []ghclient.Issue
 	for _, iss := range g.issues[owner+"/"+repo] {
+		if st, ok := g.staleList[iss.Number]; ok {
+			iss.Labels = st
+		}
 		if hasLabel(iss.Labels, label) { // like GitHub's labels= filter
 			iss.Labels = append([]string(nil), iss.Labels...)
 			out = append(out, iss)

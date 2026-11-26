@@ -1,9 +1,10 @@
-"""(리뷰 사본) $W/reverse 가 있으면 사건을 최신→과거 순서로 준다. 그 밖은 fake_gh24.py와 같다.
+"""(리뷰 사본) $W/reverse 가 있으면 사건을 최신→과거 순서로 준다. $W/stale.json {번호: 라벨목록}이 있으면 이슈 목록만 그 라벨로 보인다(목록 조회와 사건 조회 사이의 경합 모사). $W/get_override.json {번호: "404"|"closed"}이면 단건 GET만 그렇게 답한다. 그 밖은 fake_gh24.py와 같다.
 #24 검증용 가짜 GitHub. 상태 $W/gh.json(이슈·댓글·사건·서버 시계), 고장 $W/fault(한 번 쓰고 지움).
 - 라벨이 바뀔 때마다(orchestrator 라벨 동기화, pm, 사람 setlab) labeled/unlabeled 사건을 남긴다.
 - 서버 시각은 항목마다 1초 이상 늘어난다(같은 초 충돌 없음). 로컬 시계와 무관.
 - 사건 ID(100부터)와 댓글 ID(7000000000부터)는 서로 다른 번호 공간이다.
 - /issues/N/events 는 한 페이지 2개로 나눠 Link rel=next 를 준다. fault events_page2_500 이면 2페이지가 500.
+- 라벨·댓글이 바뀌면 이슈 updated_at도 그 서버 시각으로 바뀐다.
 - hidden_c / hidden_e 에 든 ID는 아직 안 보인다(API 지연 흉내).
 요청 기록 $W/req.log: method path 토큰종류(read/write/pm/none). 토큰 값은 기록하지 않는다."""
 import json,os,sys,time,datetime
@@ -21,7 +22,7 @@ def fault(n):
 def tick(s):
     s['clock']=max(s['clock']+1,int(time.time())); return datetime.datetime.fromtimestamp(s['clock'],datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 def ev(s,n,kind,label):
-    s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':kind,'label':{'name':label},'created_at':tick(s)})
+    t=tick(s); s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':kind,'label':{'name':label},'created_at':t}); s['issues'][n]['updated_at']=t
 class H(BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def log_message(self,*a): pass
@@ -41,9 +42,16 @@ class H(BaseHTTPRequestHandler):
         self.rec(); p,q=self.parts(); s=load()
         if len(p)==4 and p[3]=='issues':
             lab=q.get('labels',[''])[0].lower()
-            return self.send(200,[self.iss(i) for k,i in sorted(s['issues'].items(),key=lambda x:int(x[0])) if i['state']=='open' and (not lab or lab in [l.lower() for l in i['labels']])])
+            st=json.load(open(os.path.join(W,'stale.json'))) if os.path.exists(os.path.join(W,'stale.json')) else {}  # review: 목록만 옛 라벨
+            iss=[{**i,'labels':st.get(k,i['labels'])} for k,i in sorted(s['issues'].items(),key=lambda x:int(x[0]))]
+            return self.send(200,[self.iss(i) for i in iss if i['state']=='open' and (not lab or lab in [l.lower() for l in i['labels']])])
         n=p[4]
-        if len(p)==5: return self.send(200,self.iss(s['issues'][n]))
+        if len(p)==5:
+            go=json.load(open(os.path.join(W,'get_override.json'))) if os.path.exists(os.path.join(W,'get_override.json')) else {}  # review: 단건 GET만 404/닫힘
+            o=go.get(n)
+            if o=='404': return self.send(404,{'message':'Not Found'})
+            if o=='closed': return self.send(200,{**self.iss(s['issues'][n]),'state':'closed'})
+            return self.send(200,self.iss(s['issues'][n]))
         if p[5]=='comments':
             if fault('comments_500'): return self.send(500,{'message':'boom'})
             return self.send(200,[c for c in s['comments'].get(n,[]) if c['id'] not in s['hidden_c']])
@@ -62,7 +70,7 @@ class H(BaseHTTPRequestHandler):
             s['repo_labels'].append(b['name']); save(s); return self.send(201,{'name':b['name']})
         n=p[4]
         if p[5]=='comments':
-            s['next_cid']+=1; c={'id':s['next_cid'],'body':b['body'],'created_at':tick(s)}; s['comments'].setdefault(n,[]).append(c); save(s); return self.send(201,c)
+            s['next_cid']+=1; c={'id':s['next_cid'],'body':b['body'],'created_at':tick(s)}; s['issues'][n]['updated_at']=c['created_at']; s['comments'].setdefault(n,[]).append(c); save(s); return self.send(201,c)
         if p[5]=='labels':
             ls=s['issues'][n]['labels']
             for l in b['labels']:

@@ -1,0 +1,36 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator e9c3bbe7000f (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
+## #1 pm handoff(댓글 → 라벨): row가 진행 중일 때 인계, 끝난 뒤 폴링
+    pm handoff --issue 1 --to reviewer --note x1
+    [OK] #1 새 create: 1 (기대 1)
+    rows#1 (2): (base)→dev:done, -h7000000001→rev:pending
+    [OK] #1 리뷰 끝난 뒤에도 row 수: 2 (기대 2)
+## #2 라벨이 먼저 보이고 인계 댓글은 다음 폴링에 보임
+    pm handoff --issue 2 --to reviewer --note x2
+    [OK] #2 라벨 신호로 새 create: 1 (기대 1)
+    rows#2 (2): (base)→dev:done, -e113→rev:pending
+    [OK] #2 늦게 보인 댓글로 추가 create: 0 (기대 0)
+    rows#2 (2): (base)→dev:done, -e113→rev:done
+    status #2 dispatched round=2 via=label seat=rev@rig queue=done wait=인계 신호 없음
+## #3 동시 도착(댓글·라벨 모두 보임)
+    pm handoff --issue 3 --to reviewer --note x3
+    [OK] #3 새 create: 1 (기대 1)
+    rows#3 (2): (base)→dev:done, -h7000000003→rev:pending
+    [OK] #3 끝난 뒤 row 수: 2 (기대 2)
+## #4 인계 댓글은 보이고 라벨 사건이 늦게 보임
+    pm handoff --issue 4 --to reviewer --note x4
+    [OK] #4 댓글로 새 create: 1 (기대 1)
+    [OK] #4 늦은 사건으로 추가 create: 0 (기대 0)
+    rows#4 (2): (base)→dev:done, -h7000000004→rev:done
+## #5 진행 중에 사람이 라벨을 바꿈 → 끝날 때까지 0, 끝난 뒤 1
+    [OK] #5 진행 중 새 create: 0 (기대 0)
+    status #5 dispatched round=1 via=initial seat=dev@rig queue=in-progress wait=이전 회차 진행 중(in-progress)
+    [OK] #5 끝난 뒤 새 create: 1 (기대 1)
+    rows#5 (2): (base)→dev:done, -e120→rev:pending
+## 로그 round_created
+    gh:owner/repo#1 handoff comment 7000000001 event - -1-h7000000001
+    gh:owner/repo#2 label comment - event 113 817eec8-2-e113
+    gh:owner/repo#3 handoff comment 7000000003 event - -3-h7000000003
+    gh:owner/repo#4 handoff comment 7000000004 event - -4-h7000000004
+    gh:owner/repo#5 label comment - event 120 817eec8-5-e120
+## 결과: FAIL 0

@@ -236,3 +236,19 @@ func TestEventsRefuseForeignLink(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// #24 v4: one issue is re-read to confirm labels.
+func TestGetIssue(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+tok || r.URL.Path != "/repos/acme/board/issues/7" {
+			t.Errorf("bad request %s", r.URL)
+		}
+		fmt.Fprint(w, `{"number":7,"state":"open","title":"t","labels":[{"name":"READY"},{"name":"agent:pm"}],"assignees":[]}`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: tok}
+	iss, err := c.GetIssue(context.Background(), "acme", "board", 7)
+	if err != nil || iss.Number != 7 || iss.State != "open" || len(iss.Labels) != 2 || iss.Labels[1] != "agent:pm" {
+		t.Fatalf("%+v %v", iss, err)
+	}
+}

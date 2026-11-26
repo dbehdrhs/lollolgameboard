@@ -1,0 +1,18 @@
+쓰기 토큰: 있음
+orchestrator ef337fbb7ade (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.prev-e9b74540)  pm ac1cfc263bce
+    옛 바이너리 폴링 새 create 0
+## 교체: e9c3bbe7000f
+    [OK] 교체 직후 새 create: 0 (기대 0)
+    status #5 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+    [OK] 해제 뒤 새 create 합(#1~#4): 4 (기대 4)
+    rows#1 (2): (base)→dev:done, -e134→dev:pending
+    status #1 dispatched round=2 via=label seat=dev@rig queue=pending wait=-
+    rows#2 (2): (base)→dev:done, -e135→dev:pending
+    status #2 dispatched round=2 via=label seat=dev@rig queue=pending wait=-
+    rows#3 (2): (base)→dev:done, -e136→dev:pending
+    status #3 dispatched round=2 via=label seat=dev@rig queue=pending wait=-
+    rows#4 (2): (base)→dev:done, -e140→dev:pending
+    status #4 dispatched round=2 via=label seat=dev@rig queue=pending wait=-
+    rows#5 (1): (base)→dev:done
+    status #5 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+## 결과: FAIL 0

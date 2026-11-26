@@ -1,0 +1,4 @@
+12c12
+<     gh:owner/repo#2: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo--2-r1로 배정 (인계 댓글 까지 소비)
+---
+>     gh:owner/repo#2: 다음 run에서 이슈가 READY이면 새 ID qitem-gh-owner-repo--2-r1로 배정 (인계 댓글 , 사건 0까지 소비)

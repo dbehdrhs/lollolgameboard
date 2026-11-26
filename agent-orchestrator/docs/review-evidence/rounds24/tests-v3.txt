@@ -1,0 +1,19 @@
+# 규칙 개정 v3, go go1.27.4
+build ok
+vet ok
+gofmt -l: []
+ok  	lollolfc.local/agent-orchestrator/cmd/orchestrator	0.022s
+ok  	lollolfc.local/agent-orchestrator/internal/config	0.008s
+ok  	lollolfc.local/agent-orchestrator/internal/core	2.250s
+ok  	lollolfc.local/agent-orchestrator/internal/ghclient	0.014s
+ok  	lollolfc.local/agent-orchestrator/internal/lock	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/logx	0.005s
+ok  	lollolfc.local/agent-orchestrator/internal/rigq	0.004s
+ok  	lollolfc.local/agent-orchestrator/internal/store	0.004s
+PASS 117 / FAIL 0 / SKIP 1
+## cmd/pm
+build ok
+vet ok
+gofmt -l: []
+ok  	lollolfc.local/agent-orchestrator/cmd/pm	0.030s
+PASS 30 / FAIL 0

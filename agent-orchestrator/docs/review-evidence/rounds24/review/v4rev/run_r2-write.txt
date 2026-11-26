@@ -1,0 +1,10 @@
+쓰기 토큰: 있음
+orchestrator f57b4f18b99a (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v4)  pm ac1cfc263bce
+## #1 폴링 사이: needs-user 부착 → 사용자 답 → 해제 → (에이전트가 다시 질문) needs-user 재부착 → 답 없이 해제
+    [OK] #1 마지막 보류에 답이 없을 때 새 create: 1 (기대 1)
+    status #1 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## #2 답 없이 해제 → status 안내('답을 단 뒤 needs-user를 다시 붙였다 떼면 재개') 그대로: 답 → 재부착 → 해제
+    status #2 dispatched round=2 via=label seat=dev@rig queue=pending wait=-
+    [OK] #2 답 없는 해제(즉시 1) + 그 row 진행 중의 재부착·해제(추가 0) 합: 1 (기대 1)
+    status #2 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+## 결과: FAIL 0

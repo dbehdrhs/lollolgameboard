@@ -1,0 +1,16 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator fb38f63dc8cc (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator)  pm ac1cfc263bce
+## 1차 운영본 fb38f63dc8cc
+    1차 운영본 새 create 0
+    status #1 dispatched round=1 via=initial seat=pm@rig queue=done wait=needs-user 해제 전 사용자 답변 없음(답 댓글을 달고 needs-user를 다시 붙였다 떼면 재개)
+## 교체: 새 바이너리 e9c3bbe7000f
+    [OK] 교체 뒤 새 create(#1 PM만): 1 (기대 1)
+    rows#1 (2): (base)→pm:done, -e114→pm:pending
+    status #1 dispatched round=2 via=label seat=pm@rig queue=pending wait=이전 회차 진행 중(pending)
+    rows#2 (1): (base)→rev:done
+    status #2 dispatched round=1 via=initial seat=rev@rig queue=done wait=needs-user 보류
+    rows#3 (1): (base)→dev:done
+    status #3 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+    rows#4 (1): (base)→dev:done
+    status #4 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+## 결과: FAIL 0

@@ -1,0 +1,354 @@
+{
+  "version": 1,
+  "issues": {
+    "gh:owner/repo#1": {
+      "key": "gh:owner/repo#1",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 1,
+      "title": "i1",
+      "url": "https://github.com/OWNER/REPO/issues/1",
+      "state": "failed",
+      "reason": "max_attempts (3) reached; last error: unknown outcome: exit 1, unparseable output; connect ECONNREFUSED 127.0.0.1",
+      "seat": "dev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000002",
+      "generation": 2,
+      "attempts": 3,
+      "last_error": "unknown outcome: exit 1, unparseable output; connect ECONNREFUSED 127.0.0.1",
+      "labels": [
+        "READY",
+        "agent:dev"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000002",
+        "source": "orch-src@rig",
+        "destination": "dev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#1: i1",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#1\n\n- 제목: i1\n- URL: https://github.com/OWNER/REPO/issues/1\n- 번호: 1\n- 라벨: READY, agent:dev\n- 담당자: \n- 멱등 키: gh:owner/repo#1 (generation 2)\n- qitemId: qitem-gh-owner-repo-65e817eec8-1-h7000000002\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n\n## 회차\n- 회차 3 (이전 rev@rig → dev@rig)\n- 인계 댓글: https://github.com/OWNER/REPO/issues/1#issuecomment-7000000002 (to=agent:dev)\n- 이전 qitem: qitem-gh-owner-repo-65e817eec8-1-h7000000001\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-1",
+        "qitem-gh-owner-repo-65e817eec8-1-h7000000001"
+      ],
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1",
+          "at": "2026-11-25T16:22:42.240034654Z",
+          "queue_state": "done",
+          "started": true
+        },
+        {
+          "n": 2,
+          "prev": "qitem-gh-owner-repo-65e817eec8-1",
+          "prev_seat": "dev@rig",
+          "via": "handoff",
+          "comment_id": 7000000001,
+          "to": "agent:reviewer",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000001",
+          "at": "2026-11-25T16:22:44.608048176Z",
+          "queue_state": "done",
+          "started": true
+        },
+        {
+          "n": 3,
+          "prev": "qitem-gh-owner-repo-65e817eec8-1-h7000000001",
+          "prev_seat": "rev@rig",
+          "via": "handoff",
+          "comment_id": 7000000002,
+          "to": "agent:dev",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000002",
+          "at": "2026-11-25T16:22:47.07365786Z"
+        }
+      ],
+      "handoff_seen_id": 7000000002,
+      "handoff_marked": 3,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "first_seen": "2026-11-25T16:22:42.240034654Z",
+      "updated_at": "2026-11-25T16:22:47.596116582Z",
+      "dispatched_at": "0001-01-01T00:00:00Z",
+      "checked_at": "2026-11-25T16:22:46.926122928Z"
+    },
+    "gh:owner/repo#2": {
+      "key": "gh:owner/repo#2",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 2,
+      "title": "i2",
+      "url": "https://github.com/OWNER/REPO/issues/2",
+      "state": "dispatched",
+      "seat": "rev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-2-r1",
+      "generation": 1,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:reviewer"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-2-r1",
+        "source": "orch-src@rig",
+        "destination": "rev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#2: i2",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#2\n\n- 제목: i2\n- URL: https://github.com/OWNER/REPO/issues/2\n- 번호: 2\n- 라벨: READY, agent:reviewer\n- 담당자: \n- 멱등 키: gh:owner/repo#2 (generation 1)\n- qitemId: qitem-gh-owner-repo-65e817eec8-2-r1\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "pending",
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-2"
+      ],
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-2",
+          "at": "2026-11-25T16:22:42.338602638Z",
+          "queue_state": "pending"
+        },
+        {
+          "n": 2,
+          "prev": "qitem-gh-owner-repo-65e817eec8-2",
+          "prev_seat": "dev@rig",
+          "via": "redispatch",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-2-r1",
+          "at": "2026-11-25T16:22:48.795448442Z",
+          "queue_state": "pending"
+        }
+      ],
+      "handoff_seen_id": 7000000003,
+      "handoff_marked": 2,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "wait": "이전 회차 진행 중(pending)",
+      "first_seen": "2026-11-25T16:22:42.338602638Z",
+      "updated_at": "2026-11-25T16:22:48.836142207Z",
+      "dispatched_at": "2026-11-25T16:22:48.836142207Z",
+      "checked_at": "2026-11-25T16:22:52.651130384Z"
+    },
+    "gh:owner/repo#3": {
+      "key": "gh:owner/repo#3",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 3,
+      "title": "i3",
+      "url": "https://github.com/OWNER/REPO/issues/3",
+      "state": "dispatched",
+      "seat": "rev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-3-h7000000004",
+      "generation": 1,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:reviewer"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-3-h7000000004",
+        "source": "orch-src@rig",
+        "destination": "rev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#3: i3",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#3\n\n- 제목: i3\n- URL: https://github.com/OWNER/REPO/issues/3\n- 번호: 3\n- 라벨: READY, agent:reviewer\n- 담당자: \n- 멱등 키: gh:owner/repo#3 (generation 1)\n- qitemId: qitem-gh-owner-repo-65e817eec8-3-h7000000004\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n\n## 회차\n- 회차 2 (이전 dev@rig → rev@rig)\n- 인계 댓글: https://github.com/OWNER/REPO/issues/3#issuecomment-7000000004 (to=agent:reviewer)\n- 이전 qitem: qitem-gh-owner-repo-65e817eec8-3\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "in-progress",
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-3"
+      ],
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-3",
+          "at": "2026-11-25T16:22:42.394051172Z",
+          "queue_state": "done",
+          "started": true
+        },
+        {
+          "n": 2,
+          "prev": "qitem-gh-owner-repo-65e817eec8-3",
+          "prev_seat": "dev@rig",
+          "via": "handoff",
+          "comment_id": 7000000004,
+          "to": "agent:reviewer",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-3-h7000000004",
+          "at": "2026-11-25T16:22:49.835812642Z",
+          "queue_state": "in-progress",
+          "started": true
+        }
+      ],
+      "handoff_seen_id": 7000000004,
+      "handoff_marked": 2,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "wait": "이전 회차 진행 중(in-progress)",
+      "first_seen": "2026-11-25T16:22:42.394051172Z",
+      "updated_at": "2026-11-25T16:22:49.876624225Z",
+      "dispatched_at": "2026-11-25T16:22:49.876624225Z",
+      "checked_at": "2026-11-25T16:22:52.679993192Z"
+    },
+    "gh:owner/repo#4": {
+      "key": "gh:owner/repo#4",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 4,
+      "title": "i4",
+      "url": "https://github.com/OWNER/REPO/issues/4",
+      "state": "dispatched",
+      "seat": "dev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-4",
+      "generation": 0,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:dev"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-4",
+        "source": "orch-src@rig",
+        "destination": "dev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#4: i4",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#4\n\n- 제목: i4\n- URL: https://github.com/OWNER/REPO/issues/4\n- 번호: 4\n- 라벨: READY, agent:dev\n- 담당자: \n- 멱등 키: gh:owner/repo#4 (generation 0)\n- qitemId: qitem-gh-owner-repo-65e817eec8-4\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "in-progress",
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-4",
+          "at": "2026-11-25T16:22:42.448961687Z",
+          "queue_state": "in-progress",
+          "started": true,
+          "label_sync": "skipped:READY 없음(이미 progress이거나 READY 철회)"
+        }
+      ],
+      "handoff_marked": 1,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "first_seen": "2026-11-25T16:22:42.448961687Z",
+      "updated_at": "2026-11-25T16:22:42.496046398Z",
+      "dispatched_at": "2026-11-25T16:22:42.496046398Z",
+      "checked_at": "2026-11-25T16:22:52.709807039Z"
+    },
+    "gh:owner/repo#5": {
+      "key": "gh:owner/repo#5",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 5,
+      "title": "i5",
+      "url": "https://github.com/OWNER/REPO/issues/5",
+      "state": "dispatched",
+      "seat": "dev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-5",
+      "generation": 0,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:dev",
+        "progress"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-5",
+        "source": "orch-src@rig",
+        "destination": "dev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#5: i5",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#5\n\n- 제목: i5\n- URL: https://github.com/OWNER/REPO/issues/5\n- 번호: 5\n- 라벨: READY, agent:dev\n- 담당자: \n- 멱등 키: gh:owner/repo#5 (generation 0)\n- qitemId: qitem-gh-owner-repo-65e817eec8-5\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "in-progress",
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-5",
+          "at": "2026-11-25T16:22:42.503939982Z",
+          "queue_state": "in-progress",
+          "started": true,
+          "label_sync": "done"
+        }
+      ],
+      "handoff_marked": 1,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "first_seen": "2026-11-25T16:22:42.503939982Z",
+      "updated_at": "2026-11-25T16:22:42.55074287Z",
+      "dispatched_at": "2026-11-25T16:22:42.55074287Z",
+      "checked_at": "2026-11-25T16:22:52.738790202Z"
+    },
+    "gh:owner/repo#6": {
+      "key": "gh:owner/repo#6",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 6,
+      "title": "i6",
+      "url": "https://github.com/OWNER/REPO/issues/6",
+      "state": "dispatched",
+      "seat": "dev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-6",
+      "generation": 0,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:reviewer"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-6",
+        "source": "orch-src@rig",
+        "destination": "dev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#6: i6",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#6\n\n- 제목: i6\n- URL: https://github.com/OWNER/REPO/issues/6\n- 번호: 6\n- 라벨: READY, agent:dev\n- 담당자: \n- 멱등 키: gh:owner/repo#6 (generation 0)\n- qitemId: qitem-gh-owner-repo-65e817eec8-6\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "in-progress",
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-6",
+          "at": "2026-11-25T16:22:42.558683027Z",
+          "queue_state": "in-progress",
+          "started": true,
+          "label_sync": "skipped:역할이 이 회차 좌석과 다름"
+        }
+      ],
+      "handoff_marked": 1,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "wait": "이전 회차 진행 중(in-progress)",
+      "first_seen": "2026-11-25T16:22:42.558683027Z",
+      "updated_at": "2026-11-25T16:22:42.606707261Z",
+      "dispatched_at": "2026-11-25T16:22:42.606707261Z",
+      "checked_at": "2026-11-25T16:22:52.767512767Z"
+    }
+  }
+}

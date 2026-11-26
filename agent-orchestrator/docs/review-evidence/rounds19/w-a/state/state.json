@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "issues": {
+    "gh:owner/repo#1": {
+      "key": "gh:owner/repo#1",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 1,
+      "title": "i1",
+      "url": "https://github.com/OWNER/REPO/issues/1",
+      "state": "dispatched",
+      "seat": "rev@rig",
+      "priority": "urgent",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000003",
+      "generation": 3,
+      "attempts": 1,
+      "labels": [
+        "P1",
+        "agent:reviewer",
+        "READY"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000003",
+        "source": "orch-src@rig",
+        "destination": "rev@rig",
+        "priority": "urgent",
+        "summary": "GH OWNER/REPO#1: i1",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#1\n\n- 제목: i1\n- URL: https://github.com/OWNER/REPO/issues/1\n- 번호: 1\n- 라벨: P1, agent:reviewer, READY\n- 담당자: \n- 멱등 키: gh:owner/repo#1 (generation 3)\n- qitemId: qitem-gh-owner-repo-65e817eec8-1-h7000000003\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n\n## 회차\n- 회차 4 (이전 dev@rig → rev@rig)\n- 인계 댓글: https://github.com/OWNER/REPO/issues/1#issuecomment-7000000003 (to=agent:reviewer)\n- 이전 qitem: qitem-gh-owner-repo-65e817eec8-1-h7000000002\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "done",
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-1",
+        "qitem-gh-owner-repo-65e817eec8-1-h7000000001",
+        "qitem-gh-owner-repo-65e817eec8-1-h7000000002"
+      ],
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1",
+          "at": "2026-11-25T16:22:16.916670468Z",
+          "queue_state": "done",
+          "started": true,
+          "label_sync": "done"
+        },
+        {
+          "n": 2,
+          "prev": "qitem-gh-owner-repo-65e817eec8-1",
+          "prev_seat": "dev@rig",
+          "via": "handoff",
+          "comment_id": 7000000001,
+          "to": "agent:reviewer",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000001",
+          "at": "2026-11-25T16:22:19.414239982Z",
+          "queue_state": "done",
+          "started": true,
+          "label_sync": "done"
+        },
+        {
+          "n": 3,
+          "prev": "qitem-gh-owner-repo-65e817eec8-1-h7000000001",
+          "prev_seat": "rev@rig",
+          "via": "handoff",
+          "comment_id": 7000000002,
+          "to": "agent:dev",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000002",
+          "at": "2026-11-25T16:22:21.93826777Z",
+          "queue_state": "done",
+          "started": true,
+          "label_sync": "done"
+        },
+        {
+          "n": 4,
+          "prev": "qitem-gh-owner-repo-65e817eec8-1-h7000000002",
+          "prev_seat": "dev@rig",
+          "via": "handoff",
+          "comment_id": 7000000003,
+          "to": "agent:reviewer",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-h7000000003",
+          "at": "2026-11-25T16:22:24.446248487Z",
+          "queue_state": "done",
+          "started": true,
+          "label_sync": "done"
+        }
+      ],
+      "handoff_seen_id": 7000000003,
+      "handoff_marked": 4,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "wait": "인계 댓글 없음",
+      "first_seen": "2026-11-25T16:22:16.916670468Z",
+      "updated_at": "2026-11-25T16:22:24.488846908Z",
+      "dispatched_at": "2026-11-25T16:22:24.488846908Z",
+      "checked_at": "2026-11-25T16:22:25.408828255Z"
+    }
+  }
+}

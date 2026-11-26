@@ -284,3 +284,120 @@ $ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/orchestrator.n
 - 운영 state 새 사본으로 리허설: create 0, show 2. 13개 이슈 모두 기준선을 잡았다(`rehearsal-fix1.txt`).
 - 산출물: `bin/orchestrator.new` sha256 `fb38f63dc8ccda98007f0a2b8e75713bc073ba3617c85ee78b6cdc32f3378289`, md5 `06101db551f05e2805723e9767ecaf02`.
 - 적용할 때는 `bin/pm`도 `cmd/pm` 소스로 다시 빌드해 함께 바꾼다(agent 표식).
+
+### #24 규칙 개정 v3: 사람이 바꾼 대로 배정 (2026-11-26, PM 댓글 09:52Z)
+운영 결함(#22): fb38f63d는 '답이 해제보다 먼저'를 요구했다. 사용자가 09:39:50Z `needs-user` 해제, :51 `agent:pm` 부착, :52 댓글 순서로 바꾸자 '해제 전 사용자 답변 없음'으로 배정하지 않았다. 이전 회차도 PM 좌석이라 같은 좌석 제한에도 걸렸다.
+
+새 규칙(`internal/core/signals.go` pick·changeCut, `rounds.go` nextRound):
+- 현재 row가 끝났다(done/handed-off/canceled/denied/failed).
+- 이슈가 열려 있고, 역할 1개 + READY이며, needs-user가 없다.
+- 지난 회차 뒤에 변화가 있다(라벨 사건, 표식 없는 댓글, v2 인계 댓글).
+- 그러면 **지금 역할 좌석**으로 1개를 만든다. 같은 좌석도 된다. 답·순서·같은 좌석 제한은 없앴다.
+- ID는 다음 순서로 정한다.
+  1. v2 `to=`가 지금 역할과 같으면 `-h{댓글}`
+  2. 아니면 최근 라벨 사건 `-e{사건}`
+  3. 그다음 사람 댓글 `-c{댓글}`(새 `CommentQitemID`)
+  4. v2 `to=`가 지금 라벨과 다르면 지금 라벨을 따른다.
+
+중복과 반복 방지:
+- 회차를 만들면 보이는 것을 모두 소비하고, `signal_cut`을 회차를 만든 신호 시각 이상으로 둔다.
+- 라벨 사건과 사람 댓글은 `signal_cut + 60초`(GitHub 시각, 묶음 유예)까지 소비한다. 그래서 pm handoff 댓글→라벨, 사람의 해제→역할→댓글은 폴링이 사이에 끼거나 늦게 보여도 1개다.
+- v2 댓글에는 유예가 없다. rounds19 재실행에서 빠른 다음 인계가 삼켜지는 것을 잡아 고쳤다.
+- 착수하면 READY→progress로 바뀌어 반복되지 않는다.
+- `signal_cut`이 없는 옛 항목은 `answer_floor`(기준선)를 기준점으로 쓴다. 기준선은 v2 인계 댓글을 소비하지 않는다(#19 보류 인계 유지).
+- 첫 배정 때 /events가 실패하면 그 폴링의 이슈 `updated_at`을 `event_cut_pending`(새 필드)으로 둔다. 다음 기준선은 그때까지만 소비하므로 그 뒤의 사람 변경이 남는다. 리뷰 R6 #7의 한계를 해소했다.
+
+테스트(`rounds24/tests-v3.txt`):
+- 본 모듈 **117 PASS / 0 FAIL / 1 SKIP**, cmd/pm **30 / 0**, build·vet·gofmt 깨끗.
+- #24 테스트를 새 규칙으로 다시 썼다. 답·순서 기대는 없앴다.
+- 새로 넣은 테스트: `TestIssue22Sequence`(폴링이 묶음 뒤 / 사이), `TestNeedsUserRemovedWithoutAnswerAssigns`, `TestSameSeatLabelMakesRound`, `TestCommentSignals`, `TestNoLoopAfterClaim`, `TestHandoffOtherRoleLabelsWin`, `TestUpgradeFromFirst24State`, `TestFirstDispatchEventsFailThenChange`, `TestFastHandoffNotSwallowedByGrace`.
+
+시나리오(새 바이너리, 가짜 GitHub. `run`은 폴링 전에 가짜 시계를 61초 넘긴다(5분 폴링 모사). 묶음 안 폴링은 `run_now`):
+
+| 스크립트 | 결과 |
+|---|---|
+| run_a 라벨만 Dev→Rev→Dev, needs-user 답 있음/없음, 같은 좌석 재부착, 에이전트 댓글만 0·사람 댓글 1, READY 남은 채 끝나도 반복 0 | 11 OK |
+| run_b pm handoff 중복 방지(늦게 보인 쪽은 READY가 남은 채 끝낸 가장 불리한 경우로 바꿈) | 10 OK |
+| run_c 응답 유실·재시작·events/comments 페이지 실패 | 6 OK |
+| run_d #19 운영본(e9b74540)→새 바이너리 기준선 | 4 OK |
+| run_e #22 실제 순서(묶음 뒤 폴링 / 라벨과 댓글 사이 폴링): 각 PM 1개, 반복 0 | 4 OK |
+| run_f 지금 운영본(fb38f63d)으로 #22 상황 재현(1차는 0개) → 새 바이너리: PM 1개, 보류·무변화·기준선 이전 댓글 0 | 1 OK |
+| 리뷰어 r1~r6(`review/out-r*-v3.txt`) | 16 OK, 0 FAIL |
+
+리뷰어 기대값 변경(규칙 개정 때문, 각 스크립트 2행에 적음):
+- R1 #1: 0→1. 같은 좌석으로 돌아온 라벨 변경도 배정한다.
+- R2 #1: 0→1.
+- R2 #2: 측정을 첫 해제 앞으로 옮겼고, 합계는 1이다. 답 없는 해제에서 바로 생긴다.
+- R3 #1·#2: 0→1.
+- R5 합계: 2→4.
+- R4 #2·#3 참고 출력은 1이다.
+- R6는 바꾸지 않았다. #7은 이제 기대대로 1이다.
+
+rounds19 회귀(`review/rerun19-v3-diff-*.txt`): a·c~g는 문구와 GET 수만 다르다. b의 차이 2건은 규칙 변경에 따른 의도된 결과다.
+- #3: v2 to=reviewer인데 사람이 라벨을 dev로 되돌렸다. 이전에는 대기, 지금은 dev 회차다.
+- #1: 이전 row가 canceled다. 이전에는 자동 없음, 지금은 지금 라벨 좌석 회차다.
+
+리허설(`rehearsal-v3.txt`): 운영 state 새 사본(fb38f63d가 쓴 state) + 실제 GitHub 읽기 + 가짜 rig.
+- **create 1건**: #22 → PM(`…-22-e37351653367`, via label, 회차 8). 09:39Z 사용자 변경이 기준선 뒤에 있으니 정당하다.
+- 나머지는 READY 목록에 없어 0이다. 두 번째 실행은 0이다.
+
+산출물: `bin/orchestrator.new` sha256 `d953575835e597ac070cec8f64aa28435862988c13aade090ecf4d7daf9c374a`, md5 `deabac4120b94d27ff0944b9269495e5`.
+
+남은 위험:
+- 운영 config에 `write_token_env`가 없어 READY→progress 동기화가 꺼져 있다. 좌석이 `pm start`를 하지 않고 표식 없는 댓글을 달면, 같은 좌석으로 반복 배정될 수 있다. 쓰기 토큰을 켜거나 표식 규칙을 지키게 하기를 권한다.
+- 묶음 유예 60초 안에 사람이 바꾼 것은 직전 회차에 포함된 것으로 본다. 폴링이 사람의 편집 도중에 끼면 그 뒤 60초 안의 추가 변경은 새 회차를 만들지 않는다.
+- GitHub 사건 API 지연이 60초를 넘으면 pm handoff의 늦은 라벨 사건이 다음 변화로 보일 수 있다. 그래도 READY가 progress로 바뀐 뒤라면 영향이 없다.
+
+### #24 v4: 트리거는 명시적 라벨 결정만 (2026-11-26, 리뷰 '#24 재검증 v3'와 PM 결정)
+v3 리뷰 결함은 세 가지였다.
+- 경합 때 잘못된 좌석이 배정됐다(V2 #3, V3 #2·#3).
+- 60초 유예가 두 번째 결정을 삼켰다(V2 #1·#2).
+- 좌석 자신의 댓글이나 P1 변경으로 같은 좌석이 반복 배정됐다(V1 #1·#5·#6).
+- row를 취소한 뒤 재배정됐다(V4 #1).
+
+바꾼 것:
+- **트리거**(`signals.go` triggerKind·pick)를 다음으로 한정했다.
+  - 지난 회차 뒤의 `labeled agent:*`, `labeled READY`, `unlabeled needs-user`
+  - `pm handoff`의 v2 댓글
+  - 댓글(표식 유무 무관), P1, progress, READY 제거, 역할 제거는 트리거가 아니다. 사람 댓글 회차(`-c`)는 없앴다.
+- **역할 확정**(`rounds.go` nextRound, 새 `ghclient.GetIssue`, `Orchestrator.Issues`): 신호를 읽은 뒤 `GET /issues/N`으로 라벨을 다시 읽어 판단한다.
+  - 가장 최근 역할 부착이 지금 라벨과 다르고 되돌려지지 않았으면 보류한다(`라벨 변경 반영 대기`).
+  - v2 to≠지금 역할이면, 그 댓글 뒤에 트리거 사건이 있을 때만 라벨을 따른다. 없으면 대기한다(#19와 같다).
+- **유예**: 만든 회차와 같은 결정만 `signal_cut + 60초`까지 소비한다. 같은 결정은 READY 부착, needs-user 제거, 같은 좌석 역할 부착이다. 다른 좌석의 역할 부착은 유예로 소비하지 않는다.
+- **READY만** 다시 붙인 경우는 한 폴링 더 확인한다(`pending_ready`, 새 필드). V2 #3처럼 'READY 먼저 → 10초 뒤 역할 변경'이면 dev가 잘못 배정되지 않는다. 같은 좌석 READY 재부착은 한 폴링 늦게 배정된다. PM 결정에 없던 추가다. 이 장치가 없으면 V2 #3의 'dev 0' 기대와 PM 결정 1('READY 재부착으로 같은 좌석')이 충돌한다.
+- README: 트리거 목록, '멈추려면 READY를 떼거나 이슈를 닫는다', 쓰기 토큰 권장을 적었다. 댓글 트리거 문장은 지웠다. `docs/pm-workflow.md` 7절도 같다.
+
+테스트(`rounds24/tests-v4.txt`):
+- 본 모듈 **128 PASS / 0 FAIL / 1 SKIP**, cmd/pm **30 / 0**, build·vet·gofmt 깨끗.
+- 새로 넣은 테스트: `TestCommentsAndOtherLabelsNeverTrigger`, `TestCancelWithCommentDoesNotRestart`, `TestReadyOnlyWaitsOnePoll`, `TestSecondDecisionNotSwallowed`(done/canceled), `TestListRaceUsesConfirmedLabels`, `TestHandoffMismatchWaits`(바로/2분 뒤), `TestLabelSettleWait`, ghclient `TestGetIssue`.
+- 댓글 트리거 테스트(`TestCommentSignals`)는 '댓글·P1은 0, 역할 재부착은 1'로 바꿨다.
+
+시나리오: `run_all.sh`로 a~f, r1~r6, v1~v4를 **쓰기 토큰 있음/없음 두 방식** 모두 돌렸다(`rounds24/v4-summary.txt`; 개별 출력은 v4.1 재실행 `rounds24/v41/`로 대체).
+
+기대값이 바뀐 곳(각 스크립트 2행에 이유를 적었다):
+- run_a #5: 사람 댓글 1→0(결정 1). 대신 역할 재부착 1을 확인한다.
+- run_f: 옛 바이너리 변수를 `FB_BIN`으로 바꿨다. run_all이 #19 바이너리를 `OLD_BIN`으로 넘겨 섞이던 문제를 막는다.
+- r6: 입력만 보정했다. 직접 만든 이슈에 updated_at을 넣었다(실제 GitHub와 같게). 기대값은 그대로다.
+- r1~r5: v3 기대 그대로 통과한다. 해제는 needs-user 제거 트리거, 같은 좌석 재부착은 역할·READY 부착 트리거다.
+- v1~v4: 리뷰어 기대 그대로 통과한다(V1 반복 0, V2 pm 1·reviewer 1·dev 0, V3 reviewer 1·dev 0, V4 취소 0).
+
+rounds19 회귀(`review/rerun19-v4-diff-*.txt`): a, c~g는 문구와 GET 수만 다르다. b의 차이는 #1 하나다. 이전 row가 canceled인 뒤 pm handoff v2 댓글이 오면 회차를 만든다(terminal에 canceled 포함, v2는 트리거). b #3(v2 to≠라벨)은 이제 #19처럼 대기해 #19와 같아졌다.
+
+리허설(`rehearsal-v4.txt`, 운영 state 새 사본 sha256 13c4216d…):
+- **create 정확히 1건**: #22 → pm-lead, `…-22-e37351653367`(09:39:51Z `labeled agent:pm`).
+- 두 번째 실행은 0건이다. 다른 이슈는 READY 목록에 없어 0이다.
+
+산출물: `bin/orchestrator.new` sha256 `f57b4f18b99a22fc1725edd35ebd32574c4fe2382564ab75ac6958e35a923989`, md5 `eba0eb4eed6b3a080e811a44cd75a4c9`. 소스에서 다시 빌드한 것과 바이트가 같다.
+
+운영 적용 조건: 쓰기 토큰(`write_token_env`)을 켜기를 권한다. 꺼져 있어도 v4에서는 좌석 댓글이나 P1으로 반복되지 않는다(V1 no-write 통과).
+
+### #24 v4.1: needs-user 해제만인 묶음도 한 폴링 확정 (2026-11-26, 리뷰 v4 조건부 통과 뒤 PM 결정)
+- 남은 오배정은 V5 #7이다. 보류 중에도 역할 dev가 남은 채 needs-user를 뗐고, 그 사이 폴링이 돌고, 10초 뒤 역할이 reviewer로 바뀌었다. 그러자 dev 회차가 하나 더 생겼다.
+- 수정(`signals.go` pick 끝부분): 역할 라벨 부착이 없는 묶음(READY만, needs-user 해제만, 또는 둘 다)은 한 폴링 더 확인한다(`pending_ready`). status는 `대기: needs-user 해제만 — 다음 폴링에 확정`이다. 역할 라벨이 붙으면 바로 배정한다.
+- #22(해제 → `agent:pm` → 댓글)는 역할 부착이 있어 첫 폴링에 1개가 생긴다. #21처럼 역할을 그대로 두고 해제만 하면 한 폴링 늦게 1개가 생긴다.
+- README와 pm-workflow 7절을 고쳤다.
+- 테스트: 본 모듈 **129 PASS / 0 FAIL / 1 SKIP**(새 `TestUnholdOnlyWaitsOnePoll`), cmd/pm **30 / 0**, build·vet·gofmt 깨끗(`rounds24/tests-v41.txt`).
+- 시나리오: `run_all.sh`(a~f, r1~r6, v1~v5)를 쓰기 토큰 있음/없음 두 방식으로 돌렸다. 결과는 `rounds24/v41-summary.txt`, `rounds24/v41/*.txt`에 있다.
+- rounds19 회귀(`review/rerun19-v41-diff-*.txt`): v4와 같다. b #1(canceled 뒤 v2 → 회차)만 다르다.
+- 리허설(`rehearsal-v41.txt`, 운영 state 새 사본 sha256 13c4216d…): #22 → pm-lead **1건**이 첫 실행에서 바로 생긴다. 두 번째 실행은 0, 나머지도 0이다.
+- 산출물: `bin/orchestrator.new` sha256 `e9c3bbe7000fc12dfe1b5894a551b2faf81ec0b2f94fd44b4ea96c473a71ad96`, md5 `94e04e8a09538d83bb22f12bf221e08a`.

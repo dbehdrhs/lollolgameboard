@@ -26,6 +26,7 @@ type Issue struct {
 	Labels    []string
 	Assignees []string
 	UpdatedAt time.Time // informational only; never part of the idempotency key
+	State     string    // "open" | "closed" (GetIssue only; ListReady lists open issues)
 }
 
 // Lister is the interface the core depends on (fakeable in tests).
@@ -89,6 +90,7 @@ type Client struct {
 
 type apiIssue struct {
 	Number      int             `json:"number"`
+	State       string          `json:"state"`
 	Title       string          `json:"title"`
 	Body        *string         `json:"body"`
 	HTMLURL     string          `json:"html_url"`
@@ -146,25 +148,7 @@ func (c *Client) ListReady(ctx context.Context, owner, repo, label string) ([]Is
 			if len(it.PullRequest) > 0 && string(it.PullRequest) != "null" {
 				continue // the issues endpoint also returns PRs
 			}
-			iss := Issue{Owner: owner, Repo: repo, Number: it.Number, Title: it.Title,
-				HTMLURL: it.HTMLURL, UpdatedAt: it.UpdatedAt}
-			if it.Body != nil {
-				iss.Body = *it.Body
-			}
-			for _, l := range it.Labels {
-				iss.Labels = append(iss.Labels, l.Name)
-			}
-			seen := map[string]bool{}
-			for _, a := range it.Assignees {
-				if !seen[a.Login] {
-					seen[a.Login] = true
-					iss.Assignees = append(iss.Assignees, a.Login)
-				}
-			}
-			if it.Assignee != nil && !seen[it.Assignee.Login] {
-				iss.Assignees = append(iss.Assignees, it.Assignee.Login)
-			}
-			out = append(out, iss)
+			out = append(out, it.toIssue(owner, repo))
 		}
 		next = ""
 		if m := nextLinkRe.FindStringSubmatch(link); m != nil {
@@ -221,4 +205,46 @@ func (c *Client) get(ctx context.Context, base *url.URL, u string) ([]apiIssue, 
 		return nil, "", fmt.Errorf("github decode: %w", err)
 	}
 	return items, resp.Header.Get("Link"), nil
+}
+
+func (it apiIssue) toIssue(owner, repo string) Issue {
+	iss := Issue{Owner: owner, Repo: repo, Number: it.Number, Title: it.Title,
+		HTMLURL: it.HTMLURL, UpdatedAt: it.UpdatedAt, State: it.State}
+	if it.Body != nil {
+		iss.Body = *it.Body
+	}
+	for _, l := range it.Labels {
+		iss.Labels = append(iss.Labels, l.Name)
+	}
+	seen := map[string]bool{}
+	for _, a := range it.Assignees {
+		if !seen[a.Login] {
+			seen[a.Login] = true
+			iss.Assignees = append(iss.Assignees, a.Login)
+		}
+	}
+	if it.Assignee != nil && !seen[it.Assignee.Login] {
+		iss.Assignees = append(iss.Assignees, it.Assignee.Login)
+	}
+	return iss
+}
+
+// IssueGetter reads one issue (#24 v4: labels are confirmed right before a
+// round is created, after the comments and events were read).
+type IssueGetter interface {
+	GetIssue(ctx context.Context, owner, repo string, number int) (Issue, error)
+}
+
+// GetIssue reads one issue from the API origin.
+func (c *Client) GetIssue(ctx context.Context, owner, repo string, number int) (Issue, error) {
+	base, err := c.base()
+	if err != nil {
+		return Issue{}, err
+	}
+	u := fmt.Sprintf("%s/repos/%s/%s/issues/%d", strings.TrimRight(c.BaseURL, "/"), url.PathEscape(owner), url.PathEscape(repo), number)
+	var it apiIssue
+	if _, err := c.call(ctx, base, http.MethodGet, u, nil, &it); err != nil {
+		return Issue{}, err
+	}
+	return it.toIssue(owner, repo), nil
 }

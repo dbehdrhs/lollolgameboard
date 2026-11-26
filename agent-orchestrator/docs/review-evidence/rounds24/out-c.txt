@@ -1,18 +1,18 @@
-orchestrator fb38f63dc8cc (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
+orchestrator d953575835e5 (/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)/agent-orchestrator/bin/orchestrator.new)  pm ac1cfc263bce
 ## #1 라벨 회차 create 응답 유실(rig가 커밋 후 응답 잘림) + run 3회(매번 새 프로세스)
     [OK] #1 row 수: 2 (기대 2)
-    rows#1 (2): (base)→dev:done, -e119→rev:pending
+    rows#1 (2): (base)→dev:done, -e120→rev:pending
     status #1 dispatched round=2 via=label seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
 ## #2 재시작: 회차를 만든 뒤 state를 그 전으로 되돌림(저장 전 죽음 흉내) → 같은 ID로 복구
-    rows#2 (2): (base)→dev:done, -e123→rev:pending
+    rows#2 (2): (base)→dev:done, -e124→rev:pending
     되돌린 뒤 create 호출 1회(같은 ID 재전송)
     [OK] #2 row 수: 2 (기대 2)
-    rows#2 (2): (base)→dev:done, -e123→rev:pending
+    rows#2 (2): (base)→dev:done, -e124→rev:pending
 ## #3 events 2페이지 오류 → 그 폴링 0, 다음 폴링 1
     [OK] #3 실패 폴링 새 create: 0 (기대 0)
     status #3 dispatched round=1 via=initial seat=dev@rig queue=done wait=댓글·사건 조회 실패(사건); 다음 폴링에서 다시
     [OK] #3 다음 폴링 새 create: 1 (기대 1)
-    rows#3 (2): (base)→dev:done, -e127→rev:pending
+    rows#3 (2): (base)→dev:done, -e128→rev:pending
 ## #4 comments 오류 → 그 폴링 0, 다음 폴링 1 (needs-user 재개)
     [OK] #4 실패 폴링 새 create: 0 (기대 0)
     status #4 dispatched round=1 via=initial seat=dev@rig queue=done wait=댓글·사건 조회 실패(댓글); 다음 폴링에서 다시

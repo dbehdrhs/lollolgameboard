@@ -51,6 +51,12 @@ type Orchestrator struct {
 	// Events lists label events for label / needs-user rounds (#24). nil
 	// turns those two signals off (handoff comments only, as in #19).
 	Events ghclient.EventLister
+	// Issues re-reads one issue to confirm its labels before a round is
+	// made (#24 v4). nil = use the labels of this poll's list.
+	Issues ghclient.IssueGetter
+	// SignalGrace: GitHub-time window after a round's trigger that belongs to
+	// the same burst of edits (0 = DefaultSignalGrace). #24 mode only.
+	SignalGrace time.Duration
 	// Labels writes READY → in-progress label swaps. nil = label sync off
 	// (no write token configured).
 	Labels     ghclient.LabelWriter
@@ -317,7 +323,18 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 				}
 				sig.events = evs
 			}
-			o.consume(e, sig, evOK)
+			o.consume(e, sig, evOK, time.Time{})
+			if !evOK {
+				// GitHub's updated_at (server time, from this poll's issue
+				// list) bounds every label event so far; the later baseline
+				// consumes only events up to it, so changes made after this
+				// poll still count.
+				cut := horizon(signals{comments: comments})
+				if iss.UpdatedAt.After(cut) {
+					cut = iss.UpdatedAt
+				}
+				e.EventCutPending = cut
+			}
 			o.Log.Log(logx.Info, "handoff_watermark", key, "round prepared", map[string]string{
 				"seen_id": strconv.FormatInt(e.HandoffSeenID, 10), "event_seen_id": strconv.FormatInt(e.EventSeenID, 10)})
 		}

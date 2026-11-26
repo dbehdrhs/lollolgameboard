@@ -1,6 +1,6 @@
 #!/bin/bash
-# D. 운영 업그레이드 기준선: 현재 운영 바이너리(OLD_BIN, 기본 bin/orchestrator)로 state를 만든 뒤 새 바이너리로 교체
-source "$(dirname "$0")/lib.sh"; NEW=$ORCH_BIN; OLD=${OLD_BIN:-$AO/bin/orchestrator}; ORCH_BIN=$OLD; setup d 18944
+# D. 운영 업그레이드 기준선: #19 운영 바이너리(OLD_BIN, 기본 bin/orchestrator.prev-e9b74540)로 state를 만든 뒤 새 바이너리로 교체
+source "$(dirname "$0")/lib.sh"; NEW=$ORCH_BIN; OLD=${OLD_BIN:-$AO/bin/orchestrator.prev-e9b74540}; ORCH_BIN=$OLD; setup d 18944
 gh_init '1|READY;agent:dev' '2|READY;agent:dev' '3|READY;agent:dev' '4|READY;agent:dev' '5|READY;agent:dev'; start_gh
 step(){ echo "## $*"; }
 step "옛 바이너리 $(sha256sum "$OLD"|cut -c1-12): 배정과 이력 만들기"

@@ -1,0 +1,17 @@
+orchestrator ef337fbb7ade (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-old19)  pm ac1cfc263bce
+    옛 바이너리 폴링 새 create 0
+## 교체: d953575835e5
+    [OK] 교체 직후 새 create: 0 (기대 0)
+    status #5 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+    [OK] 해제 뒤 새 create 합(#1~#4): 4 (기대 4)
+    rows#1 (2): (base)→dev:done, -e134→dev:pending
+    status #1 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    rows#2 (2): (base)→dev:done, -e135→dev:pending
+    status #2 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    rows#3 (2): (base)→dev:done, -e136→dev:pending
+    status #3 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    rows#4 (2): (base)→dev:done, -e140→dev:pending
+    status #4 dispatched round=2 via=label seat=dev@rig queue=pending wait=이전 회차 진행 중(pending)
+    rows#5 (1): (base)→dev:done
+    status #5 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+## 결과: FAIL 0

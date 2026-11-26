@@ -1,0 +1,129 @@
+{
+  "version": 1,
+  "issues": {
+    "gh:owner/repo#1": {
+      "key": "gh:owner/repo#1",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 1,
+      "title": "i1",
+      "url": "https://github.com/OWNER/REPO/issues/1",
+      "state": "dispatched",
+      "seat": "rev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-r1",
+      "generation": 1,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:reviewer"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-r1",
+        "source": "orch-src@rig",
+        "destination": "rev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#1: i1",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#1\n\n- 제목: i1\n- URL: https://github.com/OWNER/REPO/issues/1\n- 번호: 1\n- 라벨: READY, agent:reviewer\n- 담당자: \n- 멱등 키: gh:owner/repo#1 (generation 1)\n- qitemId: qitem-gh-owner-repo-65e817eec8-1-r1\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "done",
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-1"
+      ],
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1",
+          "at": "2026-11-25T16:23:10.782803431Z",
+          "queue_state": "pending"
+        },
+        {
+          "n": 2,
+          "prev": "qitem-gh-owner-repo-65e817eec8-1",
+          "prev_seat": "dev@rig",
+          "via": "redispatch",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-1-r1",
+          "at": "2026-11-25T16:23:12.716412519Z",
+          "queue_state": "done",
+          "started": true,
+          "label_sync": "done"
+        }
+      ],
+      "handoff_seen_id": 7000000001,
+      "handoff_marked": 2,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "first_seen": "2026-11-25T16:23:10.782803431Z",
+      "updated_at": "2026-11-25T16:23:12.757847119Z",
+      "dispatched_at": "2026-11-25T16:23:12.757847119Z",
+      "checked_at": "2026-11-25T16:23:13.236774965Z"
+    },
+    "gh:owner/repo#2": {
+      "key": "gh:owner/repo#2",
+      "owner": "OWNER",
+      "repo": "REPO",
+      "number": 2,
+      "title": "i2",
+      "url": "https://github.com/OWNER/REPO/issues/2",
+      "state": "dispatched",
+      "seat": "rev@rig",
+      "priority": "routine",
+      "qitem_id": "qitem-gh-owner-repo-65e817eec8-2-r1",
+      "generation": 1,
+      "attempts": 1,
+      "labels": [
+        "READY",
+        "agent:reviewer"
+      ],
+      "payload": {
+        "qitem_id": "qitem-gh-owner-repo-65e817eec8-2-r1",
+        "source": "orch-src@rig",
+        "destination": "rev@rig",
+        "priority": "routine",
+        "summary": "GH OWNER/REPO#2: i2",
+        "body": "# GitHub 이슈 배정: OWNER/REPO#2\n\n- 제목: i2\n- URL: https://github.com/OWNER/REPO/issues/2\n- 번호: 2\n- 라벨: READY, agent:reviewer\n- 담당자: \n- 멱등 키: gh:owner/repo#2 (generation 1)\n- qitemId: qitem-gh-owner-repo-65e817eec8-2-r1\n\n## 본문 요약\nb\n\n---\n이 row는 agent-orchestrator가 만들었다. 명세·완료 기준은 위 이슈 URL이 원본이다. orchestrator는 GitHub를 바꾸지 않는다.\n",
+        "tags": [
+          "source:agent-orchestrator"
+        ]
+      },
+      "queue_state": "done",
+      "prev_qitem_ids": [
+        "qitem-gh-owner-repo-65e817eec8-2"
+      ],
+      "rounds": [
+        {
+          "n": 1,
+          "via": "initial",
+          "seat": "dev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-2",
+          "at": "2026-11-25T16:23:10.877813414Z",
+          "queue_state": "pending"
+        },
+        {
+          "n": 2,
+          "prev": "qitem-gh-owner-repo-65e817eec8-2",
+          "prev_seat": "dev@rig",
+          "via": "redispatch",
+          "seat": "rev@rig",
+          "qitem_id": "qitem-gh-owner-repo-65e817eec8-2-r1",
+          "at": "2026-11-25T16:23:13.953178376Z",
+          "queue_state": "done",
+          "started": true,
+          "label_sync": "done"
+        }
+      ],
+      "handoff_seen_id": 7000000002,
+      "handoff_marked": 2,
+      "handoff_baseline_at": "0001-01-01T00:00:00Z",
+      "first_seen": "2026-11-25T16:23:10.877813414Z",
+      "updated_at": "2026-11-25T16:23:13.992446831Z",
+      "dispatched_at": "2026-11-25T16:23:13.992446831Z",
+      "checked_at": "2026-11-25T16:23:14.458979105Z"
+    }
+  }
+}

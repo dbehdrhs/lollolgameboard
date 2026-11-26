@@ -1,0 +1,35 @@
+쓰기 토큰: 있음
+orchestrator ef337fbb7ade (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-old19)  pm ac1cfc263bce
+## 옛 바이너리 ef337fbb7ade: 배정과 이력 만들기
+    pm handoff --issue 4 --to reviewer --note m4
+    옛 바이너리 row 수: #1 1 #2 1 #3 1 #4 1 #5 1
+## 교체: 새 바이너리 e9c3bbe7000f
+    [OK] 교체 뒤 run 3회 새 create(#4 인계 댓글만): 1 (기대 1)
+    rows#1 (1): (base)→dev:done
+    status #1 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+    rows#2 (1): (base)→dev:done
+    status #2 dispatched round=1 via=initial seat=dev@rig queue=done wait=인계 신호 없음
+    rows#3 (1): (base)→dev:in-progress
+    status #3 dispatched round=1 via=initial seat=dev@rig queue=in-progress wait=-
+    rows#4 (2): (base)→dev:done, -h7000000002→rev:pending
+    status #4 dispatched round=2 via=handoff seat=rev@rig queue=pending wait=이전 회차 진행 중(pending)
+    rows#5 (1): (base)→dev:done
+    status #5 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 보류
+     gh:owner/repo#1 event_seen_id 124 event_marked 1 gen 0
+     gh:owner/repo#2 event_seen_id 128 event_marked 1 gen 0
+     gh:owner/repo#3 event_seen_id 120 event_marked 1 gen 0
+     gh:owner/repo#4 event_seen_id 132 event_marked 2 gen 1
+     gh:owner/repo#5 event_seen_id 135 event_marked 1 gen 0
+## 교체 뒤 사람의 동작은 정상 반영
+    [OK] #3(교체 때 진행 중) 라벨 변경 새 create: 1 (기대 1)
+    [OK] #5 needs-user 해제(답은 교체 전) 새 create: 1 (기대 1)
+    [OK] #2 reviewer 라벨 다시 붙임 새 create: 1 (기대 1)
+    rows#2 (2): (base)→dev:done, -e142→rev:pending
+    rows#3 (2): (base)→dev:done, -e139→rev:pending
+    rows#5 (2): (base)→dev:done, -e140→dev:pending
+    log event_baseline gh:owner/repo#1 124
+    log event_baseline gh:owner/repo#2 128
+    log event_baseline gh:owner/repo#3 120
+    log event_baseline gh:owner/repo#4 132
+    log event_baseline gh:owner/repo#5 135
+## 결과: FAIL 0

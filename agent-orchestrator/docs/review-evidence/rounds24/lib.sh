@@ -3,6 +3,7 @@
 #   ORCH_BIN  검증할 orchestrator (기본: bin/orchestrator.new)
 #   PM_BIN    pm 도구 (기본: bin/pm)
 #   WROOT     작업 폴더 상위(기본: mktemp -d)
+#   NO_WRITE  값이 있으면 쓰기 토큰 없이(운영처럼 READY→progress 동기화 꺼짐) 돈다
 H=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 AO=$(cd "$H/../../.." && pwd)
 ORCH_BIN=${ORCH_BIN:-$AO/bin/orchestrator.new}; PM_BIN=${PM_BIN:-$AO/bin/pm}; WROOT=${WROOT:-$(mktemp -d)}
@@ -13,8 +14,9 @@ setup(){ export W=$WROOT/w-$1; P=$2; rm -rf "$W"; mkdir -p "$W"; echo normal > "
  "role_label_seats":{"agent:dev":"dev@rig","agent:reviewer":"rev@rig","agent:pm":"pm@rig"},
  "source_session":"orch-src@rig","rig_bin":"$W/fake_rig","state_dir":"$W/state","log_dir":"$W/logs","github_timeout":"5s","rig_timeout":"2s","max_attempts":3,"backoff_base":"100ms","backoff_max":"200ms"}
 C
+  if [ -n "$NO_WRITE" ]; then python3 -c "import json,sys;p=sys.argv[1];c=json.load(open(p));c.pop('write_token_env',None);json.dump(c,open(p,'w'))" "$W/config.json"; fi
   printf '#!/bin/sh\nE2E="%s" exec python3 "%s" "$@"\n' "$W" "$H/../e2e/fake_rig.py" > "$W/fake_rig"; chmod +x "$W/fake_rig"
-  echo "orchestrator $(sha256sum "$ORCH_BIN"|cut -c1-12) ($ORCH_BIN)  pm $(sha256sum "$PM_BIN"|cut -c1-12)"
+  echo "쓰기 토큰: ${NO_WRITE:+없음(NO_WRITE)}${NO_WRITE:-있음}"; echo "orchestrator $(sha256sum "$ORCH_BIN"|cut -c1-12) ($ORCH_BIN)  pm $(sha256sum "$PM_BIN"|cut -c1-12)"
 }
 gh_init(){ python3 - "$@" <<'P'
 import json,os,sys,time,datetime
@@ -25,12 +27,16 @@ for spec in sys.argv[1:]:
     n,labs=spec.split('|'); ls=[l for l in labs.split(';') if l]
     s['issues'][n]={'number':int(n),'title':f'i{n}','body':'b','state':'open','html_url':f'https://github.com/OWNER/REPO/issues/{n}','updated_at':'2026-11-25T00:00:00Z','assignees':[],'labels':ls}
     for l in ls: s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':'labeled','label':{'name':l},'created_at':tick()})
+    s['issues'][n]['updated_at']=datetime.datetime.fromtimestamp(s['clock'],datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 json.dump(s,open(os.path.join(os.environ['W'],'gh.json'),'w'))
 P
 }
 start_gh(){ python3 "$H/fake_gh24.py" $P & GHPID=$!; sleep 0.5; }
 O(){ (cd "$W" && env -u OPENRIG_SESSION_NAME -u RIGGED_SESSION_NAME ORCH_GITHUB_TOKEN=$RT ORCH_GITHUB_WRITE_TOKEN=$WT "$ORCH_BIN" -config "$W/config.json" "$@"); }
-run(){ O run --once >"$W/run.out" 2>&1; }
+# 폴링은 5분 간격이다: 폴링 전에 가짜 GitHub 시계를 61초 넘긴다(신호 묶음 유예 60초 밖).
+# 한 묶음 안의 폴링(사람이 라벨·댓글을 바꾸는 도중의 폴링)은 run_now 로 한다.
+run(){ _gh gap 61; O run --once >"$W/run.out" 2>&1; }
+run_now(){ O run --once >"$W/run.out" 2>&1; }
 PMH(){ (cd "$W" && env -u OPENRIG_SESSION_NAME -u RIGGED_SESSION_NAME GITHUB_PM_TOKEN=$PT "$PM_BIN" handoff --repo OWNER/REPO --api http://127.0.0.1:$P --apply "$@") >"$W/pm.out" 2>&1; echo "    pm handoff $*"; }
 _gh(){ python3 - "$@" <<'P'
 import json,os,sys,time,datetime
@@ -43,9 +49,10 @@ if a[0]=='setlab':   # 사람이 GitHub 화면에서 라벨을 고친다: 바뀐
         if l.lower() not in [x.lower() for x in new]: s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':'unlabeled','label':{'name':l},'created_at':tick()})
     for l in new:
         if l.lower() not in [x.lower() for x in old]: s['next_eid']+=1; s['events'].setdefault(n,[]).append({'id':s['next_eid'],'event':'labeled','label':{'name':l},'created_at':tick()})
-    s['issues'][n]['labels']=new
+    s['issues'][n]['labels']=new; s['issues'][n]['updated_at']=datetime.datetime.fromtimestamp(s['clock'],datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
 elif a[0]=='say':
-    s['next_cid']+=1; s['comments'].setdefault(a[1],[]).append({'id':s['next_cid'],'body':a[2],'created_at':tick()}); print(s['next_cid'])
+    s['next_cid']+=1; t=tick(); s['comments'].setdefault(a[1],[]).append({'id':s['next_cid'],'body':a[2],'created_at':t}); s['issues'][a[1]]['updated_at']=t; print(s['next_cid'])
+elif a[0]=='gap': s['clock']+=int(a[1])
 elif a[0]=='hide': s['hidden_'+a[1]].append(int(a[2]))
 elif a[0]=='unhide': s['hidden_'+a[1]].remove(int(a[2]))
 elif a[0]=='lastev':   # n kind label → 가장 최근 사건 ID

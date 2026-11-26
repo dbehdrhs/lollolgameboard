@@ -1,0 +1,13 @@
+쓰기 토큰: 있음
+orchestrator f57b4f18b99a (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v4)  pm ac1cfc263bce
+    status #1 dispatched round=1 via=initial seat=pm@rig queue=done wait=needs-user 보류
+## #1 해제 → agent:pm → 댓글, 그 뒤 폴링
+    [OK] #1 새 create(PM): 1 (기대 1)
+    rows#1 (2): (base)→pm:done, -e112→pm:pending
+    status #1 dispatched round=2 via=label seat=pm@rig queue=pending wait=이전 회차 진행 중(pending)
+    [OK] #1 PM row가 READY 그대로 끝난 뒤 추가 create: 0 (기대 0)
+## #2 같은 순서, 폴링이 라벨 뒤·댓글 앞에 옴
+    [OK] #2 새 create(PM): 1 (기대 1)
+    rows#2 (2): (base)→pm:done, -e114→pm:pending
+    [OK] #2 끝난 뒤 추가 create: 0 (기대 0)
+## 결과: FAIL 0

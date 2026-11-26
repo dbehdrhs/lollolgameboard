@@ -1,0 +1,43 @@
+쓰기 토큰: 없음(NO_WRITE)1
+orchestrator f57b4f18b99a (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v4)  pm ac1cfc263bce
+## 회차1 배정(5개 이슈)
+    rows#1 (1): (base)→dev:pending
+    rows#2 (1): (base)→dev:pending
+    rows#3 (1): (base)→dev:pending
+    rows#4 (1): (base)→dev:pending
+    rows#5 (1): (base)→rev:pending
+## #1 라벨만: 착수→끝 → 사람이 agent:reviewer + READY
+    labels#1 ['READY', 'agent:dev', 'P1']
+    [OK] #1 회차2(rev) 새 create: 1 (기대 1)
+    rows#1 (2): (base)→dev:done, -e113→rev:pending
+## #1 리뷰 착수→끝 → 사람이 agent:dev + READY
+    [OK] #1 회차3(dev) 새 create: 1 (기대 1)
+    rows#1 (3): (base)→dev:done, -e113→rev:done, -e115→dev:pending
+    [OK] #1 전체 row 수(dev,rev,dev): 3 (기대 3)
+## #2 needs-user → 사용자 답 → 해제 + READY (같은 좌석 dev)
+    status #2 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 보류
+    [OK] #2 재개 새 create: 1 (기대 1)
+    rows#2 (2): (base)→dev:done, -e121→dev:pending
+    [OK] #2 착수·끝 뒤 추가 create 없음(row 수): 2 (기대 2)
+## #3 답 없이 needs-user만 해제 + 역할 + READY → 사용자가 정한 대로 배정
+    status #3 dispatched round=1 via=initial seat=dev@rig queue=done wait=needs-user 보류
+    [OK] #3 답 없는 해제 새 create: 1 (기대 1)
+    rows#3 (2): (base)→dev:done, -e123→dev:pending
+## #4 두 폴링 사이에 needs-user 부착·답·해제 / 같은 좌석으로 라벨만 다시 붙임
+    [OK] #4 왕복 새 create: 1 (기대 1)
+    [OK] #4 같은 좌석 라벨 재부착 새 create: 1 (기대 1)
+    rows#4 (3): (base)→dev:done, -e129→dev:done, -e131→dev:pending
+## #5 row가 READY 그대로 끝남(착수 표시 없음): 에이전트 댓글 → 0, 사람 댓글도 → 0(v4), 역할 라벨 다시 붙임 → 1
+    [OK] #5 에이전트 댓글만 새 create: 0 (기대 0)
+    status #5 dispatched round=1 via=initial seat=rev@rig queue=done wait=인계 신호 없음
+    [OK] #5 사람 댓글 새 create(v4: 댓글은 트리거 아님): 0 (기대 0)
+    [OK] #5 역할 라벨 다시 붙임 새 create: 1 (기대 1)
+    rows#5 (2): (base)→rev:done, -e133→rev:pending
+    [OK] #5 다음 회차가 READY 그대로 끝나도 반복 없음: 0 (기대 0)
+## 회차 목록 #1
+    1 initial - → dev@rig 65e817eec8-1
+    2 label dev@rig → rev@rig 7eec8-1-e113
+    3 label rev@rig → dev@rig 7eec8-1-e115
+## 요청 토큰 종류
+    {('GET', 'read'): 484}
+## 결과: FAIL 0

@@ -26,8 +26,8 @@ package core
 // The round's qitem id is derived from the comment id, so retries/restarts
 // reuse the same id.
 //
-// #24 adds two more signals (role label event, needs-user resume) and the
-// rules to combine them with this one: see signals.go.
+// #24 (when Events is wired) replaces condition 3/4 with "any change after
+// the last round's cut → round for the current role label": see signals.go.
 
 import (
 	"context"
@@ -222,7 +222,8 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 		o.setWait(e, waitHeld)
 		return nil
 	}
-	if !rigq.Terminal(e.QueueState) {
+	done := rigq.Terminal(e.QueueState) || (o.Events != nil && rigq.Finished(e.QueueState))
+	if !done {
 		if rigq.Closed(e.QueueState) {
 			o.setWait(e, waitClosed+"("+e.QueueState+"); 자동 회차 없음 — 필요하면 redispatch")
 		} else {
@@ -240,7 +241,32 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 		o.migrateWatermark(e, sig.comments)
 	}
 	if o.Events != nil && !eventsMarked(e) {
-		o.baselineEvents(e, sig.events)
+		o.baselineEvents(e, sig.events, sig.comments)
+	}
+	if o.Events != nil && o.Issues != nil {
+		// Confirm the labels after the signals were read (list → events race).
+		cctx, cancel := context.WithTimeout(ctx, o.Cfg.GitHubTimeout.Duration)
+		cur, gerr := o.Issues.GetIssue(cctx, iss.Owner, iss.Repo, iss.Number)
+		cancel()
+		if gerr != nil {
+			o.Log.Log(logx.Warn, "issue_get_failed", e.Key, gerr.Error(), nil)
+			o.setWait(e, waitIssueErr+"; 다음 폴링에서 다시")
+			return nil
+		}
+		if cur.State != "" && cur.State != "open" {
+			o.setWait(e, "이슈가 닫힘")
+			return nil
+		}
+		cur.HTMLURL = iss.HTMLURL
+		iss, d = cur, Route(o.Cfg, cur)
+		if d.Held {
+			o.setWait(e, waitHeld)
+			return nil
+		}
+		if !hasLabel(cur.Labels, o.Cfg.ReadyLabel) {
+			o.setWait(e, o.Cfg.ReadyLabel+" 없음")
+			return nil
+		}
 	}
 	t, wait := o.pick(e, iss, d, sig)
 	if t.via == "" {
@@ -255,13 +281,15 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 	}
 	e.Generation++
 	var id string
-	if t.via == "handoff" {
+	switch t.via {
+	case "handoff":
 		id = HandoffQitemID(iss.Owner, iss.Repo, iss.Number, t.commentID)
-	} else {
+	default:
 		id = EventQitemID(iss.Owner, iss.Repo, iss.Number, t.eventID)
 	}
-	// Every comment and event visible now is consumed with this round.
-	o.consumeAll(e, sig)
+	// Every comment and event visible now (and up to the trigger + grace) is
+	// consumed with this round.
+	o.consume(e, sig, true, t.at)
 	if t.via == "handoff" && t.commentID > e.HandoffSeenID {
 		e.HandoffSeenID = t.commentID
 	}
@@ -275,11 +303,9 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 	var why string
 	switch t.via {
 	case "handoff":
-		why = fmt.Sprintf("- 인계 댓글: %s#issuecomment-%d (to=%s)\n", iss.HTMLURL, t.commentID, t.to)
+		why = fmt.Sprintf("- 인계 댓글: %s#issuecomment-%d (지금 역할 라벨 %s)\n", iss.HTMLURL, t.commentID, t.to)
 	case "label":
-		why = fmt.Sprintf("- 역할 라벨 변경: %s 부착 (사건 %d, %s)\n", t.to, t.eventID, t.at.Format(time.RFC3339))
-	case "resume":
-		why = fmt.Sprintf("- needs-user 해제 뒤 재개 (사건 %d, %s)\n- 사용자 답변: %s#issuecomment-%d\n", t.eventID, t.at.Format(time.RFC3339), iss.HTMLURL, t.answerID)
+		why = fmt.Sprintf("- 지난 회차 뒤 라벨 변경 (사건 %d, %s), 지금 역할 라벨 %s\n", t.eventID, t.at.Format(time.RFC3339), t.to)
 	}
 	e.Payload.Body += fmt.Sprintf("\n## 회차\n- 회차 %d (이전 %s → %s)\n%s- 이전 qitem: %s\n", n, dash(prevSeat), d.Seat, why, dash(prevID))
 	e.State, e.UpdatedAt = store.Pending, now
@@ -289,9 +315,6 @@ func (o *Orchestrator) nextRound(ctx context.Context, iss ghclient.Issue, e *sto
 	}
 	if t.eventID != 0 {
 		f["event_id"] = strconv.FormatInt(t.eventID, 10)
-	}
-	if t.answerID != 0 {
-		f["answer_id"] = strconv.FormatInt(t.answerID, 10)
 	}
 	o.Log.Log(logx.Info, "round_created", e.Key, "", f)
 	if err := save(); err != nil {

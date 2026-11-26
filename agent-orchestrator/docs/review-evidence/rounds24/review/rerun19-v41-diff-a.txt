@@ -1,0 +1,8 @@
+54c54
+< gh:owner/repo#1  dispatched  4 dev→rev  rev@rig  urgent  qitem-gh-owner-repo--1-h  1      done   yes+label  -        대기: 인계 댓글 없음
+---
+> gh:owner/repo#1  dispatched  4 dev→rev  rev@rig  urgent  qitem-gh-owner-repo--1-h  1      done   yes+label  -        대기: 인계 신호 없음
+57c57
+<     GET {'read': 24, 'pm': 16}
+---
+>     GET {'read': 37, 'pm': 16}

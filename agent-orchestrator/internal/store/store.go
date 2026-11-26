@@ -93,9 +93,19 @@ type Entry struct {
 	// were set. A signal that becomes visible later but was created at or
 	// before this time is consumed. Only GitHub times are compared to it.
 	SignalCut time.Time `json:"signal_cut,omitempty"`
-	// AnswerFloor (#24): set by the event baseline. A comment created at or
-	// before it is never a user answer for a later needs-user removal.
+	// AnswerFloor (#24): set by the event baseline (first poll of a #24
+	// binary for an entry that already had a row). Changes (label events,
+	// plain comments) at or before it are consumed. Used as the cut while
+	// SignalCut is unset (entries dispatched by older binaries).
 	AnswerFloor time.Time `json:"answer_floor,omitempty"`
+	// EventCutPending (#24): the first dispatch could not read events; the
+	// later event baseline consumes only events created at or before this
+	// GitHub time (issue updated_at at that poll).
+	EventCutPending time.Time `json:"event_cut_pending,omitempty"`
+	// PendingReady (#24 v4/v4.1): a trigger without a role label decision
+	// (READY and/or needs-user removal only) seen in the previous poll;
+	// the round is made when the next poll sees the same newest trigger.
+	PendingReady int64 `json:"pending_ready,omitempty"`
 	// Wait explains why a dispatched issue gets no next round yet.
 	Wait string `json:"wait,omitempty"`
 

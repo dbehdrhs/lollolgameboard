@@ -1,0 +1,17 @@
+orchestrator d953575835e5 (/tmp/claude-1000/-mnt-c-Users-user-Documents-project-lollolfcGameBoard----------/b2b18439-d201-4f46-acfe-fa732fe9bdde/scratchpad/orch-v3)  pm ac1cfc263bce
+## #1
+    rows#1 (2): (base)→dev:done, -e108→rev:pending
+    [FAIL] #1 두 번째 결정(pm) create: 0 (기대 1)
+    rows#1 (2): (base)→dev:done, -e108→rev:done
+    status #1 dispatched round=2 via=label seat=rev@rig queue=done wait=인계 신호 없음
+## #2
+    [FAIL] #2 취소 + 두 번째 결정(pm) create: 0 (기대 1)
+    rows#2 (2): (base)→dev:done, -e112→rev:canceled
+    status #2 dispatched round=2 via=label seat=rev@rig queue=canceled wait=인계 신호 없음
+## #3
+    rows#3 (2): (base)→dev:done, -e116→dev:pending
+    [FAIL] #3 reviewer row 수: 0 (기대 1)
+    [FAIL] #3 dev 추가 row(base 제외): 1 (기대 0)
+    rows#3 (2): (base)→dev:done, -e116→dev:done
+    status #3 dispatched round=2 via=label seat=dev@rig queue=done wait=인계 신호 없음
+## 결과: FAIL 4

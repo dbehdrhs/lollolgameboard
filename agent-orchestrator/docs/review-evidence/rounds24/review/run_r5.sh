@@ -1,4 +1,5 @@
 #!/bin/bash
+# [2026-11-26 규칙 개정(PM #24 댓글 09:52Z) 뒤 기대 변경] 합 2→4: 답 유무와 무관하게 해제+역할+READY면 배정(#2·#3도 1). #5(교체 전에 끝난 변화)는 여전히 0.
 # R5. 업그레이드 경계의 answer_floor: 옛 바이너리(OLD_BIN, #19 운영본 사본)로 돌다가 보류 중에 새 바이너리로 교체.
 #   #1 보류 중(교체 전)에 사용자 답 → 교체 → 해제 + READY            기대 1
 #   #2 보류 중, 답 없음(에이전트 표식 댓글만) → 교체 → 답 없이 해제   기대 0
@@ -16,5 +17,5 @@ run; c0=$(creates); run; echo "    옛 바이너리 폴링 새 create $(( $(crea
 step "교체: $(sha256sum "$NEW_BIN"|cut -c1-12)"; ORCH_BIN=$NEW_BIN; c0=$(creates); run; check "교체 직후 새 create" 0 $(( $(creates)-c0 )); st 5
 for n in 1 2 3; do setlab $n 'agent:dev;READY'; done
 setlab 4 'agent:dev;READY;needs-user'; say 4 '답 4' >/dev/null; setlab 4 'agent:dev;READY'
-c0=$(creates); run; run; check "해제 뒤 새 create 합(#1,#4만)" 2 $(( $(creates)-c0 )); for n in 1 2 3 4 5; do rows $n; st $n; done
+c0=$(creates); run; run; check "해제 뒤 새 create 합(#1~#4)" 4 $(( $(creates)-c0 )); for n in 1 2 3 4 5; do rows $n; st $n; done
 echo "## 결과: FAIL $FAILS"; kill $GHPID
