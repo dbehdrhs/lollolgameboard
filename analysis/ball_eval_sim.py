@@ -53,7 +53,7 @@ def to_cand(fr, c, src):
     return {'X': g[0], 'Y': g[1], 's': c['score'], 'size': max(b[2] - b[0], b[3] - b[1]), 'dist': d, 'px': px, 'src': src, 'true': c.get('true')}
 
 
-def run_scene(sc, rng, use_e=True, rng_e=None):
+def run_scene(sc, rng, use_e=True, rng_e=None, use_e2=False):
     rng_e = rng_e or rng   # E 재탐색은 따로 된 난수열을 써서 기준선 검출이 E 사용 여부와 무관하게 같게 한다
     frs = sc['frames']; n = len(frs)
     dets, prev_px, prev_sel = {}, None, None
@@ -130,10 +130,40 @@ def run_scene(sc, rng, use_e=True, rng_e=None):
             else:
                 extra.append({'i': i, 'sus': False, 'reset_before': False, 'b2t': None, 'pool': pool, 'persons': fr['boxes'], 'kind': 'extra'})
         states = BT.track(frames_in + extra, S.DIMS)
+    if use_e2:
+        # #25 E2: 관측 없는 표본(위치 불명 포함)을 3초 안 화면 관측에서 카메라 보정으로 옮긴 위치 주변에서 다시 찾는다(실제와 같은 규칙)
+        from analysis import ball_e2 as E2
+        motions = {fr['i']: fr['motion'] for fr in frs}
+        obs_px = {i: (tuple(v['px']), 8.0) for i, v in states.items() if v['st'] == 'obs' and v.get('px')}
+        for f in frames_in:
+            if f['b2t']:
+                obs_px[f['i']] = (tuple(f['b2t']['px']), f['b2t']['size'])
+        keys = sorted(obs_px)
+        byi = {fr['i']: fr for fr in frs}
+        added = 0
+        for f in frames_in:
+            i = f['i']
+            if i in obs_px or (states.get(i) or {}).get('st') == 'obs':
+                continue
+            pr = E2.predict(i, obs_px, keys, motions)
+            if pr is None:
+                continue
+            pred, tau, ref = pr
+            fr = byi[i]; cs = []
+            for r in E2.rois_for(pred, tau):
+                cs += S.detect(rng_e, fr, None, roi=(r['x'], r['y'], r['x'] + r['w'], r['y'] + r['h']))
+            e_frames += 1
+            b = E2.accept(cs, pred, tau, ref, fr['boxes'])
+            if b:
+                c = to_cand(fr, b, 'E2')
+                if c:
+                    f['b2t'] = {**c, 'conf': 'obs' if b['score'] >= 0.3 else 'low'}; added += 1
+        if added:
+            states = BT.track(frames_in + (extra if use_e else []), S.DIMS)
     return states, base_balls, e_frames
 
 
-def evaluate(scenes, seed=7, use_e=True, p=None):
+def evaluate(scenes, seed=7, use_e=True, p=None, use_e2=False):
     rng = random.Random(seed)
     if p:
         BT.P.update(p)
@@ -142,7 +172,7 @@ def evaluate(scenes, seed=7, use_e=True, p=None):
     per_scene = []
     e_total = 0
     for n_sc, sc in enumerate(scenes):
-        states, base_balls, ef = run_scene(sc, rng, use_e, random.Random(seed * 100003 + n_sc))
+        states, base_balls, ef = run_scene(sc, rng, use_e, random.Random(seed * 100003 + n_sc), use_e2)
         e_total += ef
         frs = sc['frames']; keys = sorted(states)
         sus = {fr['i']: 0 for fr in frs}
@@ -251,14 +281,14 @@ def main():
     t = time.time()
     scenes = S.make_scenes(a.scenes, a.seed)
     out = {'scenes': a.scenes, 'seed': a.seed, 'kinds': {k: sum(1 for s in scenes if s['kind'] == k) for k in S.TYPES}, 'det': S.DET, 'params': dict(BT.P)}
-    for label, use_e in (('noE', False), ('E', True)):
-        res, by_kind, ef = evaluate(scenes, use_e=use_e)
+    for label, use_e, use_e2 in (('noE', False, False), ('E', True, False), ('E2', False, True), ('E+E2', True, True)):
+        res, by_kind, ef = evaluate(scenes, use_e=use_e, use_e2=use_e2)
         out[label] = {'all': {k: summary(v) for k, v in res.items()}, 'by_kind': {f'{k}/{n}': summary(v) for (k, n), v in sorted(by_kind.items())}, 'e_frames': ef}
     out['seconds'] = round(time.time() - t, 1)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / 'result.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps({k: out[k] for k in ('kinds', 'seconds')}, ensure_ascii=False))
-    for label in ('noE', 'E'):
+    for label in ('noE', 'E', 'E2', 'E+E2'):
         for n in ('base', 'new'):
             print(label, n, json.dumps(out[label]['all'][n], ensure_ascii=False))
 
