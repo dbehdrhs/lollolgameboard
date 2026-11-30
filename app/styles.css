@@ -131,3 +131,35 @@
 .legend-ball.obs{background:#fff;box-shadow:0 0 0 2px rgba(0,212,255,.9)}
 .legend-ball.est{border:2px dashed #fff;box-shadow:0 0 0 4px rgba(0,212,255,.18)}
 .legend-ball.unknown{border:1px solid #3d5560;background:rgba(10,20,26,.82);width:auto;height:auto;padding:0 5px;border-radius:8px;font-size:10px;color:#e8f1f4}
+/* #27 UI·UX 1차(P0-1, P1-3~6) */
+/* P0-1: 수동 기록은 판 비율 좌표라 경기장 좌표 판 위에서도 같은 자리에 그대로 보인다(저장 형식 그대로). 자동 마커 위에 둔다 */
+.board-panel .pitch.field-on #tokens{display:block!important}
+.pitch.field-on .token{z-index:5}
+/* P1-4: 재생 제어 옆 단축키 안내 */
+.transport-shortcuts{margin:8px 0 0;font-size:12px;color:var(--muted)}
+.transport-shortcuts kbd{display:inline-block;min-width:20px;padding:0 5px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;background:#101b22;color:#e8f1f4;font:11px/1.5 inherit;text-align:center}
+/* P1-5: 범례 하나(판 바로 아래), 켜진 층의 항목만 */
+.board-legend{border-top:1px solid #2b3c45;background:#121e22}
+.board-legend>summary{cursor:pointer;padding:8px 16px;font-size:12px;font-weight:600;color:#e8f1f4;min-height:24px;list-style-position:inside}
+.board-legend .legend-summary{font-weight:400;color:var(--muted);margin-left:6px}
+.board-legend .position-legend,.board-legend .team-legend{background:transparent}
+.board-panel.field-active .board-legend .lg-screen{display:none}
+.board-panel:not(.field-active) .board-legend .team-legend.lg-field{display:none}
+/* P1-6: 체크박스는 라벨까지 24 px 넘는 클릭 영역, 거친 포인터(터치)는 주요 조작 44 px */
+.check{display:inline-flex;align-items:center;gap:6px;min-height:28px;cursor:pointer}
+.check input[type=checkbox]{width:18px;height:18px;margin:0;flex:none}
+@media(pointer:coarse){.check,select,input[type=number],input[type=url],input[type=text],.board-legend>summary,.mode-switch button,.board-view-switch button,.workspace-bar>label{min-height:44px}.check input[type=checkbox]{width:24px;height:24px}}
+/* P1-3: 390 폭 비교 배치 — 영상 바로 아래 작전판, 재생 제어는 그 아래(1440 배치는 그대로) */
+@media(max-width:480px){
+ .workspace{display:flex;flex-direction:column;gap:12px}
+ .video-panel{display:contents}
+ .video-panel>.panel-heading{order:0}
+ .video-panel>.video-wrap{order:1}
+ .board-panel{order:2}
+ .video-panel>.transport{order:3;border:1px solid #2b3c45;border-radius:12px}
+ .video-panel>.video-caption{order:4}
+ .video-panel>.panel-heading{padding:6px 10px}
+ .board-panel>.panel-heading{padding:6px 10px}
+ .app-header p{display:none}
+ .notice{min-height:0;margin-bottom:8px;padding:6px 10px}
+}

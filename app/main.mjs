@@ -5,6 +5,9 @@ import {createAutoOverlay} from './auto_overlay.mjs';
 import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_view.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 const KEY='lollolfc-local-mvp-v1';
+const POS_KEY=KEY+':pos'; // #27 P0-2: 마지막 쿼터·시각(프로젝트 자료와 따로, 프로젝트 JSON 형식은 그대로)
+let posReady=false,lastPosSave=0;
+function savePos(force){if(!posReady||!(video.duration>0))return;const t=performance.now();if(!force&&t-lastPosSave<2000)return;lastPosSave=t;try{localStorage.setItem(POS_KEY,JSON.stringify({quarter,time:+(video.currentTime||0).toFixed(2),at:Date.now()}));}catch{/* 사생활 보호 창 등: 저장 못 해도 계속 */}}
 const uid=()=>crypto.randomUUID();
 const format=t=>{const c=Math.round(Math.max(0,t||0)*100);return `${String(Math.floor(c/6000)).padStart(2,'0')}:${((c%6000)/100).toFixed(2).padStart(5,'0')}`;}; // 센티초로 먼저 반올림(59.999 → 01:00.00, 00:60.00 방지)
 let project=freshProject(),videos=[],quarter=1,mode='analysis',viewMode='2d',view3d={preset:'quarter',tilt:52,yaw:-4,zoom:.92},tacticId='',selected='',pending=null,arrowStart=null,drag=null,editingScene=null,storageBlocked=false;
@@ -34,14 +37,15 @@ function setMode(next){
  if(next==='tactics'&&!tactic()){notice('현재 분석 배치에서 작전을 만들거나 저장된 작전을 선택해 주세요.');return;}
  mode=next;video.pause();pending=null;arrowStart=null;selected='';renderAll();
 }
-function seek(time){if(mode==='tactics'){notice('작전의 기준 영상은 고정됩니다. 영상 분석 모드에서 시각을 바꿔 주세요.');return;}const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;video.pause();video.currentTime=Math.max(0,Math.min(duration,Number(time)||0));selected='';pending=null;renderAll();}
+function seek(time){if(mode==='tactics'){notice('작전의 기준 영상은 고정됩니다. 영상 분석 모드에서 시각을 바꿔 주세요.');return;}const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;video.currentTime=Math.max(0,Math.min(duration,Number(time)||0));selected='';pending=null;renderAll();} // #27 P1-4: 이동은 재생/정지 상태를 바꾸지 않는다(버튼·키·타임라인 같은 동작)
 function clearSceneForm(){editingScene=null;$('scene-title').value='';$('scene-note').value='';$('save-scene').textContent='장면 저장';$('scene-anchor').textContent='현재 영상 시각에 저장';}
 function loadQuarter(q,time=0){
+ posReady=false; // 새 쿼터 영상이 원하는 시각에 도착한 뒤에만 위치를 저장한다
  quarter=Number(q);mode='analysis';tacticId='';selected='';pending=null;arrowStart=null;history.clear();clearSceneForm();ab=AB_EMPTY; // 쿼터를 바꾸면 이전 영상의 반복 구간 해제(#21)
  const item=videos.find(v=>v.quarter===quarter);if(!item)return;
  $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=`${item.width}×${item.height} · ${item.fps}fps`;$('video-loading').hidden=false;
  video.src='/video/'+encodeURIComponent(item.name);video.load();
- video.onloadedmetadata=()=>{video.currentTime=Math.max(0,Math.min(video.duration,time));video.playbackRate=Number($('speed').value);$('timeline').max=video.duration;$('time-input').max=video.duration;$('duration').textContent='/ '+format(video.duration);renderAll();};
+ video.onloadedmetadata=()=>{video.currentTime=Math.max(0,Math.min(video.duration,time));video.playbackRate=Number($('speed').value);$('timeline').max=video.duration;$('time-input').max=video.duration;$('duration').textContent='/ '+format(video.duration);renderAll();;video.addEventListener('seeked',()=>{posReady=true;savePos(true);},{once:true})};
  renderAll();
 }
 function addTool(team){if(mode==='tactics'&&!tactic())return;video.pause();const number=$('number').value.trim();if(team!=='ball'&&!/^\d{1,2}$/.test(number)){notice('등번호는 0–99 사이의 숫자를 입력해 주세요.',true);return;}pending={team,number:team==='ball'?'공':String(Number(number)),id:team==='ball'?'ball':`${team}-${Number(number)}`};arrowStart=null;notice(`${team==='home'?'A팀':team==='away'?'B팀':'공'} ${team==='ball'?'':number+'번'}을 놓을 위치를 판에서 클릭해 주세요.`);$('cancel-tool').hidden=false;}
@@ -115,7 +119,8 @@ $('ab-toggle').onclick=()=>{const r=toggleLoop(ab);applyLoop(r);if(r.ok&&!ab.on)
 $('ab-clear').onclick=()=>{applyLoop({state:AB_EMPTY,message:'',ok:true});notice('반복 구간을 해제했습니다.');};
 video.addEventListener('play',watchLoop);
 video.addEventListener('ended',()=>{if(checkLoop(video.currentTime,{ended:true}))video.play().catch(e=>notice('반복 재생을 다시 시작하지 못했습니다: '+e.message,true));}); // B가 영상 끝인 경우
-video.addEventListener('timeupdate',()=>{if(!video.paused)checkLoop(video.currentTime);renderTime();renderBoard();});video.addEventListener('seeked',()=>{renderAll();});video.addEventListener('loadeddata',()=>{$('video-loading').hidden=true;notice('실제 파일 재생 준비 완료. 선수 위치는 수동으로 기록하세요.');});
+video.addEventListener('seeked',()=>savePos(true));video.addEventListener('pause',()=>savePos(true));addEventListener('pagehide',()=>savePos(true));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePos(true);});
+video.addEventListener('timeupdate',()=>{if(!video.paused){checkLoop(video.currentTime);savePos(false);}renderTime();renderBoard();});video.addEventListener('seeked',()=>{renderAll();});video.addEventListener('loadeddata',()=>{$('video-loading').hidden=true;notice('실제 파일 재생 준비 완료. 선수 위치는 수동으로 기록하세요.');});
 video.addEventListener('error',()=>{$('video-loading').hidden=false;$('video-loading').textContent='영상을 읽을 수 없습니다. 서버와 video 폴더를 확인해 주세요.';notice('영상 연결 실패: 원본 파일과 서버 실행 상태를 확인해 주세요.',true);});
 video.addEventListener('play',()=>{$('play').textContent='일시정지';});video.addEventListener('pause',()=>{$('play').textContent='재생';});
 $('quarter').onchange=e=>{storage();loadQuarter(e.target.value,0);};function togglePlay(){if(video.paused)video.play().catch(e=>notice('재생을 시작하지 못했습니다: '+e.message,true));else video.pause();}
@@ -124,6 +129,7 @@ $('play').onclick=togglePlay;$('speed').onchange=e=>{const r=Number(e.target.val
 // defaultPlaybackRate도 맞춰 쿼터 전환(새 src 로드)이 배속을 1×로 되돌리지 않게 한다.
 video.addEventListener('ratechange',()=>{const sel=$('speed'),r=video.playbackRate;if(!Number.isFinite(r)||r<=0)return;if(video.defaultPlaybackRate!==r)video.defaultPlaybackRate=r;let opt=[...sel.options].find(o=>Math.abs(Number(o.value)-r)<1e-6);if(!opt){opt=new Option(r+'×',String(r));opt.dataset.native='1';sel.append(opt);[...sel.options].sort((a,b)=>Number(a.value)-Number(b.value)).forEach(o=>sel.append(o));}sel.value=opt.value;});
 for(const [id,delta] of [['back',-.5],['forward',.5],['back-small',-.04],['forward-small',.04]])$(id).onclick=()=>seek(video.currentTime+delta);
+$('back-10').onclick=()=>seekBy(-10);$('forward-10').onclick=()=>seekBy(10); // #27 P1-4: ±10초 버튼(←/→ 단축키와 같은 동작)
 $('timeline').oninput=e=>seek(e.target.value);$('seek').onclick=()=>seek($('time-input').value);$('example').onclick=()=>loadQuarter(1,30);
 $('analysis-mode').onclick=()=>setMode('analysis');$('tactics-mode').onclick=()=>setMode('tactics');
 $('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
@@ -145,7 +151,7 @@ $('pitch').addEventListener('pointermove',e=>{if(!drag)return;const p=point(e),t
 $('pitch').addEventListener('pointerup',()=>{if(drag?.moved)setPositions(drag.positions);drag=null;});$('pitch').addEventListener('pointercancel',()=>{drag=null;renderBoard();});
 $('pitch').addEventListener('keydown',e=>{const token=e.target.closest('[data-uid]');if(!token)return;selected=token.dataset.uid;if(e.ctrlKey||e.altKey||e.metaKey)return;if(!e.shiftKey&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))return;const delta={ArrowLeft:[-.01,0],ArrowRight:[.01,0],ArrowUp:[0,-.01],ArrowDown:[0,.01]}[e.key];if(delta){e.preventDefault();moveSelected(...delta);$('tokens').querySelector(`[data-uid="${selected}"]`)?.focus();}});
 // 영상 단축키: Space 재생/일시정지, ←/→ 10초 이동. 선수 미세 이동은 Shift+방향키(토큰 초점) 또는 이동 버튼.
-function seekBy(delta){const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0,wasPlaying=!video.paused;seek(seekTarget(video.currentTime||0,delta,duration));if(wasPlaying&&mode==='analysis')video.play().catch(e=>notice('재생을 다시 시작하지 못했습니다: '+e.message,true));}
+function seekBy(delta){const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;seek(seekTarget(video.currentTime||0,delta,duration));}
 function runShortcut(e){const shortcut=shortcutFor(e,{mode});if(!shortcut)return false;if(shortcut.preventDefault)e.preventDefault();
  if(shortcut.action==='toggle')togglePlay();else if(shortcut.action==='seek')seekBy(shortcut.delta);
  else if(shortcut.action==='blocked')notice('작전 구상 모드에서는 기준 영상 시각이 고정됩니다. 영상 분석 모드에서 재생·이동하세요.');return true;}
@@ -184,6 +190,8 @@ async function start(){
   $('quarter').replaceChildren(...videos.map(v=>new Option(`${v.quarter}Q · ${format(v.duration)}`,v.quarter)));
   let initialTime=30;
   try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);project=validateProject(saved.project,videos);if(saved.project?.teams?.palette!==project.teams.palette){try{localStorage.setItem(KEY,JSON.stringify({...saved,project}));}catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;viewMode=saved.viewMode==='3d'?'3d':'2d';view3d=savedView(saved.view3d);}}catch(error){storageBlocked=true;notice('이 브라우저의 기존 저장자료를 읽지 못했습니다. 원본은 덮어쓰지 않습니다. JSON 백업 자료를 불러와 복구하세요.',true);}
+  try{const p=JSON.parse(localStorage.getItem(POS_KEY)||'null');if(p&&[1,2,3,4].includes(p.quarter)&&Number.isFinite(p.time)&&videos.some(v=>v.quarter===p.quarter)){quarter=p.quarter;initialTime=Math.max(0,p.time);}}catch{/* 위치 자료가 없거나 깨짐: 프로젝트 자료 기준 */}
+  if(matchMedia('(max-width:480px)').matches)$('board-legend').open=false; // #27 P1-5: 좁은 화면은 범례를 접어 한 줄 요약만
   loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'로컬 자동 저장 · JSON 백업 권장';
  }catch(error){notice(error.message+' · scripts/serve_local.py로 실행해 주세요.',true);$('video-loading').textContent='로컬 서버/영상 목록 확인 필요';}
 }

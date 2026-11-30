@@ -372,6 +372,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     const f = cur ? frameOfField(cur, frame) : null;
     const on = !!(enabled && f && getMode() !== 'tactics' && getViewMode() !== '3d');
     pitch.classList.toggle('field-on', on);
+    pitch.closest('.board-panel')?.classList.toggle('field-active', on);   // #27 P1-5: 범례는 켜진 층 항목만
     svg.style.display = on ? '' : 'none'; layer.hidden = !on; warnEl.hidden = !enabled;
     warnEl.textContent = FIELD_WARNING;
     statusEl.textContent = fieldStatus({enabled, quarter: q, frame, doc: cur || doc, f, index, loaded: !!cur || got === GAP});

@@ -117,7 +117,8 @@ function Cdp([string]$json){
 function JsStr([string]$s){return ($s|ConvertTo-Json -Compress)}
 Cdp '{"id":0,"method":"Network.enable"}'|Out-Null
 foreach($w in @(__WIDTHS__)){
- Cdp ('{"id":0,"method":"Emulation.setDeviceMetricsOverride","params":{"width":'+$w+',"height":1000,"deviceScaleFactor":1,"mobile":false}}')|Out-Null
+ Cdp ('{"id":0,"method":"Emulation.setDeviceMetricsOverride","params":{"width":'+$w+',"height":__HEIGHT__,"deviceScaleFactor":1,"mobile":__MOBILE__}}')|Out-Null
+ if('__MOBILE__' -eq 'true'){Cdp '{"id":0,"method":"Emulation.setTouchEmulationEnabled","params":{"enabled":true,"maxTouchPoints":5}}'|Out-Null}
  $tries=0;do{$tries++;Cdp '{"id":0,"method":"Page.navigate","params":{"url":"http://127.0.0.1:__PORT__/"}}'|Out-Null;Start-Sleep -Seconds 3;$loc=Cdp '{"id":0,"method":"Runtime.evaluate","params":{"expression":"location.href","returnByValue":true}}'}while(-not $loc.Contains('http://127.0.0.1:__PORT__/') -and $tries -lt 5)
  $res=Cdp ('{"id":0,"method":"Runtime.evaluate","params":{"expression":'+(JsStr $Expr)+',"awaitPromise":true,"returnByValue":true}}')
  # 선택: 점검 식이 {__input:[...]}를 돌려주면 신뢰된 입력(CDP Input)을 보내고 window.__checkContinue()로 이어 간다.
@@ -144,7 +145,7 @@ foreach($w in @(__WIDTHS__)){
  [IO.File]::WriteAllText("$OutDir\check-$w.json",$res,(New-Object Text.UTF8Encoding($false)))
  $lm=(Cdp '{"id":0,"method":"Page.getLayoutMetrics"}'|ConvertFrom-Json).result.cssContentSize
  $h=[Math]::Min(6000,[Math]::Ceiling($lm.height))
- Cdp ('{"id":0,"method":"Emulation.setDeviceMetricsOverride","params":{"width":'+$w+',"height":'+$h+',"deviceScaleFactor":1,"mobile":false}}')|Out-Null
+ Cdp ('{"id":0,"method":"Emulation.setDeviceMetricsOverride","params":{"width":'+$w+',"height":'+$h+',"deviceScaleFactor":1,"mobile":__MOBILE__}}')|Out-Null
  Start-Sleep -Milliseconds 600
  $shot=(Cdp '{"id":0,"method":"Page.captureScreenshot","params":{"format":"png"}}'|ConvertFrom-Json).result.data
  [IO.File]::WriteAllBytes("$OutDir\shot-$w.png",[Convert]::FromBase64String($shot))
@@ -155,7 +156,7 @@ $b=[Text.Encoding]::UTF8.GetBytes('{"id":2,"method":"Browser.close"}');try{$bws.
 '''
 
 
-def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_port=CDP_PORT, app_port=SERVER_PORT):
+def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_port=CDP_PORT, app_port=SERVER_PORT, mobile=False, height=1000):
     """앱(serve_local, 8765)을 폭별로 열어 점검 식을 실행하고 전체 페이지를 캡처한다. 고유 임시 프로필·외부 차단·자기 프로세스만 정리."""
     run_id = time.strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8]
     log = {'run_id': run_id, 'expr': f'appcheck {expr_path.name} {widths}', 'started': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
@@ -164,7 +165,7 @@ def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_p
     profile_name = PROFILE_PREFIX + run_id
     profile_win, profile_wsl = TEMP_ROOT_WIN + '\\' + profile_name, TEMP_ROOT_WSL / profile_name
     out_dir.mkdir(parents=True, exist_ok=True)
-    ps = (APP_TEMPLATE.replace('__EXPR__', winpath(expr_path)).replace('__OUTDIR__', winpath(out_dir)).replace('__CDP__', str(cdp_port))
+    ps = (APP_TEMPLATE.replace('__MOBILE__', 'true' if mobile else 'false').replace('__HEIGHT__', str(int(height))).replace('__EXPR__', winpath(expr_path)).replace('__OUTDIR__', winpath(out_dir)).replace('__CDP__', str(cdp_port))
           .replace('__PORT__', str(app_port)).replace('__RUNID__', run_id).replace('__WIDTHS__', ','.join(map(str, widths))))
     server = chrome = None
     try:
@@ -394,6 +395,8 @@ def main():
     ap.add_argument('--check-script', default='tests/app_board_check.js', help='appcheck: 실행할 점검 식 파일')
     ap.add_argument('--check-arg', default='', help='appcheck: 점검 식의 __CHECK_ARG__ 자리에 넣을 JSON 값')
     ap.add_argument('--widths', default='1440,900,480', help='appcheck: 폭 목록')
+    ap.add_argument('--mobile', action='store_true', help='appcheck: 모바일·터치 에뮬레이션(pointer:coarse 확인용, #27)')
+    ap.add_argument('--height', type=int, default=1000, help='appcheck: 뷰포트 높이(기본 1000, #27 비교 배치 확인은 844)')
     ap.add_argument('--region', default='', help='feats: 상체 측정 영역 박스 비율 x0,x1,y0,y1(기본 .25,.75,.18,.48)')
     ap.add_argument('--server-port', type=int, default=SERVER_PORT, help='serve_local 기반 측정 모드의 서버 포트(기본 8765)')
     ap.add_argument('--app-port', type=int, default=SERVER_PORT, help='appcheck: 점검용 앱 서버 포트(8765를 사용자 앱이 쓰고 있을 때 다른 포트)')
@@ -418,7 +421,7 @@ def main():
             gen = Path(a.out).resolve() / 'check-expr.js'
             gen.write_text(expr.read_text(encoding='utf-8').replace('__CHECK_ARG__', a.check_arg), encoding='utf-8')
             expr = gen
-        log = run_app_check(expr, Path(a.out).resolve(), widths=tuple(int(w) for w in a.widths.split(',')), cdp_port=a.cdp_port, app_port=a.app_port)
+        log = run_app_check(expr, Path(a.out).resolve(), widths=tuple(int(w) for w in a.widths.split(',')), cdp_port=a.cdp_port, app_port=a.app_port, mobile=a.mobile, height=a.height)
         print(json.dumps(log, ensure_ascii=False))
         for f in sorted(Path(a.out).glob('check-*.json')):
             msg = json.loads(f.read_text(encoding='utf-8'))
