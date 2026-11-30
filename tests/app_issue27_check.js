@@ -70,13 +70,16 @@
       const V2 = R(v), P2 = R($('pitch'));
       out.p13.bothInViewport = V2.y >= 0 && P2.y >= 0 && V2.b <= innerHeight && P2.b <= innerHeight;
       window.scrollTo(0, 0);
-      // P1-6: 조작 요소 클릭 영역(체크박스·라디오는 라벨 포함)
+      // P1-6: 조작 요소 클릭 영역(체크박스·라디오는 라벨 포함). 2회차부터 세부 이동·표시 레이어는 접혀 있으므로 펼친 뒤 잰다
+      for (const id of ['fine-seek', 'layer-panel']) if ($(id)) $(id).open = true;
+      await sleep(150);
       const ctl = [...document.querySelectorAll('button, select, input, a[href], summary, [role=button]')].filter(vis);
       const area = el => { const lab = (el.type === 'checkbox' || el.type === 'radio') && el.closest('label'); return R(lab || el); };
       const small = ctl.map(el => ({id: el.id || el.tagName.toLowerCase() + ':' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 16), a: area(el)})).filter(x => x.a.w < 24 || x.a.h < 24);
       const main = ['play', 'back', 'forward', 'back-small', 'forward-small', 'back-10', 'forward-10', 'seek', 'quarter', 'speed', 'ab-set-a', 'ab-set-b', 'ab-toggle', 'ab-clear', 'field-balltrack', 'auto-enabled', 'auto-team', 'field-speed'];
-      const mainH = Object.fromEntries(main.map(id => [id, area($(id))?.h]));
-      out.p16 = {controls: ctl.length, under24: small, mainHeights: mainH, mainUnder44: Object.entries(mainH).filter(([, h]) => h < 44).map(([k]) => k)};
+      const mainH = Object.fromEntries(main.map(id => [id, vis($(id)) ? area($(id))?.h : null]));   // 숨긴 조작(2회차: 구간 해제는 구간이 있을 때만)은 null
+      out.p16 = {controls: ctl.length, under24: small, mainHeights: mainH, mainUnder44: Object.entries(mainH).filter(([, h]) => h !== null && h < 44).map(([k]) => k)};
+      for (const id of ['fine-seek', 'layer-panel']) if ($(id)) $(id).open = false;
       // P0-2: 마지막 쿼터·시각을 남긴다(다음 폭 = 새로고침에서 확인)
       await switchQ(ARG.endQ); await seekApp(ARG.endT); await v.play(); await sleep(2600); v.pause(); await sleep(300);
       out.end = {quarter: +$('quarter').value, t: +v.currentTime.toFixed(2), stored: JSON.parse(localStorage.getItem('lollolfc-local-mvp-v1:pos') || 'null')};

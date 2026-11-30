@@ -1,4 +1,4 @@
-import {freshProject,frameAt,putFrame,makeTactic,History,clone,clamp,stamp,validateProject,cameraAt} from './model.mjs';
+import {freshProject,frameAt,putFrame,makeTactic,History,clone,clamp,stamp,validateProject} from './model.mjs';
 import {shortcutFor,suppressSpaceKeyup,seekTarget} from './shortcuts.mjs';
 import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget,loopLabel} from './ab_loop.mjs';
 import {createAutoOverlay} from './auto_overlay.mjs';
@@ -34,8 +34,8 @@ function storage(){
 function mutate(action){const before=clone(project);try{action();project=validateProject(project,videos);history.push(before);storage();renderAll();}catch(error){project=before;notice(error.message,true);}}
 function setPositions(next){mutate(()=>{if(mode==='tactics'){if(!tactic())throw Error('먼저 작전을 만들어 주세요.');tactic().positions=clone(next);}else putFrame(qdata(),now(),next);});}
 function setMode(next){
- if(next==='tactics'&&!tactic()){notice('현재 분석 배치에서 작전을 만들거나 저장된 작전을 선택해 주세요.');return;}
  mode=next;video.pause();pending=null;arrowStart=null;selected='';renderAll();
+ if(next==='tactics'&&!tactic())notice('작전 패널에서 \'현재 배치로 작전 만들기\'를 누르거나 저장된 작전을 골라 주세요.');
 }
 function seek(time){if(mode==='tactics'){notice('작전의 기준 영상은 고정됩니다. 영상 분석 모드에서 시각을 바꿔 주세요.');return;}const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;video.currentTime=Math.max(0,Math.min(duration,Number(time)||0));selected='';pending=null;renderAll();} // #27 P1-4: 이동은 재생/정지 상태를 바꾸지 않는다(버튼·키·타임라인 같은 동작)
 function clearSceneForm(){editingScene=null;$('scene-title').value='';$('scene-note').value='';$('save-scene').textContent='장면 저장';$('scene-anchor').textContent='현재 영상 시각에 저장';}
@@ -53,14 +53,6 @@ function point(event){const rect=$('pitch').getBoundingClientRect();return {x:Ma
 function moveSelected(dx,dy){if(!selected)return;video.pause();const next=positions(),p=next.find(p=>p.id===selected);if(!p)return;if(p.predicted){notice('예상 위치는 직접 수정할 수 없습니다. 현재 영상 시각의 실제 위치를 먼저 기록해 주세요.',true);return;}p.x=clamp(p.x+dx);p.y=clamp(p.y+dy);setPositions(next);}
 function renderBoard(){
  const current=positions(),observed=mode==='tactics'?false:frame().kind!=='empty',predicted=current.some(position=>position.predicted);const status=mode==='tactics'?`가상 작전 · 기준 ${format(tactic()?.anchor)}`:predicted?`실제 기록 + 예상 보간 · ${format(now())}`:observed?`실제 분석 기록 · ${format(now())}`:'이 시각 기록 없음';
- const cameraView=cameraAt(qdata(),now()),cam=cameraView;
- const left=Math.max(0,cam.x-cam.width/2)*100, right=Math.min(1,cam.x+cam.width/2)*100, top=Math.max(0,cam.y-cam.height/2)*100, bottom=Math.min(1,cam.y+cam.height/2)*100;
- $('camera-mask').classList.toggle('disabled',!cam.enabled);$('camera-frame').style.left=left+'%';$('camera-frame').style.top=top+'%';$('camera-frame').style.width=(right-left)+'%';$('camera-frame').style.height=(bottom-top)+'%';
- $('camera-position').style.left=(cam.x*100)+'%';$('camera-position').style.top=(cam.y*100)+'%';
- $('camera-mask').querySelector('.mask-top').style.height=top+'%';$('camera-mask').querySelector('.mask-bottom').style.height=(100-bottom)+'%';$('camera-mask').querySelector('.mask-left').style.cssText=`top:${top}%;bottom:${100-bottom}%;width:${left}%`;$('camera-mask').querySelector('.mask-right').style.cssText=`top:${top}%;bottom:${100-bottom}%;width:${100-right}%;right:0`;
- for(const [id,value] of [['camera-x',cam.x],['camera-y',cam.y],['camera-width',cam.width],['camera-height',cam.height]])if(document.activeElement!==$(id))$(id).value=value;
- $('camera-toggle').textContent=cam.enabled?'범위 음영 끄기':'범위 음영 켜기';
- $('camera-status').textContent=cameraView.kind==='recorded'?`영상 ${format(cameraView.time)}에 기록된 범위`:'이 쿼터 기본 범위';
  $('board-status').textContent=status;$('pitch-empty').hidden=!!current.length;$('tokens').replaceChildren();
  for(const p of current){const button=document.createElement('button');const motion=p.team==='ball'?{heading:null,speed:null}:motionFor(p.id,now());const heading=p.heading??motion.heading,gaze=p.gaze??heading;button.className='token '+p.team+(p.predicted?' predicted':'');button.type='button';button.dataset.uid=p.id;button.style.left=p.x*100+'%';button.style.top=p.y*100+'%';button.title=p.predicted?'예상 위치 · 앞뒤 분석 기록으로 보간됨':`실제 분석 기록${motion.speed==null?'':` · 속도 ${motion.speed.toFixed(3)} 필드/초`}`;button.setAttribute('aria-label',`${p.predicted?'예상 위치 ':''}${p.team==='home'?'A팀':p.team==='away'?'B팀':'공'} ${p.team==='ball'?'':p.number+'번'}`);button.setAttribute('aria-pressed',String(p.id===selected));if(p.team!=='ball'&&heading!=null){button.style.setProperty('--heading',`${heading}deg`);button.style.setProperty('--gaze',`${gaze??heading}deg`);const direction=document.createElement('i');direction.className='direction-line';const gazeCone=document.createElement('i');gazeCone.className='gaze-cone';button.append(direction,gazeCone);}const label=document.createElement('span');label.className='token-label';label.textContent=p.predicted?'~'+p.number:p.number;button.append(label);$('tokens').append(button);}
  $('arrow-lines').replaceChildren();if(mode==='tactics')for(const a of tactic()?.arrows||[]){const line=document.createElementNS('http://www.w3.org/2000/svg','line');for(const key of ['x1','y1','x2','y2'])line.setAttribute(key,String(a[key]*100));$('arrow-lines').append(line);}
@@ -85,7 +77,7 @@ function renderTactics(){
  if(document.activeElement!==$('tactic-name'))$('tactic-name').value=tactic()?.name||'';
  $('tactic-anchor').textContent=tactic()?`${quarter}Q ${format(tactic().anchor)}에서 복제 · 분석 원본 보존`:'분석 배치를 복제하면 원본과 분리된 작전이 생깁니다.';
  for(const id of ['sync-tactic','rename-tactic','draw-arrow','clear-arrows','delete-tactic'])$(id).disabled=!tactic()||mode!=='tactics';
- $('create-tactic').disabled=mode!=='analysis'||!positions().length;
+ $('create-tactic').disabled=!frame().positions.length; // #27 2회차: 작전 패널은 작전 구상 모드에만 보이므로 그 모드에서도 분석 배치로 만든다
 }
 function renderTime(){const t=video.currentTime||0;$('clock').textContent=format(t);$('timeline').value=t;if(document.activeElement!==$('time-input'))$('time-input').value=t.toFixed(2);}
 let autoOverlay=null;
@@ -94,8 +86,9 @@ function renderAll(){
  renderTime();renderBoard();renderScenes();renderRecords();renderTactics();
  $('pitch').classList.toggle('view-3d',viewMode==='3d');$('view-2d').setAttribute('aria-pressed',String(viewMode==='2d'));$('view-3d').setAttribute('aria-pressed',String(viewMode==='3d'));
  $('pitch').style.setProperty('--view-tilt',`${view3d.tilt}deg`);$('pitch').style.setProperty('--view-yaw',`${view3d.yaw}deg`);$('pitch').style.setProperty('--view-zoom',view3d.zoom);$('view-tilt').value=view3d.tilt;$('view-yaw').value=view3d.yaw;$('view-zoom').value=view3d.zoom;
+ document.body.dataset.mode=mode;document.body.dataset.view=viewMode; // #27 2회차: 모드·보기별 패널(styles.css)
  $('analysis-mode').setAttribute('aria-pressed',String(mode==='analysis'));$('tactics-mode').setAttribute('aria-pressed',String(mode==='tactics'));
- for(const id of ['play','timeline','speed','quarter','time-input','seek','example','back','forward','back-small','forward-small'])$(id).disabled=mode==='tactics';
+ for(const id of ['play','timeline','speed','quarter','time-input','seek','back','forward','back-small','forward-small','back-10','forward-10'])$(id).disabled=mode==='tactics';
  video.controls=mode!=='tactics'; // 브라우저 기본 컨트롤도 작전 구상 모드에서는 끈다(기준 영상 시각 고정)
  $('undo').disabled=!history.past.length;$('redo').disabled=!history.future.length;
  $('play').textContent=video.paused?'재생':'일시정지';
@@ -105,7 +98,7 @@ function renderAll(){
 let ab=AB_EMPTY,abWatching=false;
 function renderLoop(){const c=canLoop(ab),off=mode==='tactics',t=$('ab-toggle');$('ab-status').textContent=loopLabel(ab,format);$('ab-status').classList.toggle('on',ab.on);
  t.setAttribute('aria-pressed',String(ab.on));t.disabled=off||(!ab.on&&!c.ok);t.title=off?'작전 구상 모드에서는 쓸 수 없습니다.':ab.on?'반복 끄기(현재 위치부터 계속 재생)':c.ok?'B에 닿으면 A로 돌아가 반복':c.reason;
- for(const id of ['ab-set-a','ab-set-b'])$(id).disabled=off;$('ab-clear').disabled=off||(ab.a===null&&ab.b===null);}
+ for(const id of ['ab-set-a','ab-set-b'])$(id).disabled=off;$('ab-clear').disabled=off||(ab.a===null&&ab.b===null);$('ab-clear').hidden=ab.a===null&&ab.b===null;} // #27 2회차: 지울 구간이 있을 때만 보임
 function applyLoop(r){ab=r.state;if(r.message)notice(r.message,!r.ok);renderLoop();watchLoop();}
 // 일반 seek()는 일시정지·선택 해제를 하므로 쓰지 않는다. 위치만 A로 옮기고 재생 상태는 그대로 둔다(seeked → renderAll로 작전판도 같은 장면).
 function checkLoop(t,opts){if(mode==='tactics')return false;const to=loopTarget(ab,t,opts);if(to===null)return false;video.currentTime=to;return true;}
@@ -130,7 +123,7 @@ $('play').onclick=togglePlay;$('speed').onchange=e=>{const r=Number(e.target.val
 video.addEventListener('ratechange',()=>{const sel=$('speed'),r=video.playbackRate;if(!Number.isFinite(r)||r<=0)return;if(video.defaultPlaybackRate!==r)video.defaultPlaybackRate=r;let opt=[...sel.options].find(o=>Math.abs(Number(o.value)-r)<1e-6);if(!opt){opt=new Option(r+'×',String(r));opt.dataset.native='1';sel.append(opt);[...sel.options].sort((a,b)=>Number(a.value)-Number(b.value)).forEach(o=>sel.append(o));}sel.value=opt.value;});
 for(const [id,delta] of [['back',-.5],['forward',.5],['back-small',-.04],['forward-small',.04]])$(id).onclick=()=>seek(video.currentTime+delta);
 $('back-10').onclick=()=>seekBy(-10);$('forward-10').onclick=()=>seekBy(10); // #27 P1-4: ±10초 버튼(←/→ 단축키와 같은 동작)
-$('timeline').oninput=e=>seek(e.target.value);$('seek').onclick=()=>seek($('time-input').value);$('example').onclick=()=>loadQuarter(1,30);
+$('timeline').oninput=e=>seek(e.target.value);$('seek').onclick=()=>seek($('time-input').value);
 $('analysis-mode').onclick=()=>setMode('analysis');$('tactics-mode').onclick=()=>setMode('tactics');
 $('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
 const set3dPreset=(preset,tilt,yaw,zoom)=>{view3d={preset,tilt,yaw,zoom};viewMode='3d';storage();renderAll();};$('view-top').onclick=()=>set3dPreset('top',0,0,.96);$('view-quarter').onclick=()=>set3dPreset('quarter',52,-4,.92);$('view-side').onclick=()=>set3dPreset('side',78,0,.9);
@@ -161,10 +154,6 @@ document.addEventListener('keydown',e=>{if(e.target===video&&runShortcut(e))e.st
 document.addEventListener('keyup',e=>{if(e.target===video&&suppressSpaceKeyup(e)){e.preventDefault();e.stopPropagation();}},true);
 document.addEventListener('keydown',e=>{runShortcut(e);});
 document.addEventListener('keyup',e=>{if(suppressSpaceKeyup(e))e.preventDefault();});
-function cameraTarget(){const current=cameraAt(qdata(),now());return qdata().cameraFrames?.find(frame=>Math.abs(frame.time-now())<.021)||qdata().camera;}
-for(const [id,key] of [['camera-x','x'],['camera-y','y'],['camera-width','width'],['camera-height','height']])$(id).oninput=e=>mutate(()=>{Object.assign(cameraTarget(),{[key]:Number(e.target.value)});});
-$('camera-toggle').onclick=()=>mutate(()=>{cameraTarget().enabled=!cameraAt(qdata(),now()).enabled;});
-$('camera-record').onclick=()=>mutate(()=>{const view=cameraAt(qdata(),now()),next={time:stamp(now()),enabled:view.enabled,x:view.x,y:view.y,width:view.width,height:view.height};qdata().cameraFrames=(qdata().cameraFrames||[]).filter(frame=>Math.abs(frame.time-next.time)>=.021);qdata().cameraFrames.push(next);qdata().cameraFrames.sort((a,b)=>a.time-b.time);});
 for(const [id,dx,dy] of [['move-left',-.01,0],['move-up',0,-.01],['move-down',0,.01],['move-right',.01,0]])$(id).onclick=()=>moveSelected(dx,dy);
 $('delete-token').onclick=()=>{const next=positions().filter(p=>p.id!==selected);selected='';setPositions(next);};
 $('previous-frame').onclick=()=>{const previous=[...qdata().frames].filter(f=>f.time<now()-.021).at(-1);if(previous)seek(previous.time);};$('next-frame').onclick=()=>{const next=qdata().frames.find(f=>f.time>now()+.021);if(next)seek(next.time);};
@@ -175,7 +164,7 @@ $('copy-frame').onclick=()=>{const previous=[...qdata().frames].reverse().find(f
 $('delete-frame').onclick=()=>{mutate(()=>{qdata().frames=qdata().frames.filter(f=>Math.abs(f.time-now())>=.021);});};
 for(const id of ['undo','redo'])$(id).onclick=()=>{const next=history[id](project);if(next){project=next;if(!tactic()){mode='analysis';tacticId='';}selected='';storage();renderAll();notice(id==='undo'?'이전 편집으로 되돌렸습니다.':'편집을 다시 적용했습니다.');}};
 $('scene-form').onsubmit=e=>{e.preventDefault();const title=$('scene-title').value.trim();if(!title){notice('장면 이름을 입력해 주세요.',true);return;}const note=$('scene-note').value,tag=$('scene-tag').value,old=qdata().scenes.find(s=>s.id===editingScene);mutate(()=>{if(old)Object.assign(old,{title,note,tag});else qdata().scenes.push({id:uid(),time:now(),title,note,tag});});clearSceneForm();notice('장면을 저장했습니다.');};$('new-scene').onclick=clearSceneForm;
-$('create-tactic').onclick=()=>{video.pause();const nextId=uid();mutate(()=>makeTactic(qdata(),now(),positions(),`작전 ${qdata().tactics.length+1}`,nextId));if(qdata().tactics.some(t=>t.id===nextId)){tacticId=nextId;setMode('tactics');notice('분석 원본과 분리된 가상 작전입니다.');}};
+$('create-tactic').onclick=()=>{video.pause();const nextId=uid();mutate(()=>makeTactic(qdata(),now(),frame().positions,`작전 ${qdata().tactics.length+1}`,nextId));if(qdata().tactics.some(t=>t.id===nextId)){tacticId=nextId;setMode('tactics');notice('분석 원본과 분리된 가상 작전입니다.');}};
 $('sync-tactic').onclick=()=>{const target=tactic();if(!target)return;const source=frameAt(qdata(),target.anchor);if(source.kind==='empty'){notice(`${format(target.anchor)}에 저장된 영상 분석 위치가 없습니다. 먼저 영상 분석 모드에서 위치를 기록해 주세요.`,true);return;}mutate(()=>{target.positions=clone(source.positions);});notice('영상 분석 위치를 작전판에 동일하게 반영했습니다. 예상 보간 위치는 음영으로 유지됩니다.');};
 $('tactic-select').onchange=e=>{tacticId=e.target.value;const t=tactic();if(t){mode='analysis';seek(t.anchor);setMode('tactics');}else setMode('analysis');};
 $('rename-tactic').onclick=()=>{const name=$('tactic-name').value.trim();if(!name){notice('작전 이름을 입력해 주세요.',true);return;}mutate(()=>tactic().name=name);};
