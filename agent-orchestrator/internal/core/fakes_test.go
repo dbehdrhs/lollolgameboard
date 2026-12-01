@@ -30,6 +30,8 @@ type fakeRig struct {
 	rows        map[string]*fakeRow
 	createCalls []string // ids, in call order
 	inserts     int
+	sends       []string // #35: "session|message" for rig send
+	sendFail    bool
 	// behaviors (consumed per create call)
 	dropBeforeCommit int           // return timeout-like unknown, NOT committed
 	loseAfterCommit  int           // commit, then return unknown
@@ -57,6 +59,15 @@ func flagMap(args []string) map[string]string {
 }
 
 func (f *fakeRig) Run(ctx context.Context, args []string, stdin []byte) ([]byte, []byte, int, error) {
+	if len(args) == 3 && args[0] == "send" { // #35
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.sendFail {
+			return nil, []byte("session not found"), 1, nil
+		}
+		f.sends = append(f.sends, args[1]+"|"+args[2])
+		return []byte("sent"), nil, 0, nil
+	}
 	if len(args) < 2 || args[0] != "queue" {
 		return nil, []byte("bad args"), 1, nil
 	}
@@ -149,12 +160,56 @@ type fakeGH struct {
 	hiddenComments map[int64]bool
 	hiddenEvents   map[int64]bool
 	staleList      map[int][]string // #24 v4: the list shows old labels (list → events race)
+
+	// #35: closed issues (keep their labels; ListReady skips them like GitHub's state=open).
+	closed      map[int]ghclient.Issue
+	closedCalls int
+	closedErr   error
+}
+
+// close marks issue n closed (labels kept) at t with reason/by.
+func (g *fakeGH) close(n int, t time.Time, reason, by string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed == nil {
+		g.closed = map[int]ghclient.Issue{}
+	}
+	for _, iss := range g.issues["acme/board"] {
+		if iss.Number == n {
+			iss.State, iss.ClosedAt, iss.StateReason, iss.ClosedBy, iss.UpdatedAt = "closed", t, reason, by, t
+			g.closed[n] = iss
+		}
+	}
+}
+
+// reopen removes the closure.
+func (g *fakeGH) reopen(n int) { g.mu.Lock(); defer g.mu.Unlock(); delete(g.closed, n) }
+
+// ListClosed: closed issues updated since (no closed_by, like the list API).
+func (g *fakeGH) ListClosed(ctx context.Context, owner, repo string, since time.Time) ([]ghclient.Issue, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.closedCalls++
+	if g.closedErr != nil {
+		return nil, g.closedErr
+	}
+	var out []ghclient.Issue
+	for _, iss := range g.closed {
+		if iss.Owner+"/"+iss.Repo == owner+"/"+repo && !iss.UpdatedAt.Before(since) {
+			iss.ClosedBy = ""
+			out = append(out, iss)
+		}
+	}
+	return out, nil
 }
 
 // GetIssue returns the current issue (any labels), like GET /issues/N.
 func (g *fakeGH) GetIssue(ctx context.Context, owner, repo string, number int) (ghclient.Issue, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if c, ok := g.closed[number]; ok {
+		return c, nil
+	}
 	for _, iss := range g.issues[owner+"/"+repo] {
 		if iss.Number == number {
 			iss.Labels = append([]string(nil), iss.Labels...)
@@ -213,6 +268,9 @@ func (g *fakeGH) ListReady(ctx context.Context, owner, repo, label string) ([]gh
 	}
 	var out []ghclient.Issue
 	for _, iss := range g.issues[owner+"/"+repo] {
+		if _, closed := g.closed[iss.Number]; closed {
+			continue // GitHub's state=open
+		}
 		if st, ok := g.staleList[iss.Number]; ok {
 			iss.Labels = st
 		}

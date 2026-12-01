@@ -172,6 +172,20 @@ func (c Client) Show(ctx context.Context, id string) Result {
 	return classify(out, errb, code, err)
 }
 
+// Send types one line into a seat's terminal (`rig send <session> <message>`,
+// #35 closure notice). It is not a queue verb: success is exit code 0.
+func (c Client) Send(ctx context.Context, session, message string) (bool, string) {
+	out, errb, code, err := c.Runner.Run(ctx, []string{"send", session, message}, nil)
+	if err == nil && code == 0 {
+		return true, ""
+	}
+	d := snippet(errb, out)
+	if err != nil {
+		d = err.Error() + " " + d
+	}
+	return false, strings.TrimSpace(d)
+}
+
 func classify(out, errb []byte, code int, err error) Result {
 	detail := snippet(errb, out)
 	if err != nil {

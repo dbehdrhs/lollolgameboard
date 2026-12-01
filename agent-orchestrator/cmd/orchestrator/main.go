@@ -99,6 +99,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		Comments:     gh,
 		Events:       gh,
 		Issues:       gh,
+		Closed:       gh, // #35 closure notice
 		Rig:          rigq.Client{Runner: rigq.ExecRunner{Bin: cfg.RigBin, DropEnv: drop}},
 		Store:        store.Store{Dir: cfg.StateDir},
 		Log:          lg,
@@ -220,6 +221,9 @@ func printReport(w io.Writer, rep core.Report, dry bool) {
 	}
 	fmt.Fprintf(w, "fetched=%d dispatched=%d rounds=%d label_sync=%d unrouted=%d held=%d failed(total)=%d\n",
 		rep.Fetched, rep.Dispatched, rep.Rounds, rep.LabelSync, rep.Unrouted, rep.Held, rep.Failed)
+	if rep.Closures > 0 {
+		fmt.Fprintf(w, "closures_notified=%d\n", rep.Closures)
+	}
 }
 
 func dash(s string) string {
@@ -285,6 +289,19 @@ func cmdStatus(o *core.Orchestrator, args []string, stdout, stderr io.Writer) in
 		note := e.Reason
 		if note == "" {
 			note = e.LastError
+		}
+		if !e.ClosedAt.IsZero() { // #35
+			c := "closed:" + e.ClosedReason
+			if e.NotifiedClosedAt.Equal(e.ClosedAt) && !e.ClosedNotifiedAt.IsZero() {
+				c += " (notified " + e.ClosedNotifiedAt.Format("01-02 15:04Z") + ")"
+			} else {
+				c += " (notice pending)"
+			}
+			if note == "" {
+				note = c
+			} else {
+				note = c + "; " + note
+			}
 		}
 		if note == "" && e.Wait != "" {
 			note = "대기: " + e.Wait

@@ -61,6 +61,8 @@ type Orchestrator struct {
 	// (no write token configured).
 	Labels     ghclient.LabelWriter
 	labelReady bool
+	// Closed lists closed issues for the closure notice (#35). nil = off.
+	Closed ghclient.ClosedLister
 }
 
 // ErrSeatIdentity: running inside a managed seat whose identity differs
@@ -89,6 +91,7 @@ type Report struct {
 	Failed     int
 	Rounds     int    // automatic handoff rounds created this cycle
 	LabelSync  int    // READY → in-progress swaps this cycle
+	Closures   int    // closure notices sent this cycle (#35)
 	Plans      []Plan // dry-run decisions
 }
 
@@ -266,6 +269,9 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 		if _, dup := visible[key]; dup {
 			continue
 		}
+		if iss.State == "closed" { // #35: a closed issue never gets a round, whatever its labels
+			continue
+		}
 		d := Route(o.Cfg, iss)
 		visible[key] = d
 		visIss[key] = iss
@@ -372,6 +378,8 @@ func (o *Orchestrator) cycle(ctx context.Context) (Report, error) {
 	}
 
 	o.track(ctx, st)
+	// #35: closed tracked issues → one PM row (+ one line to the seat holding an open row).
+	rep.Closures = o.closures(ctx, st, visible, save)
 
 	// Rounds (#19): label sync for claimed rounds, then the next round for
 	// finished ones. Both only for dispatched entries.

@@ -109,6 +109,17 @@ type Entry struct {
 	// Wait explains why a dispatched issue gets no next round yet.
 	Wait string `json:"wait,omitempty"`
 
+	// #35 closure notice. ClosedAt/Reason/By describe the current closure
+	// (cleared when the issue is seen open+READY again). NotifiedClosedAt is
+	// the closed_at already noticed (once per closure); ClosedNoticeID is the
+	// PM row of that notice.
+	ClosedAt         time.Time `json:"closed_at,omitempty"`
+	ClosedReason     string    `json:"closed_reason,omitempty"`
+	ClosedBy         string    `json:"closed_by,omitempty"`
+	NotifiedClosedAt time.Time `json:"notified_closed_at,omitempty"`
+	ClosedNotifiedAt time.Time `json:"closed_notified_at,omitempty"`
+	ClosedNoticeID   string    `json:"closed_notice_id,omitempty"`
+
 	FirstSeen    time.Time `json:"first_seen"`
 	UpdatedAt    time.Time `json:"updated_at"`
 	DispatchedAt time.Time `json:"dispatched_at,omitempty"`

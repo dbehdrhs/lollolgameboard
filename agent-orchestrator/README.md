@@ -82,6 +82,16 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $GO build -trimpath -o bin/orchestrator.ne
 - 가장 최근에 붙은 역할 라벨이 지금 라벨과 다르면(사건이 라벨보다 먼저 보이는 등) 이번 폴링은 보류한다(`대기: 라벨 변경 반영 대기`).
 - v2 인계 댓글의 `to=`가 지금 역할과 같으면 회차 ID는 `-h{댓글ID}`다. 다르면, 그 댓글 뒤에 트리거 라벨 사건이 있을 때만 지금 라벨을 따르고, 아니면 기다린다(#19와 같음, `대기: 인계 대상≠역할 라벨`). 그 밖에는 가장 최근 트리거 사건 `-e{사건ID}`다.
 - **멈추려면 READY를 떼거나 이슈를 닫는다.** 큐에서 row를 취소해도 READY가 있고 그 뒤 트리거가 있으면 다시 배정될 수 있다.
+- **닫힘 알림(#35)**: 이미 row가 있었던 이슈가 GitHub에서 닫히면, 매 폴링의 닫힌 이슈 목록 한 번(`state=closed&sort=updated&since=…`, 저장소마다 1회)으로 알아챈다.
+  - PM 좌석(`role_label_seats`의 `agent:pm`)에 row를 **닫힘마다 한 번만** 만든다.
+    - 요약: `GH #N 닫힘(completed|not_planned) → push·정리`
+    - 본문: 제목, 닫은 사람·시각, 이유, 마지막 역할 라벨, 열린 row
+    - row id는 이슈와 `closed_at`에서 나온다. 그래서 같은 닫힘이 두 번 알려지지 않는다.
+  - 그 이슈의 row가 아직 열려 있으면 담당 좌석에 `rig send`로 한 줄 알린다. row는 취소하지 않는다.
+  - 다시 열었다가 다시 닫으면 새 닫힘으로 다시 한 번 알린다. 다시 열린 사실만으로 회차를 만들지는 않는다(v4.1 규칙 그대로).
+  - 닫힌 이슈에는 READY나 역할 라벨이 남아 있어도 회차를 만들지 않는다.
+  - `status`의 NOTE에 `closed:<이유> (notified <시각>)`가 보인다. 로그 이벤트는 `issue_closed`, `closed_notified`, `closed_seat_notified`, `issue_reopened`, `closed_list_failed`다.
+  - GitHub은 읽기만 한다.
 - **쓰기 토큰(`write_token_env`)을 켜 두기를 권한다.** 좌석이 착수하면 READY가 progress로 바뀌어, 끝난 이슈가 READY 목록에서 빠진다.
 - 예: #22처럼 `needs-user` 해제 → `agent:pm` → 2초 뒤 댓글 → PM 회차 1개. dev 끝 → `agent:reviewer`+READY → reviewer 회차.
 

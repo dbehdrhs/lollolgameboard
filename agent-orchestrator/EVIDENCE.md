@@ -401,3 +401,55 @@ rounds19 회귀(`review/rerun19-v4-diff-*.txt`): a, c~g는 문구와 GET 수만 
 - rounds19 회귀(`review/rerun19-v41-diff-*.txt`): v4와 같다. b #1(canceled 뒤 v2 → 회차)만 다르다.
 - 리허설(`rehearsal-v41.txt`, 운영 state 새 사본 sha256 13c4216d…): #22 → pm-lead **1건**이 첫 실행에서 바로 생긴다. 두 번째 실행은 0, 나머지도 0이다.
 - 산출물: `bin/orchestrator.new` sha256 `e9c3bbe7000fc12dfe1b5894a551b2faf81ec0b2f94fd44b4ea96c473a71ad96`, md5 `94e04e8a09538d83bb22f12bf221e08a`.
+
+
+## #35 진행 중 이슈가 닫히면 PM과 담당 좌석에 알림 (2026-12-02, dev)
+- 변경
+  - `internal/core/closed.go`(새 파일)
+  - `internal/core/core.go`: 회차 뒤 `closures` 호출. ListReady 결과의 `state=closed`는 건너뛴다(방어).
+  - `internal/ghclient/ghclient.go`: `ListClosed`, 닫힘 필드 `state_reason`·`closed_at`·`closed_by`
+  - `internal/rigq/rigq.go`: `Send`(`rig send`)
+  - `internal/store/store.go`: 닫힘 필드
+  - `cmd/orchestrator/main.go`: 연결, status NOTE, `closures_notified=N`
+  - 설정 변경은 없다. PM 좌석은 기존 `role_label_seats["agent:pm"]`을 쓴다.
+- **v4.1 배정 규칙은 손대지 않았다**(라벨 트리거, 60초 유예, `pending_ready`, redispatch 가드).
+- 폴링 요청 증가: 추적 중인 이슈(row가 있었고 이번 폴링에 열린 READY로 안 보인 것)가 있을 때만 저장소마다 목록 1회 늘어난다. 새 닫힘을 찾았을 때만 이슈 1건을 더 읽는다(`closed_by`).
+
+### 시험 (Go 1.27.4, `/tmp/lollolfc-ux-go-t9mzypf4`, 캐시는 /tmp, `GOPROXY=off`)
+- `gofmt -l .`: 출력 없음
+- `go vet ./...`: 출력 없음
+- `go test ./...`: 8개 패키지 모두 ok. 기존 v4.1 회귀(`rounds24_test.go`, #24 결함 재현)를 포함한다.
+- `go test -race`: 이 환경은 cgo가 없어 실행하지 못했다(`-race requires cgo`).
+- 새 단위 시험(`internal/core/closed_test.go`)
+
+| 시험 | 확인 |
+|---|---|
+| `TestClosedIssueNotifiesPMOnceAndSeatOnce` | 닫힘 → PM row 1(본문: 제목·이유·닫은 사람·역할 라벨·열린 row), 담당 좌석 알림 1, 좌석 row 상태 그대로. 같은 닫힘 재폴링 2회 → 0 |
+| `TestReopenAndCloseAgainIsANewClosure` | 다시 열림만으로는 row 없음. 다시 닫으면 PM row 1개 더(`not_planned`) |
+| `TestNotPlannedAndFinishedRowNoSeatNotice` | `not_planned` 구분. 끝난 row면 좌석 알림 없음, '열린 row: 없음' |
+| `TestClosedIssueWithReadyAndRoleLabelGetsNoRound` | 닫힌 이슈에 READY·`agent:pm`이 남아도 회차·row 없음. 목록이 `state=closed`를 섞어 줘도 없음 |
+| `TestClosedListFailureRetriesAndPMCreateFailureKeepsOneRow` | 목록 실패·PM row 거절 → 알림 안 함으로 남고 다음 폴링에 같은 id로 다시 → row 1, 좌석 알림 1 |
+| `TestClosureOffWithoutLister` | `Closed`가 nil이면 예전 동작 |
+
+- `internal/ghclient` `TestListClosedParamsAndClosureFields`: `state=closed&sort=updated&direction=desc&since=…`(UTC), PR 제외, 닫힘 필드 읽기
+
+### 실제 GitHub dry-run (임시 상태·가짜 rig, 실제 큐·좌석·운영 상태 변경 없음)
+- 준비: 새 실행 파일을 임시 폴더에 빌드했다(`bin/` 아님).
+  - 설정: 임시 `config.json`. 읽기 토큰만 쓰고 쓰기 토큰은 비웠다.
+  - `rig_bin` = 호출을 기록만 하는 가짜 스크립트
+  - `state.json`: #25(실제로 닫힘, 12-01 21:27:35Z)에 열린 dev row가 있는 것처럼 둔 임시 상태
+- 1회차: `closures_notified=1`
+  - 가짜 rig 호출: `queue create --id qitem-gh-dbehdrhs-lollolgameboard-ae7340592f-25-closed1796160455 --destination pm-lead@lollolfc --summary "GH #25 닫힘(completed) → push·정리"`
+  - 본문: 제목, 닫은 사람 dbehdrhs, 닫힘 시각, 열린 row
+  - `send dev-developer@lollolfc "[배정기] GH #25이 닫혔다(completed, 12-01 21:27Z). …"`
+- 2회차: 알림 없음(같은 닫힘)
+- `status` NOTE: `closed:completed (notified 12-01 22:23Z)`
+- 로그: `issue_closed`, `closed_seat_notified`, `closed_notified`
+- 결과 파일은 dev 임시 폴더에 두었다(저장소 밖).
+
+### 배포 (외부 조정자)
+- 실행 중인 배정기, 설정, 상태 파일은 dev가 바꾸지 않았다. 저장소 커밋만 했다.
+- 함께 배포할 것
+  - Codex 커밋 `c0c9450`(pm 도구 ux 지원)
+  - config의 `agent:ux` 매핑
+- 상태 파일은 새 필드만 늘었다(`omitempty`). 옛 상태 파일을 그대로 읽는다.

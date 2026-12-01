@@ -27,6 +27,12 @@ type Issue struct {
 	Assignees []string
 	UpdatedAt time.Time // informational only; never part of the idempotency key
 	State     string    // "open" | "closed" (GetIssue only; ListReady lists open issues)
+	// #35: closure details (closed issues only). StateReason is GitHub's
+	// state_reason ("completed", "not_planned", ...). ClosedBy is filled by
+	// GetIssue only; the issue list response does not carry it.
+	StateReason string
+	ClosedAt    time.Time
+	ClosedBy    string
 }
 
 // Lister is the interface the core depends on (fakeable in tests).
@@ -105,12 +111,43 @@ type apiIssue struct {
 	Assignee *struct {
 		Login string `json:"login"`
 	} `json:"assignee"`
+	StateReason *string    `json:"state_reason"`
+	ClosedAt    *time.Time `json:"closed_at"`
+	ClosedBy    *struct {
+		Login string `json:"login"`
+	} `json:"closed_by"`
 }
 
 var nextLinkRe = regexp.MustCompile(`<([^>]+)>\s*;\s*rel="next"`)
 
 // ListReady pages through open issues with the label, excluding pull requests.
 func (c *Client) ListReady(ctx context.Context, owner, repo, label string) ([]Issue, error) {
+	q := url.Values{}
+	q.Set("state", "open")
+	q.Set("labels", label)
+	return c.list(ctx, owner, repo, q)
+}
+
+// ClosedLister lists issues closed (updated) since a time (#35). One request
+// per repo per poll replaces a per-issue read for every tracked entry.
+type ClosedLister interface {
+	ListClosed(ctx context.Context, owner, repo string, since time.Time) ([]Issue, error)
+}
+
+// ListClosed pages through closed issues updated at or after since (GitHub's
+// `since` filters by updated_at), newest first, excluding pull requests.
+func (c *Client) ListClosed(ctx context.Context, owner, repo string, since time.Time) ([]Issue, error) {
+	q := url.Values{}
+	q.Set("state", "closed")
+	q.Set("sort", "updated")
+	q.Set("direction", "desc")
+	if !since.IsZero() {
+		q.Set("since", since.UTC().Format(time.RFC3339))
+	}
+	return c.list(ctx, owner, repo, q)
+}
+
+func (c *Client) list(ctx context.Context, owner, repo string, q url.Values) ([]Issue, error) {
 	per := c.PerPage
 	if per <= 0 {
 		per = 100
@@ -119,9 +156,6 @@ func (c *Client) ListReady(ctx context.Context, owner, repo, label string) ([]Is
 	if maxPages <= 0 {
 		maxPages = 50
 	}
-	q := url.Values{}
-	q.Set("state", "open")
-	q.Set("labels", label)
 	q.Set("per_page", fmt.Sprint(per))
 	base, err := url.Parse(strings.TrimRight(c.BaseURL, "/"))
 	if err != nil || base.Scheme == "" || base.Host == "" {
@@ -210,6 +244,15 @@ func (c *Client) get(ctx context.Context, base *url.URL, u string) ([]apiIssue, 
 func (it apiIssue) toIssue(owner, repo string) Issue {
 	iss := Issue{Owner: owner, Repo: repo, Number: it.Number, Title: it.Title,
 		HTMLURL: it.HTMLURL, UpdatedAt: it.UpdatedAt, State: it.State}
+	if it.StateReason != nil {
+		iss.StateReason = *it.StateReason
+	}
+	if it.ClosedAt != nil {
+		iss.ClosedAt = it.ClosedAt.UTC()
+	}
+	if it.ClosedBy != nil {
+		iss.ClosedBy = it.ClosedBy.Login
+	}
 	if it.Body != nil {
 		iss.Body = *it.Body
 	}

@@ -252,3 +252,32 @@ func TestGetIssue(t *testing.T) {
 		t.Fatalf("%+v %v", iss, err)
 	}
 }
+
+// #35: closed-issue listing parameters and closure fields.
+func TestListClosedParamsAndClosureFields(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		if r.URL.Path == "/repos/acme/board/issues/5" {
+			fmt.Fprint(w, `{"number":5,"state":"closed","state_reason":"not_planned","closed_at":"2026-12-02T01:10:00Z","closed_by":{"login":"owner-gh"},"labels":[{"name":"agent:dev"}]}`)
+			return
+		}
+		if q.Get("state") != "closed" || q.Get("sort") != "updated" || q.Get("direction") != "desc" || q.Get("since") != "2026-12-01T00:00:00Z" || q.Get("labels") != "" {
+			t.Errorf("bad request %s", r.URL)
+		}
+		fmt.Fprint(w, `[{"number":5,"state":"closed","state_reason":"completed","closed_at":"2026-12-02T01:10:00Z","closed_by":null,"labels":[{"name":"READY"}]},
+		               {"number":6,"state":"closed","pull_request":{"url":"x"}}]`)
+	}))
+	defer srv.Close()
+	c := &Client{BaseURL: srv.URL, Token: tok}
+	got, err := c.ListClosed(context.Background(), "acme", "board", time.Date(2026, 12, 1, 9, 0, 0, 0, time.FixedZone("KST", 9*3600)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].StateReason != "completed" || !got[0].ClosedAt.Equal(time.Date(2026, 12, 2, 1, 10, 0, 0, time.UTC)) || got[0].ClosedBy != "" {
+		t.Fatalf("%+v", got)
+	}
+	one, err := c.GetIssue(context.Background(), "acme", "board", 5)
+	if err != nil || one.ClosedBy != "owner-gh" || one.StateReason != "not_planned" || one.State != "closed" {
+		t.Fatalf("%+v %v", one, err)
+	}
+}
