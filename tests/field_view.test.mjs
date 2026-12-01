@@ -275,3 +275,12 @@ test('motionObjects uses the ball track when given and keeps players', () => {
   const plain = V.motionObjects(i => F.get(i) || null, 100, F.get(100));
   assert.equal(plain.find(o => o.k === 'b').X, 99);
 });
+
+test('ball track (#25 ft data): same row format, ft source kept on observations and interpolation', () => {
+  const ix = V.ballTrackIndex({params: {R0: 2.5}, rows: [[100, 0, 10, 20, 0, 'ft', 0.62], [105, 0, 11, 20, 0, 'b2t', 0.8], [110, 1, 12, 20, 3, 'gap', null], [115, 2, null, null, null, 'lost', null]]});
+  assert.deepEqual(V.trackBallAt(ix, 100), {k: 'b', X: 10, Y: 20, conf: 'obs', src: 'ft'});
+  const mid = V.trackBallAt(ix, 102);
+  assert.equal(mid.conf, 'obs'); assert.equal(mid.src, 'ft'); assert.ok(Math.abs(mid.X - 10.4) < 1e-9);
+  assert.equal(V.trackBallAt(ix, 110).conf, 'est');
+  assert.equal(V.trackBallAt(ix, 115).k, 'bu');
+});

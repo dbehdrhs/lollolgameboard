@@ -150,10 +150,16 @@ def run_scene(sc, rng, use_e=True, rng_e=None, use_e2=False):
                 continue
             pred, tau, ref = pr
             fr = byi[i]; cs = []
-            for r in E2.rois_for(pred, tau):
-                cs += S.detect(rng_e, fr, None, roi=(r['x'], r['y'], r['x'] + r['w'], r['y'] + r['h']))
             e_frames += 1
-            b = E2.accept(cs, pred, tau, ref, fr['boxes'])
+            if use_e2 == 'ft':   # #25 3단계: 학습 검출기(ft) 흉내. B 실측 재현율·음성 받아들임에 맞춘 가짜 검출(detect_ft)
+                from analysis import ball_ft as F
+                b = F.accept(detect_ft(rng_e, fr, pred, tau, ref, E2.rois_for(pred, tau), FT_CAL), pred, tau, ref, FT_CAL['thr'])
+                if b:
+                    b = {**b, 'bbox_px': [b['px'][0] - b['size'] / 2, b['px'][1] - b['size'] / 2, b['px'][0] + b['size'] / 2, b['px'][1] + b['size'] / 2]}
+            else:
+                for r in E2.rois_for(pred, tau):
+                    cs += S.detect(rng_e, fr, None, roi=(r['x'], r['y'], r['x'] + r['w'], r['y'] + r['h']))
+                b = E2.accept(cs, pred, tau, ref, fr['boxes'])
             if b:
                 c = to_cand(fr, b, 'E2')
                 if c:
@@ -161,6 +167,23 @@ def run_scene(sc, rng, use_e=True, rng_e=None, use_e2=False):
         if added:
             states = BT.track(frames_in + (extra if use_e else []), S.DIMS)
     return states, base_balls, e_frames
+
+
+FT_CAL = {'thr': 0.5, 'recall': 0.9, 'neg': 0.02}   # main()에서 analysis/work/issue25/ft/eval-ft2.json(B 재사용 측정)으로 덮어쓴다
+
+
+def detect_ft(rng, fr, pred, tau, ref, rois, cal):
+    """학습 검출기 흉내(예측 영역 안만): 공이 보이고 영역 안이면 cal['recall'] 확률로 하한 이상 후보(정답 근처),
+    그와 별개로 cal['neg'] 확률로 게이트 안 아무 곳에 하한 이상 가짜 후보(크기는 기준 크기 0.6–1.8배). B 가리기의 양성 재현율·음성 받아들임과 같은 뜻."""
+    out = []
+    inside = lambda p: any(r['x'] <= p[0] < r['x'] + r['w'] and r['y'] <= p[1] < r['y'] + r['h'] for r in rois)
+    if fr['seen'] and fr['px'] is not None and inside(fr['px']) and rng.random() < cal['recall']:
+        out.append({'score': rng.uniform(cal['thr'], 0.95), 'px': (fr['px'][0] + rng.gauss(0, 1.0), fr['px'][1] + rng.gauss(0, 1.0)),
+                    'size': fr['size'] * math.exp(rng.gauss(0, 0.15)), 'true': True})
+    if rng.random() < cal['neg']:
+        g = 30 + 150 * tau; a = rng.uniform(0, 2 * math.pi); d = g * math.sqrt(rng.random())
+        out.append({'score': rng.uniform(cal['thr'], 0.9), 'px': (pred[0] + d * math.cos(a), pred[1] + d * math.sin(a)), 'size': (ref or 8.0) * rng.uniform(0.6, 1.8), 'true': False})
+    return out
 
 
 def evaluate(scenes, seed=7, use_e=True, p=None, use_e2=False):
@@ -281,14 +304,21 @@ def main():
     t = time.time()
     scenes = S.make_scenes(a.scenes, a.seed)
     out = {'scenes': a.scenes, 'seed': a.seed, 'kinds': {k: sum(1 for s in scenes if s['kind'] == k) for k in S.TYPES}, 'det': S.DET, 'params': dict(BT.P)}
-    for label, use_e, use_e2 in (('noE', False, False), ('E', True, False), ('E2', False, True), ('E+E2', True, True)):
+    ft = ROOT / 'analysis/work/issue25/ft/eval-ft2.json'
+    variants = [('noE', False, False), ('E', True, False), ('E2', False, True), ('E+E2', True, True)]
+    if ft.exists():   # #25 3단계: 학습 검출기(ft)를 예측 영역 안에서만(B 재사용 측정값으로 흉내)
+        ev = json.loads(ft.read_text(encoding='utf-8'))
+        FT_CAL.update(thr=ev['threshold_from_valid'], recall=ev['B_reuse']['recall'], neg=ev['B_reuse']['neg_accept_rate'])
+        out['ft_cal'] = dict(FT_CAL)
+        variants += [('E2ft', False, 'ft'), ('E+E2ft', True, 'ft')]
+    for label, use_e, use_e2 in variants:
         res, by_kind, ef = evaluate(scenes, use_e=use_e, use_e2=use_e2)
         out[label] = {'all': {k: summary(v) for k, v in res.items()}, 'by_kind': {f'{k}/{n}': summary(v) for (k, n), v in sorted(by_kind.items())}, 'e_frames': ef}
     out['seconds'] = round(time.time() - t, 1)
     Path(a.out).mkdir(parents=True, exist_ok=True)
     (Path(a.out) / 'result.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps({k: out[k] for k in ('kinds', 'seconds')}, ensure_ascii=False))
-    for label in ('noE', 'E', 'E2', 'E+E2'):
+    for label in [v[0] for v in variants]:
         for n in ('base', 'new'):
             print(label, n, json.dumps(out[label]['all'][n], ensure_ascii=False))
 

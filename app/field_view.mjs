@@ -300,10 +300,13 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
   return out;
 }
 
-export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null}) {
+export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null}) {
   // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
+  // #25 학습 검출기 재탐색(실험): 기본 꺼짐(PM 결정). 켜면 공 추적을 balltrack-ft-qN.json(예측 영역 안에서만 학습 검출기로 다시 찾은 자료)으로 보인다. 표시 규칙은 #22와 같다
+  let ballTrackFt = false;
+  if (ballTrackFtToggleEl) ballTrackFtToggleEl.checked = false;
   let speedOn = false; const speedDocs = new Map();   // 쿼터 → 속도 자료(기본 꺼짐, 켤 때만 불러옴)
   if (speedToggleEl) speedToggleEl.checked = false;
   // 2026-11-18 사용자 정정(qitem-20261118124139): 작전판 = 경기장 전체 위 위치만. 항상 켠다(켜고 끄는 칸은 숨김, 저장값은 지우지 않음).
@@ -337,9 +340,10 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     load(qs[k].file); if (qs[k + 1]) load(qs[k + 1].file);
     return docs.get(qs[k].file) || null;
   }
-  function ballTrackFor(q) {   // #22 공 추적 자료(쿼터마다 한 번). 파일이 없으면 기존 공 표시 규칙을 쓴다
-    if (!ballTracks.has(q)) { ballTracks.set(q, null); fetch(base + `balltrack-q${q}.json`).then(r => r.ok ? r.json() : null).then(t => { if (t) { ballTracks.set(q, ballTrackIndex(t)); render(true); } }).catch(() => {}); }
-    return ballTracks.get(q);
+  function ballTrackFor(q, ft = false) {   // #22 공 추적 자료(쿼터마다 한 번, #25 학습 검출 자료는 따로). 파일이 없으면 기존 공 표시 규칙을 쓴다
+    const key = ft ? `ft${q}` : q, file = ft ? `balltrack-ft-q${q}.json` : `balltrack-q${q}.json`;
+    if (!ballTracks.has(key)) { ballTracks.set(key, null); fetch(base + file).then(r => r.ok ? r.json() : null).then(t => { if (t) { ballTracks.set(key, ballTrackIndex(t)); render(true); } }).catch(() => {}); }
+    return ballTracks.get(key);
   }
   function teamsFor(q) {   // 쿼터별 팀 자료(예전에는 1Q 자료만 읽어 2Q 이후 팀 색이 틀렸다)
     if (!teamsDocs.has(q)) { teamsDocs.set(q, null); fetch(teamsBase + `teams-q${q}.json`).then(r => r.ok ? r.json() : null).then(t => { teamsDocs.set(q, t); render(true); }).catch(() => {}); }
@@ -362,9 +366,10 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   function render(force = false, frameOverride = null) {
     const q = getQuarter(), frame = frameOverride ?? frameIndexAt(video.currentTime || 0);
     teamsDoc = teamsFor(q);
-    const bt = ballTrackOn ? ballTrackFor(q) : null;
+    const bt = ballTrackOn ? ballTrackFor(q, ballTrackFt) : null;
     for (const el of document.querySelectorAll('.ball-track-legend')) el.hidden = !ballTrackOn;
-    const key = `${!!bt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
+    for (const el of document.querySelectorAll('.ball-track-ft-legend')) el.hidden = !(ballTrackOn && ballTrackFt);
+    const key = `${!!bt}|${ballTrackFt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     renderSpeedPanel(q);
@@ -404,7 +409,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
       const [u, v] = toBoard(o.X, o.Y, d);
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
       if (o.k === 'b' && o.conf === 'est') { el.className = 'auto-marker ball field-marker ball-est'; el.title = `공 추정(#22) · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`; }
-      else if (o.k === 'b' && bt && o.src !== undefined) { el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`; el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''})`; }
+      else if (o.k === 'b' && bt && o.src !== undefined) { el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`; el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''}${o.src === 'ft' ? ' · 학습 검출기가 예측 영역 안에서 다시 찾음(#25)' : ''})`; }
       else if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`; }
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
@@ -436,7 +441,16 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   let maxOpen = false;   // 최고 속도 열은 기본 접힘(2026-11-18, qitem-20261118103802)
   function tick(now, meta) { render(false, presentedFrame(meta)); video.requestVideoFrameCallback(tick); }
   speedToggleEl?.addEventListener('change', () => { speedOn = speedToggleEl.checked; render(true); });
-  ballTrackToggleEl?.addEventListener('change', () => { ballTrackOn = ballTrackToggleEl.checked; render(true); });
+  ballTrackToggleEl?.addEventListener('change', () => {
+    ballTrackOn = ballTrackToggleEl.checked;
+    if (!ballTrackOn && ballTrackFtToggleEl) ballTrackFt = ballTrackFtToggleEl.checked = false;   // 학습 검출은 공 추적 위에만 얹는다
+    render(true);
+  });
+  ballTrackFtToggleEl?.addEventListener('change', () => {
+    ballTrackFt = ballTrackFtToggleEl.checked;
+    if (ballTrackFt && ballTrackToggleEl && !ballTrackOn) ballTrackOn = ballTrackToggleEl.checked = true;   // 켜면 공 추적도 함께 켠다
+    render(true);
+  });
   toggleEl.addEventListener('change', () => { enabled = toggleEl.checked; try { localStorage.setItem('lollolfc-field-view-v1', enabled ? '1' : '0'); } catch { /* 무시 */ } render(true); });
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });
