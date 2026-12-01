@@ -119,6 +119,10 @@ type Entry struct {
 	NotifiedClosedAt time.Time `json:"notified_closed_at,omitempty"`
 	ClosedNotifiedAt time.Time `json:"closed_notified_at,omitempty"`
 	ClosedNoticeID   string    `json:"closed_notice_id,omitempty"`
+	// ClosureWatchSince: when closure notices started for this entry (first
+	// poll of a #35 build that saw it). Closures before it are recorded as a
+	// baseline without a notice, so a deployment does not announce old closures.
+	ClosureWatchSince time.Time `json:"closure_watch_since,omitempty"`
 
 	FirstSeen    time.Time `json:"first_seen"`
 	UpdatedAt    time.Time `json:"updated_at"`

@@ -91,6 +91,8 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 $GO build -trimpath -o bin/orchestrator.ne
   - 다시 열었다가 다시 닫으면 새 닫힘으로 다시 한 번 알린다. 다시 열린 사실만으로 회차를 만들지는 않는다(v4.1 규칙 그대로).
   - 닫힌 이슈에는 READY나 역할 라벨이 남아 있어도 회차를 만들지 않는다.
   - `status`의 NOTE에 `closed:<이유> (notified <시각>)`가 보인다. 로그 이벤트는 `issue_closed`, `closed_notified`, `closed_seat_notified`, `issue_reopened`, `closed_list_failed`다.
+  - **배포 안전장치**: 항목마다 #35 빌드가 처음 본 시각(`closure_watch_since`)을 둔다. 그보다 앞선 닫힘은 기준선으로만 기록하고 알리지 않는다(`closed_baseline`). 그래서 배포 첫 폴링에 이미 닫힌 옛 이슈가 한꺼번에 알려지지 않는다.
+  - PM row create가 시간 초과이거나 같은 id 재사용으로 거절되면 `show`로 확인한다. 이미 있으면 알린 것으로 본다.
   - GitHub은 읽기만 한다.
 - **쓰기 토큰(`write_token_env`)을 켜 두기를 권한다.** 좌석이 착수하면 READY가 progress로 바뀌어, 끝난 이슈가 READY 목록에서 빠진다.
 - 예: #22처럼 `needs-user` 해제 → `agent:pm` → 2초 뒤 댓글 → PM 회차 1개. dev 끝 → `agent:reviewer`+READY → reviewer 회차.

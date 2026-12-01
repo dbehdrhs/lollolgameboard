@@ -13,6 +13,8 @@ package core
 //   - The PM gets exactly one queue row; the seat holding an open row of the
 //     issue gets one `rig send` line. Rows are never canceled here; the seat
 //     finishes its own row.
+//   - Closures before the entry's ClosureWatchSince (the first poll of a #35
+//     build) are recorded as a baseline and not announced (deploy safety).
 //   - Nothing else changes: closed issues are never listed by ListReady, so
 //     no round is created (v4.1 rules untouched). GitHub is only read.
 
@@ -44,9 +46,16 @@ func (o *Orchestrator) closures(ctx context.Context, st *store.State, visible ma
 		return 0
 	}
 	since := map[string]time.Time{} // repo -> earliest time a closure could matter
+	now := o.now()
 	for _, e := range st.Issues {
 		if e.QitemID == "" {
 			continue
+		}
+		if e.ClosureWatchSince.IsZero() {
+			// First poll of a #35 build for this entry: closures before now are
+			// a baseline (recorded, not announced). reviewer: 17 old closures
+			// would otherwise become 17 PM rows on the first poll after deploy.
+			e.ClosureWatchSince = now
 		}
 		if _, open := visible[e.Key]; open {
 			if !e.ClosedAt.IsZero() { // seen open again: the closure is over (reopened)
@@ -89,6 +98,19 @@ func (o *Orchestrator) closures(ctx context.Context, st *store.State, visible ma
 			}
 			if e.NotifiedClosedAt.Equal(iss.ClosedAt) {
 				e.ClosedAt = iss.ClosedAt // same closure, already handled (status keeps showing it)
+				continue
+			}
+			if iss.ClosedAt.Before(e.ClosureWatchSince) {
+				reason := iss.StateReason
+				if reason == "" {
+					reason = "completed"
+				}
+				e.ClosedAt, e.ClosedReason, e.NotifiedClosedAt = iss.ClosedAt, reason, iss.ClosedAt
+				o.Log.Log(logx.Info, "closed_baseline", key, reason, map[string]string{"closed_at": iss.ClosedAt.Format(time.RFC3339),
+					"watch_since": e.ClosureWatchSince.Format(time.RFC3339)})
+				if err := save(); err != nil {
+					return notified
+				}
 				continue
 			}
 			if o.noticeClosure(ctx, e, iss) {
@@ -144,6 +166,14 @@ func (o *Orchestrator) noticeClosure(ctx context.Context, e *store.Entry, iss gh
 	cctx, cancel := context.WithTimeout(ctx, o.Cfg.RigTimeout.Duration)
 	res := o.Rig.Create(cctx, req)
 	cancel()
+	if res.Outcome != rigq.OK && (res.Outcome == rigq.Unknown || res.ErrorCode == "qitem_id_reuse") {
+		// The create may have committed (or a retry with a changed body hit the
+		// same id): look before deciding, like the dispatch path (reviewer note).
+		if sh := o.show(ctx, id); sh.Outcome == rigq.OK {
+			o.Log.Log(logx.Info, "closed_notice_found", e.Key, "row exists after "+describe(res), map[string]string{"qitem_id": id})
+			res = sh
+		}
+	}
 	if res.Outcome != rigq.OK {
 		o.Log.Log(logx.Warn, "closed_notice_failed", e.Key, describe(res), map[string]string{"qitem_id": id})
 		return false

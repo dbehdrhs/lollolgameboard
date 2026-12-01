@@ -40,7 +40,10 @@ func (h *harness) pmRows() []*fakeRow {
 
 func (h *harness) sendCount() int { h.rig.mu.Lock(); defer h.rig.mu.Unlock(); return len(h.rig.sends) }
 
-func t35(min int) time.Time { return time.Date(2026, 12, 2, 1, min, 0, 0, time.UTC) }
+// closure times after the test's first poll (closure watching starts at the first poll)
+var t35base = time.Now().UTC().Truncate(time.Second).Add(time.Hour)
+
+func t35(min int) time.Time { return t35base.Add(time.Duration(min) * time.Minute) }
 
 func TestClosedIssueNotifiesPMOnceAndSeatOnce(t *testing.T) {
 	h := newHarness(t)
@@ -194,5 +197,54 @@ func TestClosureOffWithoutLister(t *testing.T) {
 	h.runOnce()
 	if len(h.pmRows()) != 0 || h.gh.closedCalls != 0 {
 		t.Fatalf("Closed=nil must keep the old behavior")
+	}
+}
+
+func TestOldClosureBeforeDeployIsBaselineNotNotice(t *testing.T) {
+	h := newHarness(t)
+	// dispatched and closed under a build without #35 (Closed nil) — like the 17 issues in the live state
+	h.gh.set("acme/board", issue(12, nil, "agent:dev"), issue(13, nil, "agent:dev"))
+	h.runOnce()
+	// closed after dispatch but before the first #35 poll (watching starts then)
+	old := time.Now().UTC().Add(-30 * time.Second)
+	h.gh.close(12, old, "completed", "u")
+	h.gh.close(13, old.Add(time.Second), "not_planned", "u")
+	h.runOnce()
+	h.runOnce()
+	// first poll of the #35 build: baseline only
+	if rep := h.run35(); rep.Closures != 0 || len(h.pmRows()) != 0 || h.sendCount() != 0 {
+		t.Fatalf("old closures must not be announced: closures=%d rows=%d sends=%d", rep.Closures, len(h.pmRows()), h.sendCount())
+	}
+	e := h.entry(13)
+	if !e.NotifiedClosedAt.Equal(old.Add(time.Second)) || e.ClosedReason != "not_planned" || e.ClosureWatchSince.IsZero() {
+		t.Fatalf("baseline not recorded: %+v", e)
+	}
+	h.run35()
+	if len(h.pmRows()) != 0 {
+		t.Fatalf("baseline re-polled into a notice")
+	}
+	// a later reopen + close is a real new closure
+	h.gh.reopen(12)
+	h.run35()
+	h.gh.close(12, t35(5), "completed", "u")
+	h.run35()
+	if pm := h.pmRows(); len(pm) != 1 || pm[0].ID != ClosedQitemID("acme", "board", 12, t35(5)) {
+		t.Fatalf("new closure after deploy must be announced once: %+v", pm)
+	}
+}
+
+func TestPMCreateUnknownButCommittedIsConfirmedByShow(t *testing.T) {
+	h := newHarness(t)
+	h.gh.set("acme/board", issue(14, nil, "agent:dev"))
+	h.run35()
+	h.gh.close(14, t35(7), "completed", "u")
+	h.rig.loseAfterCommit = 1 // the PM row is created but the answer is lost
+	h.run35()
+	if e := h.entry(14); e.NotifiedClosedAt.IsZero() || e.ClosedNoticeID == "" {
+		t.Fatalf("committed notice should be confirmed by show: %+v", e)
+	}
+	h.run35()
+	if len(h.pmRows()) != 1 || h.sendCount() != 1 {
+		t.Fatalf("one row, one line: rows=%d sends=%d", len(h.pmRows()), h.sendCount())
 	}
 }

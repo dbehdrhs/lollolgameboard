@@ -453,3 +453,20 @@ rounds19 회귀(`review/rerun19-v4-diff-*.txt`): a, c~g는 문구와 GET 수만 
   - Codex 커밋 `c0c9450`(pm 도구 ux 지원)
   - config의 `agent:ux` 매핑
 - 상태 파일은 새 필드만 늘었다(`omitempty`). 옛 상태 파일을 그대로 읽는다.
+
+
+### #35 reviewer 결함 수정 (12-02, reviewer 인계 7327907347)
+- **막는 결함**: 배포 첫 폴링에서 이미 닫힌 이슈 17개가 '새 닫힘'으로 PM row 17개가 될 뻔했다.
+  - 수정(reviewer 제안 (가)): 항목마다 `closure_watch_since`(#35 빌드가 처음 본 시각)를 둔다. 그보다 앞선 `closed_at`은 기준선으로만 기록하고(`notified_closed_at`, 로그 `closed_baseline`) 알리지 않는다.
+- **참고 1 반영**: PM row create 결과가 Unknown이거나 `qitem_id_reuse`면 `show`로 확인한다. 있으면 알린 것으로 본다(배정 경로와 같은 방식).
+- 참고 2(READY 없이 다시 열린 이슈는 다음 닫힘까지 `closed:`로 보임)는 바꾸지 않았다. 다시 닫힐 때는 `closed_at`이 달라 새 닫힘으로 잡힌다.
+- 새 시험
+  - `TestOldClosureBeforeDeployIsBaselineNotNotice`: #35 이전 빌드로 배정·닫힘·2회 폴링 → #35 첫 폴링에 알림 0, 기준선 기록. 이어서 다시 열고 닫으면 알림 1
+  - `TestPMCreateUnknownButCommittedIsConfirmedByShow`: 들어갔지만 응답을 잃은 create → `show`로 확인, row 1, 좌석 줄 1
+  - 시험 시각은 실행 시각 기준으로 바꿨다(벽시계와 무관).
+- `gofmt -l` 없음, `go vet` 없음, `go test ./...` 8개 패키지 ok
+- **운영 상태 사본 dry-run**(읽기 전용 복사, 원본 md5 `8af04911…` 그대로, 가짜 rig)
+  - 사본: 20항목, row 있는 19
+  - 2회 폴링: `closures_notified` 없음
+  - 가짜 rig 호출은 `queue show` 4건뿐이다(create·send 0).
+  - 기준선: #2·3·6·7·10·11·12·13·14·16·17·19·21·22·24·25·27, 17개(reviewer 목록과 같음)
