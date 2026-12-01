@@ -440,9 +440,85 @@ def scenes4():
     (W / 'scenes4.json').write_text(json.dumps({'out_thr': out_thr, 'scenes': res}, ensure_ascii=False), encoding='utf-8')
 
 
+# ---------------------------------------------------------------------------
+# 5단계(PM 결정 댓글 7313407294): 사용자 장면 초록 후보를 사람이 '공 맞음/아님'으로 확인해 영역 밖 하한을 다시 정한다. 규칙은 문서 24절(뽑기 전 고정).
+LABEL = ROOT / 'analysis/work/issue25/label'
+BINS = [(0.15, 0.3), (0.3, 0.45), (0.45, 0.65), (0.65, 1.01)]
+PER_BIN, MAX_N, SEED5 = 10, 40, 2525
+CONF_MIN = 0.85
+
+
+def label_pick():
+    """24절 규칙으로 확인 후보(최대 40)를 뽑는다 → label/items.json(점수 포함, 페이지에는 점수를 넣지 않는다)"""
+    import random
+    q = 3
+    d4 = json.loads((W / 'scenes4.json').read_text(encoding='utf-8'))
+    ff = ff_load(q); dims = D.build(q)['dims']
+    okp = lambda c: c['X'] is not None and not BT._out_of_pitch(c['X'], c['Y'], dims, PITCH_M)
+    lim = LINK_V * LINK_DF / FPS_ + LINK_SLACK
+    pool = []
+    for sc in d4['scenes']:
+        for x in sc['samples']:
+            i = x['i']
+            for g in x['greens']:
+                if g['X'] is None or BT._out_of_pitch(g['X'], g['Y'], dims, PITCH_M):
+                    continue
+                if not any(okp(o) and o['score'] >= 0.15 and math.dist((g['X'], g['Y']), (o['X'], o['Y'])) <= lim for j in (i - LINK_DF, i + LINK_DF) for o in ff.get(j, [])):
+                    continue
+                if x['b2t'] and math.dist(g['px'], x['b2t']) <= MATCH_PX:
+                    continue
+                pool.append({'q': q, 'i': i, 'scene': sc['scene'], 'px': [round(v, 1) for v in g['px']], 'score': g['score'], 'X': round(g['X'], 2), 'Y': round(g['Y'], 2)})
+    rng = random.Random(SEED5)
+    key = lambda c: (c['q'], c['i'], c['px'][0], c['px'][1])
+    chosen, rest = [], []
+    for lo, hi in BINS:
+        b = sorted([c for c in pool if lo <= c['score'] < hi], key=key)
+        if len(b) <= PER_BIN:
+            chosen += b
+        else:
+            pick = rng.sample(b, PER_BIN); chosen += pick
+            rest += [c for c in b if c not in pick]
+    need = MAX_N - len(chosen)
+    if need > 0 and rest:
+        chosen += rng.sample(sorted(rest, key=key), min(need, len(rest)))
+    rng.shuffle(chosen)
+    for k, c in enumerate(chosen, 1):
+        c['id'] = k
+    LABEL.mkdir(parents=True, exist_ok=True)
+    (LABEL / 'items.json').write_text(json.dumps({'rule': '문서 24절', 'seed': SEED5, 'pool': len(pool), 'pool_by_bin': [sum(1 for c in pool if lo <= c['score'] < hi) for lo, hi in BINS],
+                                                 'chosen_by_bin': [sum(1 for c in chosen if lo <= c['score'] < hi) for lo, hi in BINS], 'items': chosen}, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('pool', len(pool), [sum(1 for c in pool if lo <= c['score'] < hi) for lo, hi in BINS], 'chosen', len(chosen), [sum(1 for c in chosen if lo <= c['score'] < hi) for lo, hi in BINS])
+
+
+def label_threshold(code):
+    """사용자 결과 문자열(L1:oxo?...)로 24절 규칙의 영역 밖 하한을 낸다 → label/result.json"""
+    items = json.loads((LABEL / 'items.json').read_text(encoding='utf-8'))['items']
+    marks = code.split(':', 1)[1].strip()
+    assert len(marks) == len(items), (len(marks), len(items))
+    for it, m in zip(items, marks):
+        it['mark'] = m
+    hard = {c['thr']: c['hard_neg_rate'] for c in json.loads((W / 'ff-valid.json').read_text(encoding='utf-8'))['curve']}
+    rows = []
+    for t in OUT_THRS:
+        j = [it for it in items if it['score'] >= t and it['mark'] in 'ox']
+        yes = sum(1 for it in j if it['mark'] == 'o')
+        rows.append({'thr': t, 'judged': len(j), 'yes': yes, 'yes_rate': round(yes / len(j), 3) if j else None, 'hard_neg_rate': hard.get(t),
+                     'ok': bool(j) and yes / len(j) >= CONF_MIN and hard.get(t, 1) <= 0.025})
+    ok = [r for r in rows if r['ok']]
+    thr = min(r['thr'] for r in ok) if ok else 0.65
+    res = {'code': code, 'counts': {m: marks.count(m) for m in 'ox?-'}, 'curve': rows, 'out_thr': thr, 'fallback': not ok,
+           'note': '하한 결정과 평가에 같은 자료를 씀(낙관 편향)', 'items': items}
+    (LABEL / 'result.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    for r in rows:
+        print(r)
+    print('OUT_THR', thr, 'fallback' if not ok else '')
+
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
-    if cmd == 'export':
+    if cmd == 'label_threshold':
+        label_threshold(sys.argv[2])
+    elif cmd == 'export':
         export(float(sys.argv[2]))
     else:
-        {'negplan': negplan, 'targets': targets, 'ffplan': ffplan, 'ffvalid': ffvalid, 'ffB': ffB, 'export4': export4, 'scenes4': scenes4}[cmd]()
+        {'negplan': negplan, 'targets': targets, 'ffplan': ffplan, 'ffvalid': ffvalid, 'ffB': ffB, 'export4': export4, 'scenes4': scenes4, 'label_pick': label_pick}[cmd]()
