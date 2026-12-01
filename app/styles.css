@@ -180,3 +180,5 @@ body:not([data-view="3d"]) .view3d-tools{display:none!important}
 body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
 @media(pointer:coarse){.file-menu>summary,.fine-seek>summary,.board-fold>summary,.scene-fold>summary,.quarter-pick select{min-height:44px}}
 @media(max-width:480px){.file-menu-body{right:auto;left:0;min-width:0;width:min(320px,calc(100vw - 32px))}.header-actions{align-items:end}}
+/* #25 4단계: 학습 검출기가 예측 영역 밖에서 새로 시작한 실측 공(굵은 주황 테두리) */
+.auto-marker.ball.ball-obs.ftnew,.legend-ball.obs.ftnew{box-shadow:0 0 0 3px rgba(255,170,40,.95)}

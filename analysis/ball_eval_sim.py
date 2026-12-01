@@ -151,7 +151,7 @@ def run_scene(sc, rng, use_e=True, rng_e=None, use_e2=False):
             pred, tau, ref = pr
             fr = byi[i]; cs = []
             e_frames += 1
-            if use_e2 == 'ft':   # #25 3단계: 학습 검출기(ft) 흉내. B 실측 재현율·음성 받아들임에 맞춘 가짜 검출(detect_ft)
+            if use_e2 in ('ft', 'ft4'):   # #25 3단계: 학습 검출기(ft) 흉내. B 실측 재현율·음성 받아들임에 맞춘 가짜 검출(detect_ft)
                 from analysis import ball_ft as F
                 b = F.accept(detect_ft(rng_e, fr, pred, tau, ref, E2.rois_for(pred, tau), FT_CAL), pred, tau, ref, FT_CAL['thr'])
                 if b:
@@ -164,11 +164,27 @@ def run_scene(sc, rng, use_e=True, rng_e=None, use_e2=False):
                 c = to_cand(fr, b, 'E2')
                 if c:
                     f['b2t'] = {**c, 'conf': 'obs' if b['score'] >= 0.3 else 'low'}; added += 1
+        if use_e2 == 'ft4':   # #25 4단계: 예측 영역 밖 새 관측 흉내(B 실측: 영역 안에서 못 받은 프레임의 영역 밖 재현율, 화면 전체 오검출 프레임 비율)
+            for f in frames_in:
+                if f['b2t'] or (states.get(f['i']) or {}).get('st') == 'obs':
+                    continue
+                fr = byi[f['i']]; b = None
+                if fr['seen'] and fr['px'] is not None and rng_e.random() < FT4_CAL['out_recall']:
+                    sz = fr['size'] * math.exp(rng_e.gauss(0, 0.15)); cx, cy = fr['px'][0] + rng_e.gauss(0, 1.0), fr['px'][1] + rng_e.gauss(0, 1.0)
+                    b = {'score': rng_e.uniform(FT4_CAL['thr'], 0.95), 'bbox_px': [cx - sz / 2, cy - sz / 2, cx + sz / 2, cy + sz / 2], 'true': True}
+                elif rng_e.random() < FT4_CAL['out_wrong']:
+                    cx, cy, sz = rng_e.uniform(0, S.IW), rng_e.uniform(S.IH * 0.25, S.IH), rng_e.uniform(4, 14)
+                    b = {'score': rng_e.uniform(FT4_CAL['thr'], 0.9), 'bbox_px': [cx - sz / 2, cy - sz / 2, cx + sz / 2, cy + sz / 2], 'true': False}
+                if b:
+                    c = to_cand(fr, b, 'FT4')
+                    if c and not BT._out_of_pitch(c['X'], c['Y'], S.DIMS, 2.0):
+                        f['b2t'] = {**c, 'conf': 'obs'}; added += 1
         if added:
             states = BT.track(frames_in + (extra if use_e else []), S.DIMS)
     return states, base_balls, e_frames
 
 
+FT4_CAL = {'thr': 0.5, 'out_recall': 0.5, 'out_wrong': 0.02}   # main()에서 analysis/work/issue25/ft/ff-B.json(B 3회째 재사용)으로 덮어쓴다
 FT_CAL = {'thr': 0.5, 'recall': 0.9, 'neg': 0.02}   # main()에서 analysis/work/issue25/ft/eval-ft2.json(B 재사용 측정)으로 덮어쓴다
 
 
@@ -311,6 +327,13 @@ def main():
         FT_CAL.update(thr=ev['threshold_from_valid'], recall=ev['B_reuse']['recall'], neg=ev['B_reuse']['neg_accept_rate'])
         out['ft_cal'] = dict(FT_CAL)
         variants += [('E2ft', False, 'ft'), ('E+E2ft', True, 'ft')]
+        f4 = ROOT / 'analysis/work/issue25/ft/ff-B.json'
+        if f4.exists():
+            b4 = json.loads(f4.read_text(encoding='utf-8'))
+            miss = b4['n'] - b4['tp_in_region']
+            FT4_CAL.update(thr=b4['out_thr'], out_recall=b4['tp_out_region'] / max(1, miss), out_wrong=b4['out_wrong_frame_rate'])
+            out['ft4_cal'] = dict(FT4_CAL)
+            variants += [('E2ft4', False, 'ft4')]
     for label, use_e, use_e2 in variants:
         res, by_kind, ef = evaluate(scenes, use_e=use_e, use_e2=use_e2)
         out[label] = {'all': {k: summary(v) for k, v in res.items()}, 'by_kind': {f'{k}/{n}': summary(v) for (k, n), v in sorted(by_kind.items())}, 'e_frames': ef}

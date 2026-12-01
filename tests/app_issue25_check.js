@@ -1,6 +1,6 @@
 // #25 3단계 앱 옵션 확인: '공 추적 + 학습 검출기' 기본 꺼짐, 켜면 balltrack-ft-qN.json으로 같은 표시 규칙(실측/추정/위치 불명)을 쓰는지,
 // 사용자 확인 6장면(3Q)에서 1초 간격으로 공 표시를 #22 추적만(ft 꺼짐)과 비교한다. 끄기 연동(공 추적 끄면 ft도 꺼짐)도 본다.
-// __CHECK_ARG__ = {q: 3, scenes: [50, 96, 168, 978, 1072, 1252], len: 8, step: 1}
+// __CHECK_ARG__ = {q: 3, scenes: [50, 96, 168, 978, 1072, 1252], len: 8, step: 1}  (4단계: 영역 밖 새 관측 시각을 장면에 더해 굵은 테두리(ftnew)도 본다)
 (async () => {
   const ARG = __CHECK_ARG__;
   const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth};
@@ -15,7 +15,7 @@
   if (sel.value !== opt.value) { const s0 = v.currentSrc; sel.value = opt.value; sel.dispatchEvent(new Event('change')); await wait(() => v.currentSrc !== s0 && v.readyState >= 2, 'quarter'); await sleep(500); }
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };
   const look = () => { const layer = document.querySelector('.field-layer'); const ball = layer?.querySelector('.auto-marker.ball'), note = layer?.querySelector('.ball-unknown-note');
-    return {state: ball ? (ball.classList.contains('ball-est') ? 'est' : 'obs') : (note ? 'unknown' : 'none'), ft: !!ball?.title?.includes('학습 검출기')}; };
+    return {state: ball ? (ball.classList.contains('ball-est') ? 'est' : 'obs') : (note ? 'unknown' : 'none'), ft: !!ball?.title?.includes('학습 검출기'), ftnew: !!ball?.classList.contains('ftnew')}; };
   const pass = async () => {
     const r = [];
     for (const t0 of ARG.scenes) for (let t = t0; t <= t0 + ARG.len; t += ARG.step) { await seek(t); await sleep(250); r.push({t, ...look()}); }
@@ -30,7 +30,7 @@
   const on = await pass();
   const cnt = a => a.reduce((m, x) => (m[x.state] = (m[x.state] || 0) + 1, m), {});
   out.scenes = ARG.scenes.map(t0 => { const a = off.filter(x => x.t >= t0 && x.t <= t0 + ARG.len), b = on.filter(x => x.t >= t0 && x.t <= t0 + ARG.len);
-    return {t0, off: cnt(a), on: cnt(b), onFtTitled: b.filter(x => x.ft).length, changed: a.filter((x, k) => x.state !== b[k].state).length}; });
+    return {t0, off: cnt(a), on: cnt(b), onFtTitled: b.filter(x => x.ft).length, onFtNew: b.filter(x => x.ftnew).length, changed: a.filter((x, k) => x.state !== b[k].state).length}; });
   out.offFtTitled = off.filter(x => x.ft).length;
   // 공 추적을 끄면 ft도 꺼지고 기존 공 표시로 돌아감
   $('field-balltrack').click(); await sleep(300);

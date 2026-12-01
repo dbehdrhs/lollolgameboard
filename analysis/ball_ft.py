@@ -194,9 +194,255 @@ def export(thr):
     (W / 'export.json').write_text(json.dumps({'threshold': thr, 'quarters': rep}, indent=1), encoding='utf-8')
 
 
+# ---------------------------------------------------------------------------
+# 4단계(PM 결정 댓글 7279820065): 예측 영역 밖의 ft 공도 새 관측의 시작점으로 받는다(경기장 안·시간 연속·영역 밖 하한).
+# 규칙(측정 전 고정, docs/research/ball-detection-25.md 17절):
+#   화면 전체 검색 = 2단계 장면과 같은 격자(420 px 정사각 12칸 → 560), 칸이 겹친 같은 공은 8 px 안이면 최고 점수 하나.
+#   (가) 경기장 안: 판 좌표가 구장 바깥 PITCH_M(2 m) 안. 판 좌표 대응이 없는 프레임은 받지 않는다.
+#   (나) 시간 연속: 바로 앞이나 뒤 표본(±5프레임 = 0.2초)에 같은 하한 이상·(가) 통과 ft 검출이 있고, 판 좌표 거리 ≤ LINK_V·0.2 + LINK_SLACK(35 m/s → 7 m + 1 m).
+#   (다) 영역 밖 하한 OUT_THR: valid 어려운 음성(선수 발·머리 둘레 영역)에 (가)·(나)·하한을 통과한 검출이 들어가는 비율 ≤ 2.5% 가운데 valid 재현율 최대.
+#   한 표본에서 (가)(나)(다)를 통과한 검출이 여럿이면 점수 최고 하나를 새 관측으로 쓴다. 예측 영역 안에서 받은 공(3단계 규칙, 하한 0.15)이 있으면 그것이 먼저다.
+PITCH_M, LINK_V, LINK_SLACK, LINK_DF = 2.0, 35.0, 1.0, 5
+OUT_THRS = [0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.45, 0.5, 0.55, 0.6, 0.65, 0.7, 0.75]
+SCENES3 = [(1250, 1450), (2400, 2600), (4200, 4400), (24450, 24650), (26800, 27000), (31300, 31500)]   # 3Q 사용자 장면(프레임)
+
+
+def ffplan():
+    """화면 전체 검색 대상 표본(쿼터별): 앱(#22 추적에서 관측 없는 표본, 보호 구간 제외) + 3Q 사용자 장면 전부 + valid 구간 표본 + B 338프레임과 앞뒤 표본."""
+    ex = json.loads(PLAN.read_text(encoding='utf-8'))['exclusions']
+    bm = json.loads(B_META.read_text(encoding='utf-8'))
+    rep = {}
+    for q in (1, 2, 3, 4):
+        d = D.build(q)
+        st = BT.track(D.track_frames(d['samples']), d['dims'])
+        want = {}
+        for s in d['samples']:
+            i = s['i']
+            if D.protected(i):
+                continue
+            if (st.get(i) or {}).get('st') != 'obs':
+                want.setdefault(i, set()).add('app')
+            if DEV[0] <= i < DEV[1] and not any(a <= i <= b for a, b, _ in ex[str(q)]):
+                want.setdefault(i, set()).add('valid')
+        if q == 3:
+            for a, b in SCENES3:
+                for i in range(a - a % 5, b, 5):
+                    want.setdefault(i, set()).add('scene')
+        for m in bm:
+            if m['q'] == q:
+                for k in (-LINK_DF, 0, LINK_DF):
+                    if not D.protected(m['i'] + k):
+                        want.setdefault(m['i'] + k, set()).add('B')
+        items = [{'i': i, 'why': sorted(w)} for i, w in sorted(want.items())]
+        W.mkdir(parents=True, exist_ok=True)
+        (W / f'ff-q{q}.json').write_text(json.dumps(items), encoding='utf-8')
+        rep[q] = {'frames': len(items), **Counter(x for it in items for x in it['why'])}
+        print(q, rep[q], flush=True)
+
+
+def ff_load(q):
+    """ff-q{q}-cands.json(venv): {프레임: [{score, px, size}]} → 판 좌표를 붙인다(대응 없으면 X=None)."""
+    _, hdr = D.app_frames(q)
+    to_board = D.mapper(q, hdr)
+    raw = json.loads((W / f'ff-q{q}-cands.json').read_text(encoding='utf-8'))
+    out = {}
+    for k, cs in raw.items():
+        i = int(k); lst = []
+        for c in cs:
+            g = to_board(i, tuple(c['px']))
+            lst.append({**c, 'px': tuple(c['px']), 'X': None if g is None else g[0], 'Y': None if g is None else g[1]})
+        out[i] = lst
+    return out
+
+
+def ff_accept(ff, dims, thr):
+    """(가)(나)(다)를 통과한 검출 {프레임: [후보, ...]}(점수 순)."""
+    ok = {i: [c for c in cs if c['score'] >= thr and c['X'] is not None and not BT._out_of_pitch(c['X'], c['Y'], dims, PITCH_M)] for i, cs in ff.items()}
+    lim = LINK_V * LINK_DF / FPS_ + LINK_SLACK
+    out = {}
+    for i, cs in ok.items():
+        keep = [c for c in cs if any(math.dist((c['X'], c['Y']), (o['X'], o['Y'])) <= lim for j in (i - LINK_DF, i + LINK_DF) for o in ok.get(j, []))]
+        if keep:
+            out[i] = sorted(keep, key=lambda c: -c['score'])
+    return out
+
+
+FPS_ = 25.0
+
+
+def ffvalid():
+    """영역 밖 하한 정하기(B를 재기 전에 고정): valid 양성 121(진짜 공 12 px 안에 받은 검출) / 어려운 음성(선수 둘레 영역 안에 받은 검출)."""
+    vl = json.loads((ROOT / 'analysis/work/train/ball25/valid_labels.json').read_text(encoding='utf-8'))
+    neg = [n for n in json.loads((W / 'valid_neg.json').read_text(encoding='utf-8'))['items'] if n['kind'] == 'person']
+    curve = []
+    ffs = {q: ff_load(q) for q in (1, 2, 3, 4)}
+    dims = {q: D.build(q)['dims'] for q in (1, 2, 3, 4)}
+    for t in OUT_THRS:
+        acc = {q: ff_accept(ffs[q], dims[q], t) for q in ffs}
+        pos = [l for l in vl if l['i'] in ffs[l['q']]]
+        tp = sum(1 for l in pos if any(math.dist(c['px'], l['px']) <= MATCH_PX for c in acc[l['q']].get(l['i'], [])))
+        nn = [n for n in neg if n['i'] in ffs[n['q']]]
+        fp = sum(1 for n in nn if any(r['x'] <= c['px'][0] < r['x'] + r['w'] and r['y'] <= c['px'][1] < r['y'] + r['h'] for c in acc[n['q']].get(n['i'], []) for r in n['rois']))
+        curve.append({'thr': t, 'recall': round(tp / max(1, len(pos)), 3), 'tp': tp, 'n_pos': len(pos), 'hard_neg_rate': round(fp / max(1, len(nn)), 4), 'fp': fp, 'n_neg': len(nn)})
+        print(curve[-1], flush=True)
+    ok = [c for c in curve if c['hard_neg_rate'] <= 0.025]
+    thr = max(ok, key=lambda c: (c['recall'], c['thr']))['thr'] if ok else max(OUT_THRS)
+    (W / 'ff-valid.json').write_text(json.dumps({'rule': 'hard negatives (person regions) accept <= 2.5% after pitch(2 m)+continuity; max valid recall', 'params': {'PITCH_M': PITCH_M, 'LINK_V': LINK_V, 'LINK_SLACK': LINK_SLACK}, 'curve': curve, 'out_thr': thr}, indent=1), encoding='utf-8')
+    print('OUT_THR', thr)
+
+
+def ff_out_of_region(acc_ff, i, rois):
+    """영역 밖 규칙으로 받은 검출(예측 영역 rois 밖) 가운데 점수 최고 하나 또는 None."""
+    inside = lambda p: any(r['x'] <= p[0] < r['x'] + r['w'] and r['y'] <= p[1] < r['y'] + r['h'] for r in rois or [])
+    return next((c for c in acc_ff.get(i, []) if not inside(c['px'])), None)
+
+
+def ffB():
+    """B 3회째 재사용(4단계): 영역 안(3단계 규칙, b-inregion.json) + 영역 밖 규칙(ff-valid.json의 하한)."""
+    thr = json.loads((W / 'ff-valid.json').read_text(encoding='utf-8'))['out_thr']
+    rows = json.loads((W / 'b-inregion.json').read_text(encoding='utf-8'))
+    bm = {(m['q'], m['i']): m for m in json.loads(B_META.read_text(encoding='utf-8'))}
+    acc = {q: ff_accept(ff_load(q), D.build(q)['dims'], thr) for q in (1, 2, 3, 4)}
+    tp = tp_in = tp_out = wrong_out = neg_in = neg_n = 0
+    for r in rows:
+        m = bm[(r['q'], r['i'])]
+        if r['pos_ok']:
+            tp += 1; tp_in += 1
+        elif r['pos'] is None:
+            c = ff_out_of_region(acc[r['q']], r['i'], m['pos'])
+            if c and math.dist(c['px'], r['truth']) <= MATCH_PX:
+                tp += 1; tp_out += 1
+        # (ii) 영역 밖 규칙이 진짜 공이 아닌 곳을 받은 프레임(예측 영역과 무관하게 화면 전체에서)
+        if any(math.dist(c['px'], r['truth']) > MATCH_PX for c in acc[r['q']].get(r['i'], [])[:1]):
+            wrong_out += 1
+        if r['neg_accept'] is not None:
+            neg_n += 1; neg_in += r['neg_accept']
+    n = len(rows)
+    res = {'note': 'B 3회째 재사용(4단계). 하한·조건은 valid에서 정하고 문서 17절에 먼저 적었다.', 'out_thr': thr, 'n': n,
+           'recall': round(tp / n, 3), 'tp': tp, 'tp_in_region': tp_in, 'tp_out_region': tp_out,
+           'neg_in_region_rate': round(neg_in / max(1, neg_n), 3), 'neg_in_region': neg_in, 'neg_n': neg_n,
+           'out_wrong_frame_rate': round(wrong_out / n, 3), 'out_wrong_frames': wrong_out}
+    (W / 'ff-B.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False))
+
+
+def export4():
+    """4단계 앱 자료: 영역 안(3단계 하한 0.15) + 영역 밖 새 관측(ff-valid.json의 하한) → 추적 → balltrack-ft-q{q}.json(같은 파일 이름, 같은 형식).
+    영역 밖에서 새로 시작한 관측은 출처 'ftnew'(앱이 '새로 시작'으로 따로 적는다), 영역 안은 'ft'."""
+    from analysis import ball_export as BE
+    out_thr = json.loads((W / 'ff-valid.json').read_text(encoding='utf-8'))['out_thr']
+    rep = {}
+    for q in (1, 2, 3, 4):
+        acc = accepted(q, 0.15)
+        tg = {t['i']: t for t in json.loads((W / f'q{q}-targets.json').read_text(encoding='utf-8'))}
+        dims = D.build(q)['dims']
+        accff = ff_accept(ff_load(q), dims, out_thr)
+        d = D.build(q)
+        st0 = BT.track(D.track_frames(d['samples']), d['dims'])
+        new = {}
+        for i, cs in accff.items():
+            if i in acc or (st0.get(i) or {}).get('st') == 'obs' or D.protected(i):
+                continue
+            c = ff_out_of_region(accff, i, (tg.get(i) or {}).get('rois'))
+            if c:
+                new[i] = {'score': c['score'], 'px': c['px'], 'size': c['size'], 'new': True}
+        both = {**new, **acc}
+        st, dims, added, frames = tracked(q, both)
+        src = {f['i']: ('ftnew' if f['i'] in new else 'ft') for f in frames if f['b2t'] and f['b2t'].get('src_ft')}
+        rows = []
+        for i in sorted(st):
+            s = st[i]
+            if s['st'] == 'unknown':
+                rows.append([i, 2, None, None, None, s.get('why') or 'lost', None])
+            elif s['st'] == 'est':
+                rows.append([i, 1, s['X'], s['Y'], s['r'], s.get('why') or 'gap', None])
+            else:
+                rows.append([i, 0, s['X'], s['Y'], 0, src[i] if i in src and str(s.get('src', '')).startswith('b2t') else (s.get('src') or ''), round(s.get('s') or 0, 3)])
+        doc = {'schema': 'lollolfc-ball-track/1', 'quarter': q, 'generated': time.strftime('%Y-%m-%d'), 'issue': 'GitHub #25 (stage 4)',
+               'label': 'EXPERIMENT: #22 ball tracking + learned ball detector (RF-DETR fine-tuned on pseudo labels). obs src "ft" = re-found inside the predicted region, '
+                        '"ftnew" = new observation started from a full-frame detection outside the predicted region',
+               'rule': f'same as balltrack-q*.json (GitHub #22); plus inside-region re-search (score >= 0.15, gate {G0:g}+{GV:g}*tau px, size {SIZE[0]}-{SIZE[1]}); '
+                       f'plus full-frame detections outside the region (12 tiles) accepted when on pitch (<= {PITCH_M:g} m outside), linked to a detection in the previous/next 0.2 s sample '
+                       f'(<= {LINK_V:g} m/s + {LINK_SLACK:g} m) and score >= {out_thr}',
+               'params': dict(BT.P), 'ft_threshold': 0.15, 'out_threshold': out_thr, 'ft_in_region': len(acc), 'ft_new': len(new), 'added_with_pitch_coords': added,
+               'columns': ['frame', 'state(0 obs,1 est,2 unknown)', 'X', 'Y', 'radius_m', 'reason/src', 'score'], 'rows': rows}
+        pth = BE.OUT / f'balltrack-ft-q{q}.json'
+        pth.write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        c = Counter(r[1] for r in rows)
+        rep[q] = {'in_region': len(acc), 'new': len(new), 'added': added, 'obs': c[0], 'est': c[1], 'unknown': c[2],
+                  'obs_ft': sum(1 for r in rows if r[1] == 0 and r[5] == 'ft'), 'obs_ftnew': sum(1 for r in rows if r[1] == 0 and r[5] == 'ftnew'),
+                  'md5': hashlib.md5(pth.read_bytes()).hexdigest()}
+        (W / f'stage4-q{q}-new.json').write_text(json.dumps({str(k): v for k, v in new.items()}), encoding='utf-8')
+        print(q, rep[q], flush=True)
+    (W / 'export4.json').write_text(json.dumps({'out_thr': out_thr, 'quarters': rep}, indent=1), encoding='utf-8')
+
+
+def scenes4():
+    """사용자 확인 자료(3Q 6장면): 표본마다 기존 B2t 공, 2단계 화면 전체 초록(칸 40 px마다 최고, 하한 0.15 이상 위 2개), 4단계 앱 결과(실측 공 화면 위치·출처, 추정/위치 불명).
+    초록이 4단계에서 살았는지(같은 표본 12 px 안 ft 실측), 빠졌으면 왜인지((가) 경기장 밖·대응 없음, (나) 연속 없음, (다) 영역 밖 하한 미만, 그 표본은 다른 관측이 있음)를 센다. → scenes4.json"""
+    out_thr = json.loads((W / 'ff-valid.json').read_text(encoding='utf-8'))['out_thr']
+    q = 3
+    ff = ff_load(q); dims = D.build(q)['dims']
+    acc_in = accepted(q, 0.15)
+    new = {int(k): v for k, v in json.loads((W / f'stage4-q{q}-new.json').read_text(encoding='utf-8')).items()}
+    rows = {r[0]: r for r in json.loads((ROOT / 'app/auto-v5/balltrack-ft-q3.json').read_text(encoding='utf-8'))['rows']}
+    b2t = json.loads((ROOT / 'analysis/work/issue25/learn/b2t_px.json').read_text(encoding='utf-8'))
+    okpitch = lambda c: c['X'] is not None and not BT._out_of_pitch(c['X'], c['Y'], dims, PITCH_M)
+    acc_ff = ff_accept(ff, dims, out_thr)
+    plan = json.loads(PLAN.read_text(encoding='utf-8'))['scenes']
+    res = []
+    for n, sc in enumerate(plan, 1):
+        smp = []
+        cnt = Counter()
+        for i in range(sc['start'] - sc['start'] % 5, sc['end'], 5):
+            best = {}
+            for c in ff.get(i, []):
+                if c['score'] >= 0.15:
+                    k = (round(c['px'][0] / 40), round(c['px'][1] / 40))
+                    if k not in best or c['score'] > best[k]['score']:
+                        best[k] = c
+            greens = sorted(best.values(), key=lambda c: -c['score'])[:2]
+            r = rows.get(i)
+            s4 = None
+            if r and r[1] == 0:
+                if r[5] == 'ftnew' and i in new:
+                    s4 = {'px': list(new[i]['px']), 'src': 'ftnew'}
+                elif r[5] == 'ft' and i in acc_in:
+                    s4 = {'px': list(acc_in[i]['px']), 'src': 'ft'}
+                elif f'{q}:{i}' in b2t:
+                    s4 = {'px': b2t[f'{q}:{i}'], 'src': 'b2t'}
+                else:
+                    s4 = {'px': None, 'src': r[5] or 'obs'}
+            gi = []
+            for g in greens:
+                kept = bool(s4 and s4['px'] and s4['src'] in ('ft', 'ftnew') and math.dist(s4['px'], g['px']) <= MATCH_PX)
+                if kept:
+                    why = 'kept'
+                elif not okpitch(g):
+                    why = 'off_pitch_or_no_map'
+                elif g['score'] < out_thr:
+                    why = 'below_out_thr'
+                elif not any(math.dist(g['px'], c['px']) <= 1e-6 for c in acc_ff.get(i, [])):
+                    why = 'no_continuity'
+                elif s4 and s4['src'] == 'b2t':
+                    why = 'sample_has_b2t'
+                else:
+                    why = 'other(track filter or another pick)'
+                cnt[why] += 1
+                gi.append({'px': list(g['px']), 'score': g['score'], 'X': g['X'], 'Y': g['Y'], 'why': why})
+            smp.append({'i': i, 'b2t': b2t.get(f'{q}:{i}'), 'greens': gi, 's4': s4, 'state': None if not r else r[1]})
+        res.append({'scene': n, 'kind': sc['kind'], 't0_s': sc['t0_s'], 'samples': smp,
+                    'n_samples': len(smp), 'b2t_samples': sum(1 for x in smp if x['b2t']), 'green_samples': sum(1 for x in smp if x['greens']),
+                    'stage4_ft_samples': sum(1 for x in smp if x['s4'] and x['s4']['src'] in ('ft', 'ftnew')),
+                    'stage4_ftnew_samples': sum(1 for x in smp if x['s4'] and x['s4']['src'] == 'ftnew'),
+                    'stage4_obs_samples': sum(1 for x in smp if x['state'] == 0), 'green_fate': dict(cnt)})
+        print({k: v for k, v in res[-1].items() if k != 'samples'}, flush=True)
+    (W / 'scenes4.json').write_text(json.dumps({'out_thr': out_thr, 'scenes': res}, ensure_ascii=False), encoding='utf-8')
+
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd == 'export':
         export(float(sys.argv[2]))
     else:
-        {'negplan': negplan, 'targets': targets}[cmd]()
+        {'negplan': negplan, 'targets': targets, 'ffplan': ffplan, 'ffvalid': ffvalid, 'ffB': ffB, 'export4': export4, 'scenes4': scenes4}[cmd]()

@@ -304,7 +304,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
-  // #25 학습 검출기 재탐색(실험): 기본 꺼짐(PM 결정). 켜면 공 추적을 balltrack-ft-qN.json(예측 영역 안에서만 학습 검출기로 다시 찾은 자료)으로 보인다. 표시 규칙은 #22와 같다
+  // #25 학습 검출기(실험): 기본 꺼짐(PM 결정). 켜면 공 추적을 balltrack-ft-qN.json(예측 영역 안 재탐색 + 영역 밖 새 관측, 4단계)으로 보인다. 표시 규칙은 #22와 같다
   let ballTrackFt = false;
   if (ballTrackFtToggleEl) ballTrackFtToggleEl.checked = false;
   let speedOn = false; const speedDocs = new Map();   // 쿼터 → 속도 자료(기본 꺼짐, 켤 때만 불러옴)
@@ -409,7 +409,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
       const [u, v] = toBoard(o.X, o.Y, d);
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
       if (o.k === 'b' && o.conf === 'est') { el.className = 'auto-marker ball field-marker ball-est'; el.title = `공 추정(#22) · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`; }
-      else if (o.k === 'b' && bt && o.src !== undefined) { el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`; el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''}${o.src === 'ft' ? ' · 학습 검출기가 예측 영역 안에서 다시 찾음(#25)' : ''})`; }
+      else if (o.k === 'b' && bt && o.src !== undefined) { el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`; el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''}${o.src === 'ft' ? ' · 학습 검출기가 예측 영역 안에서 다시 찾음(#25)' : ''}${o.src === 'ftnew' ? ' · 학습 검출기 새 관측(예측 영역 밖, 경기장 안·앞뒤 0.2초 연속, #25)' : ''})`; if (o.src === 'ftnew') el.classList.add('ftnew'); }
       else if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`; }
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
