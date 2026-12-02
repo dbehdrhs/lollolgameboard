@@ -45,7 +45,7 @@
 - 캡처 판독은 서브에이전트가 했다. 아래 좌표는 스크립트 측정값(CSS px, 페이지 기준)이다.
 
 ```sh
-A='{"q":2,"scenes":[60,300,900],"loop":8}'
+A='{"q":2,"scenes":[60,330,900],"loop":8}'
 python3 scripts/analysis_probe.py appcheck --check-script tests/ux_timeline_flow.js --check-arg "$A" \
   --widths 1440 --height 900 --out docs/previews/ux/timeline-33/desktop --app-port 8791 --cdp-port 9341
 python3 scripts/analysis_probe.py appcheck --check-script tests/ux_timeline_flow.js --check-arg "$A" \
@@ -470,3 +470,24 @@ dev가 구현 뒤 실제 앱에서 확인한다. 측정은 `tests/ux_timeline_fl
 - 실제 휴대폰과 한글 IME에서 `[`·`]`를 확인하지 않았다(7절 위험 그대로).
 - `tests/app_issue21_check.js`는 #21 당시 화면 기준 기록으로 남겼다. 지금 화면의 A–B는 `app_issue33_check.js`로 확인한다.
 - 현재 구간 띠의 누를 영역은 두 손잡이 사이가 8px 이상일 때만 생긴다. 좁으면 손잡이와 [해제] 버튼을 쓴다.
+
+### 10.1 1회차 수정 (PM 7330493376: 390 정보 줄)
+- **문제:** 390에서 [반복][저장][해제]가 재생 줄(작전판 뒤)에 있었다. 막대와 915px 떨어져 있었다.
+- **수정:** 폭 480px 이하에서는 정보 줄을 타임라인 블록 안, 보기 단추 줄 아래로 옮긴다. `main.mjs`의 `placeAbInfo`가 `matchMedia`를 따라 옮긴다. Tab 순서는 보기 단추 다음이다.
+  - 1440 배치는 그대로다.
+  - 터치에서 정보 줄 버튼은 최소 44×44다.
+- **확인:** `tests/app_issue33_check.js`. 장면 인자를 330초로 바꿨다. 300초는 보호 구간이라서다(reviewer 지적).
+
+| 항목 | 390×844 터치 | 1440×900 |
+|---|---|---|
+| 끌기 직후 스크롤 없이 [저장] 보임 | 1.0 | 1.0 |
+| 막대 아래 → [저장] 위 | **95px**(기준 120px 이하) | 68px(재생 줄, 그대로) |
+| [저장] 크기 | 44×44 | 50×37 |
+| 구간이 있을 때 AC3(영상·막대·작전판·[저장]) | 모두 1.0, 걸친 높이 752/844px | — |
+| AC9 겹침(손잡이·핀·띠·정보 줄 버튼) | 0, 최소 44×44 | 0 |
+| AC1–AC15 회귀 | 없음(AC4 330.00초) | 없음 |
+
+- 외부 요청 0
+- node 132 통과
+- #27 r2(390): 기본 조작 19, 가로 넘침 0
+- md5 그대로

@@ -1,6 +1,6 @@
 // #33 경기 타임라인 수락 확인(docs/design/timeline.md 4절 AC1–AC15). 새 임시 프로필(빈 localStorage)에서 실행한다.
 // 신뢰된 입력(CDP): 핀 누르기(click/tap), 막대 끌기(drag/touchdrag), 손잡이·띠 키(key). 준비 단계(장면 만들기 등)만 스크립트로 한다.
-// 실행: python3 scripts/analysis_probe.py appcheck --check-script tests/app_issue33_check.js --check-arg '{"q":2,"scenes":[60,300,900]}' --widths 1440 --height 900 --app-port 8791 --cdp-port 9241 --out <dir>
+// 실행: python3 scripts/analysis_probe.py appcheck --check-script tests/app_issue33_check.js --check-arg '{"q":2,"scenes":[60,330,900]}' --widths 1440 --height 900 --app-port 8791 --cdp-port 9241 --out <dir>
 //       390 터치는 --widths 390 --mobile --height 844
 (async () => {
   const ARG = __CHECK_ARG__;
@@ -64,6 +64,8 @@
     },
     async () => {
       const ab = () => document.getElementById('ab-status').textContent;
+      { const sv = $('ab-save').getBoundingClientRect(), br = $('timeline').getBoundingClientRect(); out.saveNear = {inView: inView($('ab-save')), barToSave: Math.round(sv.top - br.bottom), size: [Math.round(sv.width), Math.round(sv.height)], scrollY: Math.round(scrollY), parent: $('ab-info').parentElement.id || $('ab-info').parentElement.className}; }   // 1회차 수정: 끌기 직후 스크롤 없이 [저장]
+      { const y0 = scrollY; v.scrollIntoView({block: 'start'}); await sleep(150); out.ac3WithInfo = {video: inView(v), bar: inView($('timeline')), pitch: inView($('pitch')), save: inView($('ab-save')), span: Math.round($('pitch').getBoundingClientRect().bottom - v.getBoundingClientRect().top)}; window.scrollTo(0, y0); await sleep(100); }   // 정보 줄이 보일 때도 AC3
       out.ac6 = {status: ab(), loopOn: $('ab-toggle').getAttribute('aria-pressed') === 'true', time: +v.currentTime.toFixed(2), handles: [...document.querySelectorAll('.mtl-handle')].map(h => !h.hidden), sel: !document.querySelector('.mtl-sel').hidden};
       // AC8: 30초 보기
       document.querySelector('[data-zoom="30s"]').click(); await sleep(250);
@@ -116,7 +118,7 @@
       // AC9: 누를 영역 크기와 겹침(손잡이·핀·띠). 60–68초 구간을 현재 A–B로, 전체 보기
       await seekApp(ARG.scenes[0]); const kd = k => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true, cancelable: true}));
       kd('['); await seekApp(ARG.scenes[0] + 8); kd(']'); v.pause(); await sleep(250);
-      const hits = [...document.querySelectorAll('.mtl-handle:not([hidden]), .mtl-pin, .mtl-saved, .mtl-band:not([hidden])')].map(el => ({k: el.className.split(' ')[0] + (el.dataset.edge || ''), ...box(el)}));
+      const hits = [...document.querySelectorAll('.mtl-handle:not([hidden]), .mtl-pin, .mtl-saved, .mtl-band:not([hidden]), #ab-info:not([hidden]) > button')].map(el => ({k: el.className.split(' ')[0] + (el.dataset.edge || ''), ...box(el)}));
       let overlaps = 0; const pairs = [];
       for (let i = 0; i < hits.length; i++) for (let j = i + 1; j < hits.length; j++) { const a = hits[i], b = hits[j]; if (a.x < b.x + b.w - .5 && b.x < a.x + a.w - .5 && a.y < b.y + b.h - .5 && b.y < a.y + a.h - .5) { overlaps++; pairs.push(a.k + '×' + b.k); } }
       out.ac9 = {hits, minW: Math.min(...hits.map(h => h.w)), minH: Math.min(...hits.map(h => h.h)), overlaps, pairs: pairs.slice(0, 6)};

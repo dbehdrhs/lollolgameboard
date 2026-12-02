@@ -255,4 +255,9 @@ try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
  onRange:(r,{final,keyboard}={})=>{ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
  onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,
  ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}]});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);}
+// #33 1회차 수정(PM 7330493376): 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
+// 390에서 재생 줄은 작전판 뒤라 막대와 915px 떨어졌다. 1440 배치는 그대로.
+const narrowMq=matchMedia('(max-width:480px)');
+function placeAbInfo(){const info=$('ab-info'),tl=$('match-timeline'),tr=document.querySelector('.video-panel .transport');if(narrowMq.matches){if(info.parentElement!==tl)tl.append(info);}else if(info.parentElement!==tr)tr.prepend(info);}
+placeAbInfo();narrowMq.addEventListener?.('change',placeAbInfo);
 start();

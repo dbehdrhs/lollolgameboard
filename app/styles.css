@@ -252,3 +252,5 @@ body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
  .transport-shortcuts{display:none}
  .mtl-name{display:none}
 }
+.mtl>.ab-info{order:8;margin:6px 0 0}
+@media(pointer:coarse){.ab-info button{min-width:44px}}
