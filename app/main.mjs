@@ -38,10 +38,12 @@ function storage(){
 }
 function mutate(action){const before=clone(project);try{action();project=validateProject(project,videos);history.push(before);storage();renderAll();}catch(error){project=before;notice(error.message,true);}}
 function setPositions(next){mutate(()=>{if(mode==='tactics'){if(!tactic())throw Error('먼저 작전을 만들어 주세요.');tactic().positions=clone(next);}else putFrame(qdata(),now(),next);});}
+// #32 항목 5: 작전으로 옮길 배치가 없을 때 안내(비활성 버튼을 누르라고 하지 않는다)
+function noTacticSourceHint(){return qdata().frames.length?'이 시각에는 수동 위치 기록이 없습니다. 영상 분석 모드에서 기록이 있는 시각(수동 기록 › 이 쿼터의 기록 시각)으로 옮긴 뒤 작전을 만들어 주세요.':'작전으로 옮길 수동 위치 기록이 아직 없습니다. 영상 분석 모드의 \'수동 기록\'에서 선수 위치를 먼저 기록해 주세요.';}
 function setMode(next){
- mode=next;video.pause();pending=null;arrowStart=null;selected='';renderAll();
- if(next==='tactics'&&!tactic())notice('작전 패널에서 \'현재 배치로 작전 만들기\'를 누르거나 저장된 작전을 골라 주세요.');
-}
+ mode=next;if(next==='tactics')video.pause();pending=null;arrowStart=null;selected='';renderAll();
+ if(next==='tactics'&&!tactic())notice(frame().positions.length?'작전 패널에서 \'현재 배치로 작전 만들기\'를 누르거나 저장된 작전을 골라 주세요.':noTacticSourceHint());
+} // #32 항목 6(사용자 답 '8 유지'): 장면 열기·기록 시각 버튼이 부르는 setMode('analysis')는 재생 상태를 바꾸지 않는다. 작전 구상으로 들어갈 때만 멈춘다(기준 영상 고정).
 function seek(time){if(mode==='tactics'){notice('작전의 기준 영상은 고정됩니다. 영상 분석 모드에서 시각을 바꿔 주세요.');return;}const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;video.currentTime=Math.max(0,Math.min(duration,Number(time)||0));selected='';pending=null;renderAll();} // #27 P1-4: 이동은 재생/정지 상태를 바꾸지 않는다(버튼·키·타임라인 같은 동작)
 function clearSceneForm(){editingScene=null;$('scene-title').value='';$('scene-note').value='';$('save-scene').textContent='장면 저장';$('scene-anchor').textContent='현재 영상 시각에 저장';}
 function loadQuarter(q,time=0){
@@ -80,7 +82,7 @@ function renderRecords(){
 function renderTactics(){
  $('tactic-select').replaceChildren(new Option('작전 선택',''));for(const t of qdata().tactics)$('tactic-select').append(new Option(t.name,t.id));$('tactic-select').value=tacticId;
  if(document.activeElement!==$('tactic-name'))$('tactic-name').value=tactic()?.name||'';
- $('tactic-anchor').textContent=tactic()?`${quarter}Q ${format(tactic().anchor)}에서 복제 · 분석 원본 보존`:'분석 배치를 복제하면 원본과 분리된 작전이 생깁니다.';
+ $('tactic-anchor').textContent=tactic()?`${quarter}Q ${format(tactic().anchor)}에서 복제 · 분석 원본 보존`:frame().positions.length?'분석 배치를 복제하면 원본과 분리된 작전이 생깁니다.':noTacticSourceHint(); // #32 항목 5
  for(const id of ['sync-tactic','rename-tactic','draw-arrow','clear-arrows','delete-tactic'])$(id).disabled=!tactic()||mode!=='tactics';
  $('create-tactic').disabled=!frame().positions.length; // #27 2회차: 작전 패널은 작전 구상 모드에만 보이므로 그 모드에서도 분석 배치로 만든다
 }
@@ -89,7 +91,7 @@ let autoOverlay=null,timeline=null; // timeline: #33(아래에서 만든다)
 function renderAll(){
  autoOverlay?.refresh();if(typeof renderTeamSettings==='function')renderTeamSettings();if(typeof renderFieldDims==='function'){renderFieldDims();fieldView?.refresh();renderCalib();}
  renderTime();renderBoard();renderScenes();renderRecords();renderTactics();
- $('pitch').classList.toggle('view-3d',viewMode==='3d');$('view-2d').setAttribute('aria-pressed',String(viewMode==='2d'));$('view-3d').setAttribute('aria-pressed',String(viewMode==='3d'));
+ $('pitch').classList.toggle('view-3d',viewMode==='3d');$('view-2d').setAttribute('aria-pressed',String(viewMode==='2d'));$('view-3d').setAttribute('aria-pressed',String(viewMode==='3d'));$('view-2d').tabIndex=viewMode==='2d'?0:-1;$('view-3d').tabIndex=viewMode==='3d'?0:-1; // #32 항목 3: 2D/3D는 Tab 한 번(방향키로 바꿈)
  $('pitch').style.setProperty('--view-tilt',`${view3d.tilt}deg`);$('pitch').style.setProperty('--view-yaw',`${view3d.yaw}deg`);$('pitch').style.setProperty('--view-zoom',view3d.zoom);$('view-tilt').value=view3d.tilt;$('view-yaw').value=view3d.yaw;$('view-zoom').value=view3d.zoom;
  document.body.dataset.mode=mode;document.body.dataset.view=viewMode; // #27 2회차: 모드·보기별 패널(styles.css)
  $('analysis-mode').setAttribute('aria-pressed',String(mode==='analysis'));$('tactics-mode').setAttribute('aria-pressed',String(mode==='tactics'));
@@ -140,7 +142,7 @@ function renderRanges(){const rs=qdata().ranges||[];$('range-panel').hidden=!rs.
 video.addEventListener('play',watchLoop);
 video.addEventListener('ended',()=>{if(checkLoop(video.currentTime,{ended:true}))video.play().catch(e=>notice('반복 재생을 다시 시작하지 못했습니다: '+e.message,true));}); // B가 영상 끝인 경우
 video.addEventListener('seeked',()=>savePos(true));video.addEventListener('pause',()=>savePos(true));addEventListener('pagehide',()=>savePos(true));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePos(true);});
-video.addEventListener('timeupdate',()=>{if(!video.paused){checkLoop(video.currentTime);savePos(false);}renderTime();renderBoard();});video.addEventListener('seeked',()=>{renderAll();});video.addEventListener('loadeddata',()=>{$('video-loading').hidden=true;notice('실제 파일 재생 준비 완료. 선수 위치는 수동으로 기록하세요.');});
+video.addEventListener('timeupdate',()=>{if(!video.paused){checkLoop(video.currentTime);savePos(false);}renderTime();renderBoard();});video.addEventListener('seeked',()=>{renderAll();});video.addEventListener('loadeddata',()=>{$('video-loading').hidden=true;notice('영상 준비 완료. 작전판은 영상에서 자동 추정한 위치를 보여 줍니다. 수동 위치 기록은 필요할 때만 하세요.');});
 video.addEventListener('error',()=>{$('video-loading').hidden=false;$('video-loading').textContent='영상을 읽을 수 없습니다. 서버와 video 폴더를 확인해 주세요.';notice('영상 연결 실패: 원본 파일과 서버 실행 상태를 확인해 주세요.',true);});
 video.addEventListener('play',()=>{$('play').textContent='일시정지';});video.addEventListener('pause',()=>{$('play').textContent='재생';});
 $('quarter').onchange=e=>{storage();loadQuarter(e.target.value,0);};function togglePlay(){if(video.paused)video.play().catch(e=>notice('재생을 시작하지 못했습니다: '+e.message,true));else video.pause();}
@@ -267,4 +269,17 @@ placeAbInfo();narrowMq.addEventListener?.('change',placeAbInfo);
 const EXP_NOTES=[['field-balltrack','board','공 추적(실험): 공중 공·가림 구간은 틀릴 수 있음'],['field-speed','board','속도·이동거리(실험): 추적이 끊기면 따로 셈 · 근사'],['team-guess','board','팀 추정(실험): 색이 애매한 선수를 가까운 팀으로 칠함(점선)']];
 function renderExpNotes(){for(const where of ['board']){const on=EXP_NOTES.filter(([id,w])=>w===where&&$(id)?.checked).map(x=>x[2]);const el=$('exp-note-'+where);el.textContent=on.join(' · ');el.hidden=!on.length;}}
 for(const [id] of EXP_NOTES)$(id)?.addEventListener('change',renderExpNotes);renderExpNotes();
+// #32 항목 2: 재생 중이거나 1×가 아니면 영상 위 왼쪽 위에 상태(14px 이상). 버튼·배속 상자와 같은 내용이라 낭독기에는 숨긴다.
+function renderPlayState(){const el=$('play-state'),r=video.playbackRate||1,odd=Math.abs(r-1)>1e-6;el.hidden=video.paused&&!odd;el.textContent=(video.paused?'❚❚ 정지':'▶ 재생')+(odd?` ${r}×`:'');el.classList.toggle('paused',video.paused);}
+for(const ev of ['play','pause','ratechange','emptied'])video.addEventListener(ev,renderPlayState);renderPlayState();
+document.querySelector('.board-view-switch').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();const to=viewMode==='2d'?'view-3d':'view-2d';$(to).click();$(to).focus();}); // 방향키는 10초 이동 대신 보기 전환
+// #32 항목 3: 첫 Tab '작전판으로 건너뛰기' → 작전판에 초점(주소 #은 바꾸지 않는다)
+$('skip-board').onclick=e=>{e.preventDefault();const p=$('pitch');p.focus({preventScroll:true});p.scrollIntoView({block:'center'});};
+// #32 항목 1: 작전판 자동 표시를 낭독기용 한 줄로(팀별 인원·공). 표식 층이 바뀔 때만 다시 센다.
+const SR_TEAMS=[['team1','롤롤FC'],['team2','상대'],['gk','골키퍼 후보'],['other','심판·기타'],['unknown','팀 불명']];
+let srQueued=false;
+function renderBoardSummary(){srQueued=false;const live=[...$('pitch').querySelectorAll('.field-layer,.auto-layer')].filter(l=>l.offsetParent!==null&&l.querySelector('.auto-marker'));const ms=live.flatMap(l=>[...l.querySelectorAll('.auto-marker.person')]);
+ const parts=SR_TEAMS.map(([k,n])=>[n,ms.filter(m=>m.classList.contains('team-'+k)).length]).filter(x=>x[1]).map(([n,c])=>`${n} ${c}명`),noTeam=ms.filter(m=>!m.className.includes('team-')).length;if(noTeam)parts.push(`사람 ${noTeam}명`);
+ const ball=live.some(l=>l.querySelector('.auto-marker.ball'));const text=ms.length||ball?`자동 표시(추정): ${parts.join(', ')}${ball?(parts.length?', ':'')+'공 있음':''}`:'자동 표시 없음';if($('board-summary').textContent!==text)$('board-summary').textContent=text;}
+new MutationObserver(()=>{if(!srQueued){srQueued=true;requestAnimationFrame(renderBoardSummary);}}).observe($('pitch'),{childList:true,subtree:true});
 start();
