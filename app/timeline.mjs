@@ -1,5 +1,6 @@
 // #33 경기 타임라인(영상 바로 아래): 장면 핀 · 메인 막대 · A–B 손잡이와 띠 · 기록 눈금 · 저장 구간 줄 · 자료 품질 줄 · 눈금 · 보기 단추.
 // 설계 docs/design/timeline.md 3절. 판단은 timeline_core.mjs, 상태(프로젝트·A–B)는 main.mjs가 가진다.
+import {layoutNotes} from './coach_core.mjs';
 import {ZOOMS, DRAG_PX, KEY_STEP, KEY_FINE, RANGE_COLORS, rangeGlyph, tagLetter, viewWindow, followWindow, timeToX, xToTime,
   dragRange, moveEdge, shiftRange, clusterPins, layoutLanes, ticks, unknownSpans, mmss} from './timeline_core.mjs';
 
@@ -7,12 +8,12 @@ const el = (tag, cls, attrs = {}) => { const e = document.createElement(tag); if
 
 // opts: root, format, get() → {duration, quarter, mode, scenes, frames, ranges, ab, fps}, onSeek(t), onRange(r, {final, keyboard, create}),
 //       onSave(), onClear(), onPlayRange(r), ballTrackEls: [{el, ft}], base
-export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, ballTrackEls = [], base = '/app/auto-v5/'}) {
+export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null, noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/'}) {
   const coarse = () => matchMedia('(pointer:coarse)').matches;
   const q = s => root.querySelector(s);
   const track = q('.mtl-track'), bar = q('#timeline'), head = q('.mtl-head'), sel = q('.mtl-sel'), hA = q('[data-edge=a]'), hB = q('[data-edge=b]'),
     band = q('.mtl-band'), bubble = q('.mtl-bubble'), events = q('.mtl-events'), records = q('.mtl-records'), lanes = q('.mtl-lanes'), quality = q('.mtl-quality'),
-    axis = q('.mtl-axis'), zoomBtns = [...root.querySelectorAll('[data-zoom]')], tip = q('.mtl-tip'), mini = q('.mtl-mini'), miniWin = q('.mtl-mini-win'), miniHead = q('.mtl-mini-head');
+    axis = q('.mtl-axis'), notesRow = q('.mtl-notes'), noteBand = q('.mtl-cp-band'), zoomBtns = [...root.querySelectorAll('[data-zoom]')], tip = q('.mtl-tip'), mini = q('.mtl-mini'), miniWin = q('.mtl-mini-win'), miniHead = q('.mtl-mini-head');
   let zoom = 'all', win = {start: 0, end: 0}, drag = null, tipTimer = 0, pop = null, lastKey = '';
   const qualityDocs = new Map();   // 'q|ft' → 불명 구간(불러오는 중 null)
 
@@ -29,6 +30,12 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     closePop(); render();
   }
   for (const b of zoomBtns) b.onclick = () => setZoom(b.dataset.zoom);
+  zoomBtns[0]?.parentElement.addEventListener('keydown', e => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault(); e.stopPropagation();
+    const i = zoomBtns.findIndex(b => b.dataset.zoom === zoom), n = zoomBtns[(i + (e.key === 'ArrowRight' ? 1 : -1) + zoomBtns.length) % zoomBtns.length];
+    setZoom(n.dataset.zoom); n.focus();
+  });
   mini.addEventListener('pointerdown', e => { const r = mini.getBoundingClientRect(), s = get(); win = viewWindow(s.duration, zoomLen(), (e.clientX - r.left) / r.width * s.duration); render(); });
 
   // ---------- 그리기 ----------
@@ -37,11 +44,11 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     root.classList.toggle('loading', loading); root.classList.toggle('off', off);
     if (off) root.setAttribute('inert', ''); else root.removeAttribute('inert');
     if (loading) { win = {start: 0, end: 0}; } else if (win.end <= win.start || win.end > d + 1e-6 || (!zoomLen() && win.end !== d)) win = viewWindow(d, zoomLen(), s.time);
-    for (const b of zoomBtns) b.setAttribute('aria-pressed', String(b.dataset.zoom === zoom));
+    for (const b of zoomBtns) { b.setAttribute('aria-pressed', String(b.dataset.zoom === zoom)); b.tabIndex = b.dataset.zoom === zoom ? 0 : -1; }   // #26: 보기 단추 3개는 Tab 한 번(방향키로 바꿈)
     mini.hidden = !zoomLen() || loading;
     bar.setAttribute('aria-valuemax', String(+(d || 0).toFixed(2)));
     bar.setAttribute('aria-disabled', String(loading || off));
-    renderEvents(s); renderRecords(s); renderLanes(s); renderQuality(s); renderAxis(); renderAb(s); tick();
+    renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderAxis(); renderAb(s); tick();
     if (off) showTip('작전 중에는 기준 영상이 고정됩니다', 0); else if (loading) showTip('영상 불러오는 중', 0); else if (tip.textContent === '작전 중에는 기준 영상이 고정됩니다' || tip.textContent === '영상 불러오는 중') showTip('', 0);
   }
 
@@ -49,20 +56,23 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   function tick() {
     const s = get(), d = s.duration;
     if (!(d > 0)) return;
-    if (!drag && zoomLen()) { const nw = followWindow(win, s.time, d, zoomLen()); if (nw.start !== win.start) { win = nw; renderEvents(s); renderRecords(s); renderLanes(s); renderQuality(s); renderAxis(); renderAb(s); } }
+    if (!drag && zoomLen()) { const nw = followWindow(win, s.time, d, zoomLen()); if (nw.start !== win.start) { win = nw; renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderAxis(); renderAb(s); } }
     const x = X(s.time);
     head.style.left = x + 'px'; head.hidden = s.time < win.start - 1e-6 || s.time > win.end + 1e-6;
     bar.setAttribute('aria-valuenow', String(+s.time.toFixed(2)));
     bar.setAttribute('aria-valuetext', `${format(s.time)} / ${format(d)}`);
     if (zoomLen()) { miniWin.style.left = win.start / d * 100 + '%'; miniWin.style.width = (win.end - win.start) / d * 100 + '%'; miniHead.style.left = s.time / d * 100 + '%'; }
     for (const p of events.querySelectorAll('.mtl-pin')) p.classList.toggle('near', p._items.some(it => Math.abs(it.time - s.time) <= 0.5));
+    // #26: 지금 보이는 지시의 표시 구간을 메인 막대 위에 테두리 띠로(390은 이것이 지시 띠를 대신한다)
+    if (noteBand) { const n = (s.notes || []).find(x => s.time >= x.t0 - 1e-6 && s.time <= x.t1 + 1e-6); noteBand.hidden = !n || !(d > 0) || n.t1 < win.start || n.t0 > win.end;
+      if (!noteBand.hidden) { const x0 = X(Math.max(n.t0, win.start)), x1 = X(Math.min(n.t1, win.end)); noteBand.style.left = x0 + 'px'; noteBand.style.width = Math.max(6, x1 - x0) + 'px'; } }   // 전체 보기에서 5초는 1px 남짓이라 최소 6px
   }
 
   function renderEvents(s) {
     const focused = document.activeElement?.closest?.('.mtl-events') ? document.activeElement.dataset.key : null;
     events.replaceChildren();
     if (!(s.duration > 0)) return;
-    if (!s.scenes.length && !(s.ranges || []).length) { events.append(el('span', 'mtl-empty', {})); events.lastChild.textContent = '장면을 저장하면 여기에 표시됩니다'; return; }
+    if (!s.scenes.length && !(s.ranges || []).length && !(narrow() && (s.notes || []).length)) { events.append(el('span', 'mtl-empty', {})); events.lastChild.textContent = '장면을 저장하면 여기에 표시됩니다'; return; }
     const hit = coarse() ? 44 : 16, groups = clusterPins(s.scenes, win, width(), coarse() ? 52 : 16);
     groups.forEach((g, i) => {
       const many = g.items.length > 1, first = g.items[0];
@@ -106,6 +116,48 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   }
   function closePop() { pop?.remove(); pop = null; }
   document.addEventListener('pointerdown', e => { if (pop && !pop.contains(e.target)) closePop(); });
+
+  // ---------- #26 지시 체크포인트(깃발 + 속 빈 표시 구간 띠). 1440 = 지시 줄, 390 = 이벤트 줄에 깃발만 ----------
+  const narrow = () => matchMedia('(max-width:480px)').matches;
+  function cpButton(n, flag) {
+    const b = el('button', 'mtl-cp' + (flag ? ' warn' : ''), {type: 'button', tabindex: '-1'});
+    b.dataset.id = n.id; b._note = n;
+    const g = el('span', 'mtl-cp-glyph', {'aria-hidden': 'true'}); g.textContent = flag ? '⚑!' : '⚑'; b.append(g);
+    const label = `${n.name || '코치 지시'} · ${format(n.t0)}–${format(n.t1)} (${(n.t1 - n.t0).toFixed(1)}초)${flag ? ' · ' + flag : ''}`;
+    b.title = label; b.setAttribute('aria-label', `지시 체크포인트 ${label}. Enter 이동, Delete 삭제, Shift+좌우 표시 끝 0.5초`);
+    b.onclick = () => { lastNote = n.id; onOpenNote?.(n); showTip(label); };
+    return b;
+  }
+  let lastNote = null;
+  function renderNotes(s) {
+    const notes = s.notes || [], d = s.duration;
+    const focused = document.activeElement?.closest?.('.mtl-cp') ? document.activeElement.dataset.id : null;
+    if (notesRow) { notesRow.replaceChildren(); notesRow.hidden = !notes.length || !(d > 0) || narrow(); }
+    const host = narrow() ? events : notesRow;
+    if (!host || !notes.length || !(d > 0)) return;
+    const c = coarse(), hw = c ? 44 : 16;
+    const vis = notes.filter(n => n.t1 >= win.start && n.t0 <= win.end).map(n => ({a: X(n.t0) - hw / 2, b: Math.max(X(n.t1), X(n.t0) + hw / 2) + 2, n}));
+    const lay = narrow() ? {placed: vis.map(v => ({...v, lane: 0})), overflow: [], lanes: 1} : layoutNotes(vis, 2);
+    if (host === notesRow) notesRow.style.setProperty('--lanes', lay.lanes);
+    for (const it of lay.placed) {
+      const n = it.n, flag = noteFlag?.(n) || null, b = cpButton(n, flag);
+      b.style.left = (X(n.t0) - hw / 2) + 'px'; b.style.setProperty('--lane', it.lane);
+      if (host === notesRow) { const band = el('span', 'mtl-cp-span', {'aria-hidden': 'true'}); band.style.left = X(Math.max(n.t0, win.start)) + 'px'; band.style.width = Math.max(2, X(Math.min(n.t1, win.end)) - X(Math.max(n.t0, win.start))) + 'px'; band.style.setProperty('--lane', it.lane); host.append(band); }
+      host.append(b);
+    }
+    if (lay.overflow.length && host === notesRow) { const m = el('span', 'mtl-more'); m.textContent = '+' + lay.overflow.length; m.title = `줄에 다 못 그린 지시 ${lay.overflow.length}개`; notesRow.append(m); }
+    const cps = [...host.querySelectorAll('.mtl-cp')];
+    const keep = cps.find(p => p.dataset.id === (focused || lastNote)) || cps[0];
+    if (keep) { keep.tabIndex = 0; if (focused) keep.focus({preventScroll: true}); }
+  }
+  for (const host of [events, notesRow].filter(Boolean)) host.addEventListener('keydown', e => {
+    const p = e.target.closest('.mtl-cp'); if (!p) return;
+    const cps = [...host.querySelectorAll('.mtl-cp')], i = cps.indexOf(p), n = p._note;
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); onNoteSpan?.(n, Math.round((n.t1 + (e.key === 'ArrowRight' ? 0.5 : -0.5)) * 100) / 100); }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); const m = cps[Math.max(0, Math.min(cps.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]; for (const x of cps) x.tabIndex = -1; m.tabIndex = 0; lastNote = m.dataset.id; m.focus(); }
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.click(); }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); onDeleteNote?.(n); }
+  }, true);
 
   function renderRecords(s) {
     records.replaceChildren();

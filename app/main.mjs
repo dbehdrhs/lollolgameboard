@@ -5,7 +5,9 @@ import {createAutoOverlay} from './auto_overlay.mjs';
 import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_view.mjs';
 import {createPlayerOverlay} from './player_overlay.mjs';
 import {createTimeline} from './timeline.mjs';
+import {createCoachOverlay} from './coach_overlay.mjs';
 import {createMinimap} from './minimap.mjs';
+import {notesInRange} from './coach_core.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #36 개발 모드: 주소 ?dev=1일 때만(저장하지 않음). 기본은 서비스 모드 — data-tier=dev 요소는 CSS로 숨기고 효과도 끈다.
@@ -91,9 +93,9 @@ function renderTactics(){
 function renderTime(){const t=video.currentTime||0;$('clock').textContent=format(t);timeline?.tick();if(document.activeElement!==$('time-input'))$('time-input').value=t.toFixed(2);}
 let autoOverlay=null,timeline=null; // timeline: #33(아래에서 만든다)
 function renderAll(){
- autoOverlay?.refresh();playerOverlay?.refresh?.();if(typeof renderTeamSettings==='function')renderTeamSettings();if(typeof renderFieldDims==='function'){renderFieldDims();fieldView?.refresh();renderCalib();}
+ autoOverlay?.refresh();playerOverlay?.refresh?.();coachOverlay?.refresh?.();if(typeof renderTeamSettings==='function')renderTeamSettings();if(typeof renderFieldDims==='function'){renderFieldDims();fieldView?.refresh();renderCalib();}
  renderTime();renderBoard();renderScenes();renderRecords();renderTactics();
- $('pitch').classList.toggle('view-3d',viewMode==='3d');$('view-2d').setAttribute('aria-pressed',String(viewMode==='2d'));$('view-3d').setAttribute('aria-pressed',String(viewMode==='3d'));$('view-2d').tabIndex=viewMode==='2d'?0:-1;$('view-3d').tabIndex=viewMode==='3d'?0:-1; // #32 항목 3: 2D/3D는 Tab 한 번(방향키로 바꿈)
+ $('pitch').classList.toggle('view-3d',viewMode==='3d');$('view-2d').setAttribute('aria-pressed',String(viewMode==='2d'));$('view-3d').setAttribute('aria-pressed',String(viewMode==='3d'));$('view-3d').textContent=viewMode==='3d'?'3D 보기 켜짐':'3D 보기'; // #26: 2D/3D는 단추 하나(누르면 켜고 다시 누르면 2D)로 합쳐 기본 화면 조작 20개 안에 [지시 그리기]를 둔다
  $('pitch').style.setProperty('--view-tilt',`${view3d.tilt}deg`);$('pitch').style.setProperty('--view-yaw',`${view3d.yaw}deg`);$('pitch').style.setProperty('--view-zoom',view3d.zoom);$('view-tilt').value=view3d.tilt;$('view-yaw').value=view3d.yaw;$('view-zoom').value=view3d.zoom;
  document.body.dataset.mode=mode;document.body.dataset.view=viewMode; // #27 2회차: 모드·보기별 패널(styles.css)
  $('analysis-mode').setAttribute('aria-pressed',String(mode==='analysis'));$('tactics-mode').setAttribute('aria-pressed',String(mode==='tactics'));
@@ -106,7 +108,7 @@ function renderAll(){
 // #21 A–B 구간 반복. 상태는 메모리에만 둔다(새로고침하면 해제, 프로젝트 JSON 형식 그대로).
 let ab=AB_EMPTY,abWatching=false;
 // #33 정보 줄: 구간이 있을 때만 [반복][저장][해제]. A·B 지정 버튼은 없앴다(막대 끌기, 손잡이, [ ] 키).
-function renderLoop(){const c=canLoop(ab),off=mode==='tactics',t=$('ab-toggle'),has=ab.a!==null||ab.b!==null;$('ab-info').hidden=!has;$('ab-status').textContent=rangeInfo(ab,format);$('ab-status').classList.toggle('on',ab.on);
+function renderLoop(){const c=canLoop(ab),off=mode==='tactics',t=$('ab-toggle'),has=ab.a!==null||ab.b!==null;$('ab-info').hidden=!has;{const nn=ab.a!==null&&ab.b!==null&&ab.b>ab.a?notesInRange(qdata().notes,ab.a,ab.b):0;$('ab-status').textContent=rangeInfo(ab,format)+(nn?` · 이 구간 안 지시 ${nn}개`:'');} // #26 3.3: 저장 구간과 지시는 따로, 겹치면 개수만$('ab-status').classList.toggle('on',ab.on);
  t.setAttribute('aria-pressed',String(ab.on));t.disabled=off||(!ab.on&&!c.ok);t.title=off?'작전 구상 모드에서는 쓸 수 없습니다.':ab.on?'반복 끄기(현재 위치부터 계속 재생)':c.ok?'B에 닿으면 A로 돌아가 반복':c.reason;
  $('ab-save').disabled=off||!c.ok;$('ab-clear').disabled=off;if(!has)$('ab-name-form').hidden=true;}
 function applyLoop(r){ab=r.state;if(r.message)notice(r.message,!r.ok);renderLoop();timeline?.render();watchLoop();}
@@ -156,7 +158,7 @@ for(const [id,delta] of [['back',-.5],['forward',.5],['back-small',-.04],['forwa
 $('back-10').onclick=()=>seekBy(-10);$('forward-10').onclick=()=>seekBy(10); // #27 P1-4: ±10초 버튼(←/→ 단축키와 같은 동작)
 $('seek').onclick=()=>seek($('time-input').value);
 $('analysis-mode').onclick=()=>setMode('analysis');$('tactics-mode').onclick=()=>setMode('tactics');
-$('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
+$('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{if(viewMode==='3d'){viewMode='2d';storage();renderAll();return;}viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
 const set3dPreset=(preset,tilt,yaw,zoom)=>{view3d={preset,tilt,yaw,zoom};viewMode='3d';storage();renderAll();};$('view-top').onclick=()=>set3dPreset('top',0,0,.96);$('view-quarter').onclick=()=>set3dPreset('quarter',52,-4,.92);$('view-side').onclick=()=>set3dPreset('side',78,0,.9);
 for(const [id,key] of [['view-tilt','tilt'],['view-yaw','yaw'],['view-zoom','zoom']])$(id).oninput=e=>{view3d={...view3d,preset:'custom',[key]:Number(e.target.value)};viewMode='3d';storage();renderAll();};
 $('add-home').onclick=()=>addTool('home');$('add-away').onclick=()=>addTool('away');$('add-ball').onclick=()=>addTool('ball');$('cancel-tool').onclick=()=>{pending=null;arrowStart=null;notice('배치를 취소했습니다.');renderBoard();};
@@ -229,6 +231,11 @@ fieldView=createFieldView({video,pitch:$('pitch'),warnText:DEV?null:'위치는 �
  dimsForm:{render:d=>{const lab=fieldView?.doc()?.dims_label_ko;$('field-assumed').textContent=lab?`${lab}: 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 대략값(오차 안내 참고)`:`가정 치수(추정, 골대 폭 7.32m 기준): 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 실제 치수가 아님`;}}});
 // #34 영상 위 선수 표시(실험, 기본 꺼짐). 보정은 quarters[q].identityFixes(선택 필드)에 실행취소 가능하게 저장한다.
 let playerOverlay=null;try{playerOverlay=window.__playerOverlay=createPlayerOverlay({video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,getTeams:()=>project.teams,getFixes:q=>project.quarters[q]?.identityFixes||[],addFix:(q,fix)=>mutate(()=>{const Q=project.quarters[q];(Q.identityFixes||(Q.identityFixes=[])).push(fix);}),notice,onSelect:()=>fieldView?.refresh()});}catch(error){console.warn('선수 표시를 준비하지 못했습니다',error);}
+// #26 코치 지시(영상 위 그리기·체크포인트·의도 vs 실제). 저장은 quarters[q].notes(선택 필드, 하위 호환), 실행취소 가능. 분석 원본은 읽기만 한다.
+function saveNote(n){const q=quarter;mutate(()=>{const Q=qdata();(Q.notes||(Q.notes=[])).push(n);});if((qdata().notes||[]).some(x=>x.id===n.id))noticeUndo(`지시 저장 · ${q}Q ${format(n.t0)}–${format(n.t1)}`,()=>{if(quarter!==q)return;mutate(()=>{qdata().notes=(qdata().notes||[]).filter(x=>x.id!==n.id);});});}
+function updateNote(id,fn){mutate(()=>{const n=(qdata().notes||[]).find(x=>x.id===id);if(n)fn(n);});}
+function deleteNote(id){const q=quarter,list=qdata().notes||[],i=list.findIndex(x=>x.id===id);if(i<0)return;const copy=clone(list[i]);mutate(()=>{qdata().notes=list.filter(x=>x.id!==id);});noticeUndo(`지시 '${copy.name||'코치 지시'}'을 지웠습니다.`,()=>{if(quarter!==q)return;mutate(()=>{const Q=qdata();Q.notes=Q.notes||[];if(!Q.notes.some(x=>x.id===copy.id))Q.notes.splice(Math.min(i,Q.notes.length),0,copy);});});}
+let coachOverlay=null;try{if(playerOverlay)coachOverlay=window.__coach=createCoachOverlay({video,wrap:video.parentElement,player:playerOverlay,drawBtn:$('coach-draw'),summaryEl:$('coach-summary'),getQuarter:()=>quarter,getMode:()=>mode,getNotes:q=>project.quarters[q]?.notes||[],getFixes:q=>project.quarters[q]?.identityFixes||[],saveNote,updateNote,deleteNote,notice,format});}catch(error){console.warn('코치 지시를 준비하지 못했습니다',error);}
 // #38 영상 전체 화면 + 미니맵(작전판 노드를 옮겨 그대로 씀)
 let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentElement,video,pitch:$('pitch'),fsBtn:$('fullscreen'),notice});}catch(error){console.warn('미니맵을 준비하지 못했습니다',error);}
 // #34 작전판 표식 선택(설계 3.1-3): 영상 위 선수 표시가 켜져 있으면 판의 사람 표식을 눌러 같은 선수를 고른다(다시 누르면 해제).
@@ -267,10 +274,11 @@ $('team-ours').onchange=e=>mutate(()=>{project.teams.ours=e.target.value||null;}
 for(const k of ['team1','team2','gk','other'])$('team-color-'+k).onchange=e=>mutate(()=>{project.teams.colors[k]=e.target.value;});
 // #33 경기 타임라인(영상 바로 아래). 상태는 여기(project·ab), 그리기와 끌기는 timeline.mjs
 try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
- get:()=>({duration:video.duration>0?video.duration:0,time:video.currentTime||0,quarter,mode,scenes:qdata().scenes,frames:qdata().frames,ranges:qdata().ranges||[],ab,fps:videos.find(v=>v.quarter===quarter)?.fps||25}),
+ get:()=>({duration:video.duration>0?video.duration:0,time:video.currentTime||0,quarter,mode,scenes:qdata().scenes,frames:qdata().frames,ranges:qdata().ranges||[],notes:qdata().notes||[],ab,fps:videos.find(v=>v.quarter===quarter)?.fps||25}),
  onSeek:t=>seek(t),
  onRange:(r,{final,keyboard}={})=>{ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
  onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,
+ onOpenNote:n=>{seek(n.t0);coachOverlay?.focus(n.id);},onDeleteNote:n=>deleteNote(n.id),onNoteSpan:(n,t1)=>{const d=video.duration||n.t1;if(t1>n.t0+0.5&&t1<=d&&t1-n.t0<=120)updateNote(n.id,x=>{x.t1=t1;});},noteFlag:n=>coachOverlay?.flagOf(n)??null, // #26 체크포인트(누르면 이동, 재생 상태는 그대로: #32 사용자 답 '8 유지')
  ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}]});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);}
 // #33 1회차 수정(PM 7330493376): 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
 // 390에서 재생 줄은 작전판 뒤라 막대와 915px 떨어졌다. 1440 배치는 그대로.
@@ -285,7 +293,6 @@ for(const [id] of EXP_NOTES)$(id)?.addEventListener('change',renderExpNotes);ren
 // #32 항목 2: 재생 중이거나 1×가 아니면 영상 위 왼쪽 위에 상태(14px 이상). 버튼·배속 상자와 같은 내용이라 낭독기에는 숨긴다.
 function renderPlayState(){const el=$('play-state'),r=video.playbackRate||1,odd=Math.abs(r-1)>1e-6;el.hidden=video.paused&&!odd;el.textContent=(video.paused?'❚❚ 정지':'▶ 재생')+(odd?` ${r}×`:'');el.classList.toggle('paused',video.paused);}
 for(const ev of ['play','pause','ratechange','emptied'])video.addEventListener(ev,renderPlayState);renderPlayState();
-document.querySelector('.board-view-switch').addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();e.stopPropagation();const to=viewMode==='2d'?'view-3d':'view-2d';$(to).click();$(to).focus();}); // 방향키는 10초 이동 대신 보기 전환
 // #32 항목 3: 첫 Tab '작전판으로 건너뛰기' → 작전판에 초점(주소 #은 바꾸지 않는다)
 $('skip-board').onclick=e=>{e.preventDefault();const p=$('pitch');p.focus({preventScroll:true});p.scrollIntoView({block:'center'});};
 // #32 항목 1: 작전판 자동 표시를 낭독기용 한 줄로(팀별 인원·공). 표식 층이 바뀔 때만 다시 센다.

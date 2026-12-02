@@ -9,7 +9,7 @@ const POS_DETAIL = ['', 'LB', 'CB', 'RB', 'DM', 'CM', 'AM', 'LM', 'RM', 'LW', 'R
 const el = (tag, attrs = {}, ns = null) => { const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 
 export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQuarter, getMode, getTeams, getFixes, addFix, notice, onSelect = null, base = '/app/auto-v5/'}) {
-  let on = false, boxes = false, selected = null, popover = null, chooser = null, filt = {pos: 'all', home: true, away: true}, lastKey = '', lastQ = null, ringPts = [];
+  let on = false, picker = null, boxes = false, selected = null, popover = null, chooser = null, filt = {pos: 'all', home: true, away: true}, lastKey = '', lastQ = null, ringPts = [];
   const docs = new Map(), hitEls = new Map();   // 누를 자리는 추적 키마다 다시 쓴다(재생 중 프레임마다 새로 만들면 누르는 도중 요소가 바뀌어 클릭이 사라진다)
   if (toggleEl) toggleEl.checked = false;
   if (boxEl) boxEl.checked = false;
@@ -46,7 +46,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
   }
   function render0(force = false) {
     const q = getQuarter(), mode = getMode();
-    const visible = on && mode !== 'tactics';
+    const visible = (on || !!picker) && mode !== 'tactics';   // #26: 코치 지시를 그리는 동안(picker)은 실험 설정과 상관없이 링을 보인다
     layer.hidden = !visible;
     if (panelEl) panelEl.hidden = !on;
     if (!visible) { svg.replaceChildren(); hits.replaceChildren(); hitEls.clear(); return; }
@@ -138,7 +138,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       Object.assign(hb.style, {left: `${(bx0 + bx1) / 2 - hw / 2}px`, top: `${fy - hh}px`, width: `${hw}px`, height: `${hh + 6}px`, opacity: dim ? 0.2 : 1});
       hb.onclick = e => { e.stopPropagation(); activate(e, p, f); };
       hb.onkeydown = e => {
-        if (e.key === 'F2') { e.preventDefault(); openFix(p, f); return; }
+        if (e.key === 'F2' && !picker) { e.preventDefault(); openFix(p, f); return; }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {   // 선수 층 안에서는 방향키가 선수 초점 이동만 한다(전역 ±10초 아님)
           e.preventDefault(); e.stopPropagation();
           const all = [...hits.querySelectorAll('.pl-hit')].sort((a, b) => parseFloat(a.style.left) - parseFloat(b.style.left));
@@ -178,6 +178,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     choose(target, f);
   }
   function choose(p, f) {
+    if (picker) { picker(p, f); return; }   // #26 그리기·이어 붙이기: 링 누름은 보정 창 대신 그 선수를 고른다
     if (selected !== p.t.key) { selected = p.t.key; render(true); }
     openFix(p, f);
   }
@@ -300,5 +301,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
   video.addEventListener('seeked', () => render(true));
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });
   new ResizeObserver(() => render(true)).observe(wrap);
-  return {refresh: () => render(true), select: k => { selected = k; render(true); }, get selected() { return selected; }};
+  return {refresh: () => render(true), select: k => { selected = k; render(true); }, get selected() { return selected; },
+    // #26 코치 지시: 그리는 동안 링 빌려 쓰기(fn(p, f) 또는 null), 자료·링 중심 공유
+    setPicker: fn => { picker = fn; if (fn) { closeFix(false); closeChooser(); } render(true); }, data: q => data(q), ringPoints: () => ringPts, box};
 }

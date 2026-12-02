@@ -41,11 +41,12 @@
   const tabMax = 21 + ($('fullscreen') && !$('fullscreen').hidden ? 1 : 0);   // #38 AC: 전체 화면 단추가 늘면 조정(+1)
   ok(out.tab.defaultStops <= tabMax, `3 기본 Tab 정지 ${out.tab.defaultStops} > ${tabMax}`);
   ok(out.tab.skipVisibleOnFocus, '3 초점 받은 건너뛰기 링크가 보임');
-  $('view-2d').focus(); $('view-2d').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true})); await sleep(300);
-  out.tab.viewArrow = {focus: document.activeElement?.id, pressed3d: $('view-3d').getAttribute('aria-pressed'), t: +v.currentTime.toFixed(2)};
-  $('view-3d').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true})); await sleep(300);
-  out.tab.viewArrow.back2d = $('view-2d').getAttribute('aria-pressed') === 'true' && document.activeElement?.id === 'view-2d';
-  ok(out.tab.viewArrow.focus === 'view-3d' && out.tab.viewArrow.pressed3d === 'true' && out.tab.viewArrow.back2d && Math.abs(out.tab.viewArrow.t - ARG.t) < .5, '3 2D/3D 방향키 전환(10초 이동 없음)');
+  // #26 뒤: 2D/3D는 단추 하나(누르면 3D, 다시 누르면 2D). Tab 정지는 하나 그대로
+  $('view-3d').click(); await sleep(300);
+  out.tab.viewToggle = {pressed3d: $('view-3d').getAttribute('aria-pressed'), label: $('view-3d').textContent, view2dHidden: $('view-2d').hidden};
+  $('view-3d').click(); await sleep(300);
+  out.tab.viewToggle.back2d = $('view-3d').getAttribute('aria-pressed') === 'false' && $('view-2d').getAttribute('aria-pressed') === 'true';
+  ok(out.tab.viewToggle.pressed3d === 'true' && out.tab.viewToggle.back2d && out.tab.viewToggle.view2dHidden, '3 2D/3D 단추 하나로 전환');
   document.activeElement.blur(); scrollTo(0, 0); await sleep(200);
 
   // 1. 골키퍼 후보 모양(원 안 G), 낭독 요약 한 줄

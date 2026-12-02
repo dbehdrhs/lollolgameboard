@@ -148,6 +148,26 @@ export function ranges(value, duration = 7200) {
     return {id: id(r.id), name: text(r.name, 100, '구간 이름', false), a, b, color: r.color};
   }), 'id');
 }
+// #26 코치 지시(선택 필드, 하위 호환): quarters[q].notes = [{id, name, t0, t1, follow:[{key, from}], items:[{kind:'ring'}|{kind:'move', pts:[[X,Y],[X,Y]], link}], color, at}]
+// 좌표는 경기장 지면 m(선수 자료 ground_X_m·ground_Y_m과 같은 원점·방향). follow.key는 선수 자료 추적 키('좌표 구간:추적 ID'). 분석 원본은 바꾸지 않는다.
+export const NOTE_TRACK_KEY = /^\d{1,4}:\d{1,6}$/;
+export function notes(value, duration = 7200) {
+  return unique(list(value, 200, '코치 지시').map(n => {
+    check(object(n), '코치 지시 형식이 잘못됐습니다.');
+    const t0 = number(n.t0, 0, duration + .1, '지시 시작'), t1 = number(n.t1, 0, duration + .1, '지시 끝');
+    check(t1 > t0 && t1 - t0 <= 120, '지시 표시 구간을 확인해 주세요.');
+    const follow = list(n.follow || [], 50, '지시 따라가기').map(f => { check(object(f) && typeof f.key === 'string' && NOTE_TRACK_KEY.test(f.key), '따라가기 추적 형식이 잘못됐습니다.'); return {key: f.key, from: number(f.from, 0, duration + .1, '이어 붙인 시각')}; });
+    const items = list(n.items, 20, '지시 그림').map(it => {
+      check(object(it) && (it.kind === 'ring' || it.kind === 'move'), '지시 그림 종류가 잘못됐습니다.');
+      if (it.kind === 'ring') return {kind: 'ring'};
+      const pts = list(it.pts, 2, '화살표 점'); check(pts.length === 2, '화살표 점은 2개입니다.');
+      return {kind: 'move', pts: pts.map(p => { check(Array.isArray(p) && p.length === 2, '화살표 점 형식 오류'); return [number(p[0], -100, 250, '화살표 좌표'), number(p[1], -150, 150, '화살표 좌표')]; }), link: it.link === true};
+    });
+    check(items.length > 0, '지시에 그림이 없습니다.');
+    check(typeof n.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(n.color), '지시 색 형식이 잘못됐습니다.');
+    return {id: id(n.id), name: text(n.name ?? '', 100, '지시 이름'), t0, t1, follow, items, color: n.color, at: number(n.at, 0, 1e14, '지시 저장 시각')};
+  }), 'id');
+}
 export function validateProject(raw, videos) {
   check(object(raw)&&raw.version===VERSION&&raw.match==='lollolfc-wons-2026-11-01'&&object(raw.quarters),'이 예제의 프로젝트 JSON이 아닙니다.');
   const project=freshProject();
@@ -164,6 +184,7 @@ export function validateProject(raw, videos) {
       teamFix: teamFix(source.teamFix),
       ...(source.identityFixes != null ? {identityFixes: identityFixes(source.identityFixes)} : {}),
       ...(source.ranges != null ? {ranges: ranges(source.ranges, duration)} : {}),
+      ...(source.notes != null ? {notes: notes(source.notes, duration)} : {}),
       fieldCalib: list(source.fieldCalib || [], 200, '재보정 기록').map(c => { check(object(c), '재보정 기록 형식 오류'); return {time: time(c.time), points: list(c.points, 30, '재보정 점').map(p => { check(object(p), '재보정 점 형식 오류'); return {name: text(p.name, 60, '기준점 이름', false), x: number(p.x, 0, 1280, '화면 x'), y: number(p.y, 0, 720, '화면 y')}; })}; }),
       cameraFrames: unique(list(source.cameraFrames || [], 5000, '카메라 기록').map(frame => { check(object(frame), '카메라 기록 형식 오류'); return {time: time(frame.time), ...camera(frame)}; }), 'time').sort((a,b) => a.time-b.time),
       frames:unique(list(source.frames,5000,'위치 기록').map(f=>{check(object(f),'키프레임 형식 오류');return {time:time(f.time),positions:positions(f.positions)};}),'time').sort((a,b)=>a.time-b.time),
