@@ -14,7 +14,7 @@
     const sel = $('quarter'), opt = [...sel.options].find(o => o.textContent.trim().startsWith(c.q + 'Q'));
     if (sel.value !== opt.value) { const src0 = v.currentSrc; sel.value = opt.value; sel.dispatchEvent(new Event('change')); await wait(() => v.currentSrc !== src0 && v.readyState >= 2, 'quarter video', 600); }
     await seek(c.t); await sleep(300);
-    if (!$('field-enabled').checked) $('field-enabled').click();
+    if (!($('field-enabled')?.checked ?? true)) $('field-enabled').click();
     await wait(() => $('pitch').classList.contains('field-on'), 'field on', 400).catch(() => {});
     await seek(c.t); await sleep(600);
     const view = pts(document.querySelector('.field-svg .field-view')?.getAttribute('points'));

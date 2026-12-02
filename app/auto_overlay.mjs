@@ -161,6 +161,8 @@ export function teamTitle(t, ours, names = null) {
 
 // 팀 색 기본 켬(2026-11-18, PM 결정). 사용자가 팀 색 체크를 직접 바꾼 적(teamColorSet)이 있으면 그 값을 존중한다.
 // 예전 저장값의 teamColor:false는 다른 설정을 바꿀 때 함께 저장된 기본값일 수 있어 직접 끈 것으로 보지 않는다.
+// #29: 지운 옵션의 고정값(resolvePrefs 기본값과 같다)
+export const FIXED_PREFS = Object.freeze({showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2t', trackMode: 'base'});
 export function resolvePrefs(saved) {
   const d = {enabled: true, showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2t', trackMode: 'base', teamColor: true, teamGuess: false};
   const p = {...d, ...(saved || {})};
@@ -187,9 +189,10 @@ export function markerLabel(o, trackMode = 'base') {
   return o.pend != null ? `추적${o.id} 새 ID·연결 보류` : `추적${o.id}`;
 }
 
-export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enabledEl, estimatesEl, interpEl, viewToggleEl, viewEl, smoothEl, ballModeEl, trackModeEl, badgeEl, getQuarter, getMode, getViewMode = () => '2d', base = '/app/auto/',
+export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enabledEl, badgeEl, getQuarter, getMode, getViewMode = () => '2d', base = '/app/auto/',
                                    teamEl = null, teamPanel = null, getTeams = () => ({settings: null, fixes: {}}), setTeamFix = () => {}}) {
-  const prefs = readPrefs();
+  // #29: 화면에 나온 적 없는(hidden) 실험 옵션 6개를 지웠다. 그 값은 기본값으로 고정한다(예전 저장값도 쓰지 않는다).
+  const prefs = {...readPrefs(), ...FIXED_PREFS};
   let index = null, docs = [], loading = new Map(), lastKey = '', lastFrame = null, teamRev = 0;
   const teamDocs = new Map();   // 쿼터 → teams-qN.json(없으면 null)
   if (teamEl) teamEl.checked = prefs.teamColor;
@@ -202,12 +205,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
   }
   const MAX_DOCS = 5;
   bannerEl.textContent = BANNER;
-  enabledEl.checked = prefs.enabled; estimatesEl.checked = prefs.showEstimates;
-  if (interpEl) interpEl.checked = prefs.showInterp;
-  if (viewToggleEl) viewToggleEl.checked = prefs.showView;
-  if (smoothEl) smoothEl.checked = prefs.smooth;
-  if (ballModeEl) ballModeEl.value = prefs.ballMode;
-  if (trackModeEl) trackModeEl.value = prefs.trackMode;
+  enabledEl.checked = prefs.enabled;
 
   // 현재 시각 파일과 다음 파일만 불러오고, 최근 MAX_DOCS개만 메모리에 둔다.
   function ensureLoaded() {
@@ -266,21 +264,10 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
     bannerEl.hidden = true;
     bannerEl.textContent = visible && prefs.teamColor && prefs.trackMode === 'base' ? BANNER.replace('역할·팀 미지정', '팀 색 = 자동 추정(사람 판정 아님)·수동 지정 가능') : BANNER;
     pitch.classList.toggle('has-auto', false);
-    const fr = hit ? frameOf(hit.seg, frame) : null;
-    const vb = visible && prefs.showView && fr ? viewBoxes(fr.v) : null;
-    if (viewEl) {
-      viewEl.hidden = true;   // 화면 시야 사각형도 그리지 않음(경기장 시야는 field_view가 그림)
-      if (vb) {
-        const set = (el, b) => Object.assign(el.style, {left: b.left + '%', top: b.top + '%', width: (b.width ?? 0) + '%', height: (b.height ?? 0) + '%'});
-        for (const k of ['top', 'bottom', 'left', 'right']) set(viewEl.querySelector('.av-' + k), vb.shade[k]);
-        set(viewEl.querySelector('.av-frame'), vb.frame);
-        Object.assign(viewEl.querySelector('.av-center').style, {left: vb.center.left + '%', top: vb.center.top + '%'});
-      }
-    }
     pitch.classList.toggle('auto-view-on', false);
     pitch.classList.toggle('auto-on', visible);
     let st = statusText({mode, enabled: prefs.enabled, hit, frame, index, quarter: q, viewMode: view});
-    if (visible && hit && prefs.ballMode === 'b2t' && !hit.doc.b2t_available) st += ' · 공 B2t 자료 없음(비교 보기 B2로 바꾸면 공이 보임)';
+    if (visible && hit && !hit.doc.b2t_available) st += ' · 공 B2t 자료 없음';
     if (visible && prefs.teamColor) st += prefs.trackMode !== 'base' ? ' · 팀 색은 기본 추적에서만 표시' : tdoc ? ' · 팀 색: 자동 추정(상체 색 군집, 사람 판정 아님) · 추적 번호가 끊기면 같은 사람도 팀이 다시 정해질 수 있음' : ' · 이 쿼터 팀 추정 자료 없음';
     statusEl.textContent = st;
     renderTeamPanel(useTeams && hit ? {doc: hit.doc, seg: hit.seg, teamInfo, ours, names: tnames} : null);
@@ -310,12 +297,6 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
   function tick(now, metadata) { render(false, presentedFrame(metadata)); video.requestVideoFrameCallback(tick); }
 
   enabledEl.addEventListener('change', () => { prefs.enabled = enabledEl.checked; writePrefs(prefs); render(true); });
-  estimatesEl.addEventListener('change', () => { prefs.showEstimates = estimatesEl.checked; writePrefs(prefs); render(true); });
-  interpEl?.addEventListener('change', () => { prefs.showInterp = interpEl.checked; writePrefs(prefs); render(true); });
-  viewToggleEl?.addEventListener('change', () => { prefs.showView = viewToggleEl.checked; writePrefs(prefs); render(true); });
-  smoothEl?.addEventListener('change', () => { prefs.smooth = smoothEl.checked; writePrefs(prefs); render(true); });
-  ballModeEl?.addEventListener('change', () => { prefs.ballMode = ballModeEl.value === 'b2t' ? 'b2t' : 'b2'; prefs.ballModeSet = true; writePrefs(prefs); render(true); });
-  trackModeEl?.addEventListener('change', () => { prefs.trackMode = trackModeEl.value === 'ext' ? 'ext' : 'base'; writePrefs(prefs); render(true); });
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });   // 재생 중에는 rVFC(표시 프레임)만 사용
   if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(tick);

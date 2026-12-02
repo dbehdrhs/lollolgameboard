@@ -9,7 +9,7 @@
   out.defaultOff = !$('field-speed').checked && $('speed-panel').hidden;
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };
   await seek(ARG.t); await sleep(300);
-  if (!$('field-enabled').checked) $('field-enabled').click();
+  if (!($('field-enabled')?.checked ?? true)) $('field-enabled').click();
   await wait(() => $('pitch').classList.contains('field-on'), 'field on', 400).catch(() => {});
   $('field-speed').click();
   await wait(() => $('speed-panel').querySelector('table'), 'speed table', 400).catch(() => {});

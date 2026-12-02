@@ -21,7 +21,7 @@
     await sleep(200);
     const fr = document.querySelector('#auto-view .av-frame'), ms = markers();
     out.times.push({t, ms: Math.round(performance.now() - t0), persons: ms.filter(m => m.classList.contains('person')).length, balls: ms.filter(m => m.classList.contains('ball')).length,
-      interp: ms.filter(m => m.classList.contains('interp')).length, viewHidden: $('auto-view').hidden, viewLeft: fr.style.left, viewWidth: fr.style.width,
+      interp: ms.filter(m => m.classList.contains('interp')).length, viewHidden: $('auto-view')?.hidden ?? 'removed(#29)', viewLeft: fr?.style.left, viewWidth: fr?.style.width,
       status: $('auto-status').textContent});
   }
   if (ARG.play) {

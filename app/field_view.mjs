@@ -300,7 +300,7 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
   return out;
 }
 
-export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null}) {
+export function createFieldView({video, pitch, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null}) {
   // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
@@ -312,7 +312,7 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
   // 2026-11-18 사용자 정정(qitem-20261118124139): 작전판 = 경기장 전체 위 위치만. 항상 켠다(켜고 끄는 칸은 숨김, 저장값은 지우지 않음).
   let enabled = true, doc = null, teamsDoc = null, lastKey = '', index = null, staticDrawn = false;
   const docs = new Map(), loading = new Set(), teamsDocs = new Map(), ballTracks = new Map();   // ballTracks: 쿼터 → #22 공 추적 색인(없으면 null)   // 파일 → 자료(현재·다음 파일만, 최근 4개), 쿼터 → 팀 자료
-  if (toggleEl) { toggleEl.checked = true; const lab = toggleEl.closest('label'); if (lab) lab.hidden = true; }
+  // #29: 켜고 끄는 칸(hidden)을 지웠다. 경기장 좌표는 늘 켜짐(2026-11-18 사용자 정정)
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.classList.add('field-svg'); svg.setAttribute('aria-hidden', 'true');
   const layer = document.createElement('div'); layer.className = 'field-layer'; layer.setAttribute('aria-hidden', 'true');
@@ -451,7 +451,6 @@ export function createFieldView({video, pitch, toggleEl, statusEl, warnEl, getQu
     if (ballTrackFt && ballTrackToggleEl && !ballTrackOn) ballTrackOn = ballTrackToggleEl.checked = true;   // 켜면 공 추적도 함께 켠다
     render(true);
   });
-  toggleEl.addEventListener('change', () => { enabled = toggleEl.checked; try { localStorage.setItem('lollolfc-field-view-v1', enabled ? '1' : '0'); } catch { /* 무시 */ } render(true); });
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });
   if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(tick);

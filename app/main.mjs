@@ -209,7 +209,7 @@ async function start(){
   loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'로컬 자동 저장 · JSON 백업 권장';
  }catch(error){notice(error.message+' · scripts/serve_local.py로 실행해 주세요.',true);$('video-loading').textContent='로컬 서버/영상 목록 확인 필요';}
 }
-autoOverlay=window.__autoOverlay=createAutoOverlay({video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),enabledEl:$('auto-enabled'),estimatesEl:$('auto-estimates'),interpEl:$('auto-interp'),viewToggleEl:$('auto-view-toggle'),viewEl:$('auto-view'),smoothEl:$('auto-smooth'),ballModeEl:$('auto-ball-mode'),trackModeEl:$('auto-track-mode'),badgeEl:$('auto-badge'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
+autoOverlay=window.__autoOverlay=createAutoOverlay({video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),enabledEl:$('auto-enabled'),badgeEl:$('auto-badge'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
  teamEl:$('auto-team'),teamPanel:{root:$('auto-team-panel'),idEl:$('team-fix-id'),guessEl:$('team-guess'),buttons:[...$('auto-team-panel').querySelectorAll('button[data-team]')]},
  getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
  setTeamFix:(key,value)=>mutate(()=>{const fix=qdata().teamFix||(qdata().teamFix={});if(value)fix[key]=value;else delete fix[key];notice(value?'이 추적 번호의 팀을 수동으로 지정했습니다(그 추적 번호 전체에 적용).':'이 추적 번호의 수동 팀 지정을 지웠습니다(자동 추정으로 표시).');})});
@@ -217,7 +217,7 @@ let fieldView=null;
 const FIELD_IDS=['length','width','box_depth','box_width','circle_r'];
 function renderFieldDims(){for(const k of FIELD_IDS){const el=$('field-'+k);if(document.activeElement!==el)el.value=project.field?.[k]??'';}}
 for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.value.trim();project.field=project.field||{};project.field[k]=v===''?null:Number(v);});
-fieldView=createFieldView({video,pitch:$('pitch'),toggleEl:$('field-enabled'),speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
+fieldView=createFieldView({video,pitch:$('pitch'),speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
  dimsForm:{render:d=>{const lab=fieldView?.doc()?.dims_label_ko;$('field-assumed').textContent=lab?`${lab}: 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 대략값(오차 안내 참고)`:`가정 치수(추정, 골대 폭 7.32m 기준): 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 실제 치수가 아님`;}}});
 // 최소형 재보정: 일시정지 화면에서 기준점을 골라 영상 위를 클릭(4점 이상). 수동 데이터(fieldCalib)에 저장, 전체 재전파는 dev 스크립트.
 let calibOn=false;const calibOverlay=document.createElement('div');calibOverlay.className='calib-overlay';calibOverlay.hidden=true;video.parentElement.append(calibOverlay);

@@ -10,7 +10,7 @@
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   const fetched = () => performance.getEntriesByType('resource').map(e => e.name.split('/').pop()).filter(n => n.startsWith('balltrack'));
   out.defaultOff = {track: $('field-balltrack').checked, ft: $('field-balltrack-ft').checked, ftLegendHidden: [...document.querySelectorAll('.ball-track-ft-legend')].every(e => e.hidden), fetched: fetched()};
-  if (!$('field-enabled').checked) { $('field-enabled').click(); await sleep(300); }
+  if (!($('field-enabled')?.checked ?? true)) { $('field-enabled').click(); await sleep(300); }
   const sel = $('quarter'), opt = [...sel.options].find(o => o.textContent.trim().startsWith(ARG.q + 'Q'));
   if (sel.value !== opt.value) { const s0 = v.currentSrc; sel.value = opt.value; sel.dispatchEvent(new Event('change')); await wait(() => v.currentSrc !== s0 && v.readyState >= 2, 'quarter'); await sleep(500); }
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };

@@ -11,10 +11,10 @@
     if (sel.value !== opt.value) { const src0 = v.currentSrc; sel.value = opt.value; sel.dispatchEvent(new Event('change')); await wait(() => v.currentSrc !== src0 && v.readyState >= 2, 'quarter video', 600); }
   }
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };
-  out.before = {checked: $('field-enabled').checked, fieldOn: $('pitch').classList.contains('field-on')};
+  out.before = {checked: ($('field-enabled')?.checked ?? true), fieldOn: $('pitch').classList.contains('field-on')};
   await seek(ARG.times[0]); await sleep(300);
   if (!$('auto-team').checked) $('auto-team').click();
-  if (!$('field-enabled').checked) $('field-enabled').click();
+  if (!($('field-enabled')?.checked ?? true)) $('field-enabled').click();
   await wait(() => $('pitch').classList.contains('field-on'), 'field on', 400).catch(() => {});
   for (const t of ARG.times) {
     await seek(t); await sleep(500);
