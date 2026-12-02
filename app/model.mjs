@@ -120,6 +120,23 @@ function teamFix(value) {
   for (const [k, v] of Object.entries(value)) { check(TEAM_FIX_KEY.test(k) && TEAM_VALUES.includes(v), '팀 지정 기록 항목이 잘못됐습니다.'); out[k] = v; }
   return out;
 }
+// #34 선수 신원 사람 보정(선택 필드, 하위 호환): quarters[q].identityFixes = [{key, fromFrame, toFrame, number, position, team, at, ms}]
+// key = 'auto-board-v4|좌표 구간:추적 ID'(teamFix와 같은 꼴). fromFrame–toFrame(포함) 동안 그 추적에만 적용한다.
+// toFrame은 저장할 때의 추적 끝으로 고정한다(자료를 다시 만들어도 사람 보정 범위가 몰래 늘지 않게). 없으면 필드를 만들지 않는다.
+export const POSITIONS = ['GK', 'DF', 'MF', 'FW', 'LB', 'CB', 'RB', 'LWB', 'RWB', 'DM', 'CM', 'AM', 'LM', 'RM', 'LW', 'RW', 'CF', 'ST'];
+export function identityFixes(value) {
+  return list(value, 5000, '선수 보정 기록').map(f => {
+    check(object(f) && TEAM_FIX_KEY.test(f.key), '선수 보정 기록 형식이 잘못됐습니다.');
+    const from = number(f.fromFrame, 0, 200000, '보정 시작 프레임'), to = number(f.toFrame, 0, 200000, '보정 끝 프레임');
+    check(Number.isInteger(from) && Number.isInteger(to) && to >= from, '보정 범위가 잘못됐습니다.');
+    check(f.number == null || (Number.isInteger(f.number) && f.number >= 0 && f.number <= 99), '등번호는 0–99입니다.');
+    check(f.position == null || POSITIONS.includes(f.position), '포지션 값이 잘못됐습니다.');
+    check(f.team == null || f.team === 'team1' || f.team === 'team2', '팀 값이 잘못됐습니다.');
+    const out = {key: f.key, fromFrame: from, toFrame: to, number: f.number ?? null, position: f.position ?? null, team: f.team ?? null, at: number(f.at, 0, 1e14, '보정 시각')};
+    if (f.ms != null) out.ms = number(f.ms, 0, 600000, '보정 소요 시간');
+    return out;
+  });
+}
 // #33(#28 결정) 저장한 A–B 구간(선택 필드, 하위 호환): quarters[q].ranges = [{id, name, a, b, color}]. color = 색 번호 0–5.
 // 없으면 필드를 만들지 않는다(예전 프로젝트·내보내기 그대로). version은 올리지 않는다.
 export function ranges(value, duration = 7200) {
@@ -145,6 +162,7 @@ export function validateProject(raw, videos) {
     project.quarters[q]={
       camera: camera(source.camera),
       teamFix: teamFix(source.teamFix),
+      ...(source.identityFixes != null ? {identityFixes: identityFixes(source.identityFixes)} : {}),
       ...(source.ranges != null ? {ranges: ranges(source.ranges, duration)} : {}),
       fieldCalib: list(source.fieldCalib || [], 200, '재보정 기록').map(c => { check(object(c), '재보정 기록 형식 오류'); return {time: time(c.time), points: list(c.points, 30, '재보정 점').map(p => { check(object(p), '재보정 점 형식 오류'); return {name: text(p.name, 60, '기준점 이름', false), x: number(p.x, 0, 1280, '화면 x'), y: number(p.y, 0, 720, '화면 y')}; })}; }),
       cameraFrames: unique(list(source.cameraFrames || [], 5000, '카메라 기록').map(frame => { check(object(frame), '카메라 기록 형식 오류'); return {time: time(frame.time), ...camera(frame)}; }), 'time').sort((a,b) => a.time-b.time),

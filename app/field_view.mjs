@@ -300,7 +300,7 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
   return out;
 }
 
-export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null}) {
+export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null, getSelected = null}) {
   // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
@@ -369,7 +369,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     const bt = ballTrackOn ? ballTrackFor(q, ballTrackFt) : null;
     for (const el of document.querySelectorAll('.ball-track-legend')) el.hidden = !ballTrackOn;
     for (const el of document.querySelectorAll('.ball-track-ft-legend')) el.hidden = !(ballTrackOn && ballTrackFt);
-    const key = `${!!bt}|${ballTrackFt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}`;
+    const key = `${!!bt}|${ballTrackFt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}|${getSelected?.() ?? ''}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     renderSpeedPanel(q);
@@ -414,6 +414,8 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
         el.className = `auto-marker person field-marker team team-${t?.team || 'unknown'}${t?.src === 'manual' ? ' team-manual' : ''}`;
+        el.dataset.key = o.key;   // #34 작전판 표식 선택: 영상 선수 표시와 같은 추적 키
+        const selK = getSelected?.(); if (selK) el.classList.add(selK === o.key ? 'pl-board-sel' : 'pl-board-dim');
         el.title = `경기장 좌표(실험) 관측 X ${(o.obsX ?? o.X).toFixed(1)}m · Y ${(o.obsY ?? o.Y).toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
         if (speedOn) { const sp = speedAt(speedDocs.get(q), o.key, frame); el.title += speedTitle(sp); }
         if (o.held === 'est') { el.classList.add('est'); el.title += o.stay ? ' · 추정: 검출이 끊긴 동안 직전 위치에 멈춰 표시(다음 관측이 사람 속도로 닿을 수 없을 만큼 멀어 잇지 않음 — ID 바뀜·좌표 튐 가능)' : ' · 추정: 검출이 1–10프레임 끊긴 동안 앞뒤 관측 사이를 이어 표시'; }
@@ -432,9 +434,10 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     const sm = speedSummary(speedDocs.get(q));
     if (!sm) { speedPanel.textContent = '속도 자료를 불러오는 중이거나 없습니다'; return; }
     const row = cells => `<tr>${cells.map(c => `<td>${c}</td>`).join('')}</tr>`;
-    speedPanel.innerHTML = `<strong>속도·이동거리 ${q}Q (근사·자동 추정)</strong><span class="team-note">${SPEED_NOTE} · 걸러진 걸음 ${sm.filteredPct}%</span>`
-      + `<table class="speed-table"><thead><tr><th>팀</th><th>ID 수</th><th>거리(흐림 제외 · 먼 쪽 ${sm.farPct ?? '?'}% 포함, 과대 가능)</th><th>보인 시간</th><th>거리(흐림 포함)</th></tr></thead><tbody>${sm.teams.map(r => row([r.team, r.ids, `${(r.m / 1000).toFixed(2)} km`, `${Math.round(r.s / 60)}분`, `${(r.allM / 1000).toFixed(2)} km`])).join('')}</tbody></table>`
-      + `<table class="speed-table"><thead><tr><th>추적 ID</th><th>팀</th><th>거리(먼 쪽 포함, 과대 가능)</th><th>보인 시간</th></tr></thead><tbody>${sm.ids.map(r => row([r.key, r.team, `${Math.round(r.m)} m${r.farPct ? ` (먼 쪽 ${r.farPct}%)` : ''}`, `${Math.round(r.s)} 초`])).join('')}</tbody></table>`
+    // #34 N3(#32 검토): 390에서 머리글이 2–3줄로 접히고 설명이 7–8줄이던 것 → 머리글은 짧게, 설명·한계는 접어 둔다(내용은 그대로)
+    speedPanel.innerHTML = `<strong>속도·이동거리 ${q}Q (근사·자동 추정)</strong><details class="speed-note"><summary>읽는 법·한계</summary><span class="team-note">거리* = 보정 의심(흐림) 프레임 제외, 먼 쪽 걸음 ${sm.farPct ?? '?'}% 포함(과대 가능) · 거리+흐림 = 흐림 포함 · ${SPEED_NOTE} · 걸러진 걸음 ${sm.filteredPct}%</span></details>`
+      + `<table class="speed-table"><thead><tr><th>팀</th><th>ID 수</th><th>거리*</th><th>보인 시간</th><th>거리+흐림</th></tr></thead><tbody>${sm.teams.map(r => row([r.team, r.ids, `${(r.m / 1000).toFixed(2)} km`, `${Math.round(r.s / 60)}분`, `${(r.allM / 1000).toFixed(2)} km`])).join('')}</tbody></table>`
+      + `<table class="speed-table"><thead><tr><th>추적 ID</th><th>팀</th><th>거리(먼 쪽 포함)</th><th>보인 시간</th></tr></thead><tbody>${sm.ids.map(r => row([r.key, r.team, `${Math.round(r.m)} m${r.farPct ? ` (먼 쪽 ${r.farPct}%)` : ''}`, `${Math.round(r.s)} 초`])).join('')}</tbody></table>`
       + `<details class="speed-max"${maxOpen ? ' open' : ''}><summary>최고 속도(1초) 보기 · 참고, 과대 가능</summary><table class="speed-table"><thead><tr><th>추적 ID</th><th>최고(1초 · 참고, 과대 가능)</th></tr></thead><tbody>${sm.ids.map(r => row([r.key, r.max ? `${r.max} km/h` : '—'])).join('')}</tbody></table></details>`;
     speedPanel.querySelector('details.speed-max')?.addEventListener('toggle', e => { maxOpen = e.target.open; });
   }
@@ -454,7 +457,17 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
   video.addEventListener('seeked', () => render());
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });
   if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(tick);
-  return {refresh() { render(true); }, doc: () => doc};
+  // #34 작전판 표식 선택: 누른 점에서 가장 가까운 사람 표식(반경 radius px 안)의 추적 키, 없으면 null
+  function pickPerson(cx, cy, radius = 16) {
+    if (layer.hidden) return null;
+    let best = null, bd = radius;
+    for (const m of layer.querySelectorAll('.auto-marker.person[data-key]')) {
+      const r = m.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy);
+      if (d <= bd) { bd = d; best = m.dataset.key; }
+    }
+    return best;
+  }
+  return {refresh() { render(true); }, doc: () => doc, pickPerson};
 }
 
 // ---- 속도·이동거리(추적 ID 단위, 근사·자동 추정; analysis/speed_stats.py 결과 speed-qN.json) ----

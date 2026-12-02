@@ -1,0 +1,135 @@
+// #34 영상 위 선수 표시의 계산(화면 없이 시험할 수 있는 부분). 자료: app/auto-v5/players-qN.json(analysis/player_id.py export).
+// 표본 열: [프레임, x0, y0, x1, y1, 겹침, 판X, 판Y, 지면X, 지면Y]. 신원은 자료(판독) → 사람 보정 순으로 덮는다. 없는 신원은 만들지 않는다.
+export const FPS = 25;
+export const KEY_PREFIX = 'auto-board-v4|';   // teamFix와 같은 키 꼴
+export const OCC_LOW = 0.3;                    // 이 이상 겹치면 가림·경합(저신뢰)
+export const RING_M = 0.7;                     // 원근 링 반지름(m)
+export const POS_GROUPS = {GK: 'GK', DF: 'DF', LB: 'DF', CB: 'DF', RB: 'DF', LWB: 'DF', RWB: 'DF', MF: 'MF', DM: 'MF', CM: 'MF', AM: 'MF', LM: 'MF', RM: 'MF', FW: 'FW', LW: 'FW', RW: 'FW', CF: 'FW', ST: 'FW'};
+
+export function indexPlayers(doc) {
+  const tracks = (doc?.tracks || []).map(t => ({...t, s: [...t.s].sort((a, b) => a[0] - b[0])}));
+  tracks.sort((a, b) => a.start - b.start);
+  return {tracks, h: doc?.h || {}, sus: new Set(doc?.sus_frames || []), step: doc?.sample_every_frames || 5};
+}
+
+const lerp = (a, b, w) => (a == null || b == null) ? (w < 0.5 ? a : b) : a + (b - a) * w;
+
+// 프레임 f의 한 추적 위치(표본 사이는 선형 보간, 표본 간격보다 멀면 없음)
+export function sampleAt(t, f, step = 5) {
+  if (f < t.start || f > t.end) return null;
+  const s = t.s; let lo = 0, hi = s.length - 1;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (s[m][0] <= f) lo = m; else hi = m - 1; }
+  const a = s[lo], b = s[Math.min(s.length - 1, lo + 1)];
+  if (a[0] === f || b === a) return a[0] === f ? a.slice() : null;
+  if (b[0] - a[0] > step * 2) return f - a[0] <= step ? a.slice() : null;
+  const w = (f - a[0]) / (b[0] - a[0]);
+  return [f, ...a.slice(1, 5).map((v, k) => v + (b[k + 1] - v) * w), Math.max(a[5], b[5]), lerp(a[6], b[6], w), lerp(a[7], b[7], w), lerp(a[8], b[8], w), lerp(a[9], b[9], w)];
+}
+
+// 프레임 f에 보이는 사람들
+export function playersAt(ix, f) {
+  const out = [];
+  for (const t of ix.tracks) {
+    if (t.start > f) break;
+    if (t.end < f) continue;
+    const s = sampleAt(t, f, ix.step);
+    if (s) out.push({t, s});
+  }
+  return out;
+}
+
+// 신원: 자료(판독·추정) 위에 사람 보정(같은 추적, fromFrame ≤ f ≤ toFrame, 나중 보정이 우선)
+export function identityAt(t, f, fixes = []) {
+  let id = {number: t.number ?? null, position: t.position ?? null, team: t.team, status: t.status || 'unconfirmed',
+    numberSource: t.number_source || null, numberConf: t.number_conf ?? null, positionSource: t.position_source || null, positionConf: t.position_conf ?? null};
+  const key = KEY_PREFIX + t.key;
+  const hit = fixes.filter(x => x.key === key && x.fromFrame <= f && f <= x.toFrame).sort((a, b) => a.at - b.at);
+  for (const x of hit) {
+    if (x.number != null) { id.number = x.number; id.numberSource = 'user'; id.numberConf = null; }
+    if (x.position != null) { id.position = x.position; id.positionSource = 'user'; id.positionConf = null; }
+    if (x.team) id.team = x.team;
+    id.status = 'corrected';
+  }
+  return id;
+}
+
+export function isLow(s, id) { return s[5] >= OCC_LOW || id.status === 'low'; }
+
+// 캡슐 글자(명세: 번호·포지션, 없으면 ?, 상태 글자)
+export function capsuleText(id) {
+  // #34: 번호와 포지션에 따로 ≈를 단다(영상 판독 번호 '24≈', 관측 추정 포지션 'MF≈'). 사람 보정은 ≈ 없음, 보정이 있으면 앞에 ✎
+  const nEst = id.number != null && id.numberSource !== 'user' && (id.numberSource === 'ocr' || id.status === 'estimated');
+  const pEst = !!id.position && id.positionSource !== 'user' && (id.positionSource === 'observed' || (id.status === 'estimated' && !id.positionSource));
+  const n = id.number != null ? String(id.number) + (nEst ? '≈' : '') : '?';
+  const p = id.position ? ' ' + id.position + (pEst ? '≈' : '') : '';
+  if (id.status === 'corrected') return '✎' + n + p;
+  return (id.number == null && !id.position) ? '?' : n + p;
+}
+
+export function homeAway(team, ours) { const home = ours || 'team1'; return team === home ? 'home' : (team === 'team1' || team === 'team2') ? 'away' : null; }
+
+// 필터: 포지션(all/FW/MF/DF/GK) + 팀({home, away}). 포지션 미확정은 'all'에서만 보인다. 선택한 선수는 늘 보인다.
+export function passFilter(id, filt, ours, selected = false) {
+  if (selected) return true;
+  if (filt.pos && filt.pos !== 'all') { if (!id.position || POS_GROUPS[id.position] !== filt.pos) return false; }
+  const ha = homeAway(id.team, ours);
+  if (ha === 'home' && !filt.home) return false;
+  if (ha === 'away' && !filt.away) return false;
+  return true;
+}
+
+// 지면(m) → 영상(px) 호모그래피
+export function applyH(h, X, Y) { const w = h[6] * X + h[7] * Y + h[8]; return [(h[0] * X + h[1] * Y + h[2]) / w, (h[3] * X + h[4] * Y + h[5]) / w]; }
+
+// 발밑 링: 보정 유효(h 있음, sus 아님, 지면 좌표 있음)면 반지름 0.7 m 원을 투영한 다각형, 아니면 박스 폭 타원(가로 0.9배, 세로 0.3배)
+export function ringShape(s, h, sus) {
+  const fx = (s[1] + s[3]) / 2, fy = s[4], bw = s[3] - s[1];
+  if (h && !sus && s[8] != null && s[9] != null) {
+    const pts = [];
+    for (let k = 0; k < 16; k++) { const a = k / 16 * 2 * Math.PI; pts.push(applyH(h, s[8] + RING_M * Math.cos(a), s[9] + RING_M * Math.sin(a))); }
+    const c = applyH(h, s[8], s[9]), dx = fx - c[0], dy = fy - c[1];   // 링 중심을 박스 하단 중앙에 맞춘다(AC2)
+    return {kind: 'persp', pts: pts.map(([x, y]) => [x + dx, y + dy]), cx: fx, cy: fy};
+  }
+  return {kind: 'box', cx: fx, cy: fy, rx: Math.max(6, bw * 0.45), ry: Math.max(3, bw * 0.45 * 0.3)};
+}
+
+// 프레임 f의 h(5프레임 표본 중 가장 가까운 것)
+export function hAt(ix, f) { const k = Math.round(f / ix.step) * ix.step; return ix.h[String(k)] || null; }
+export function susAt(ix, f) { const k = Math.round(f / ix.step) * ix.step; return ix.sus.has(k); }
+
+// 최근 sec초 궤적(같은 추적만, 판 좌표 없음·보정 의심이면 끊김): [[지면X, 지면Y, 프레임, 끊김?], ...]
+export function trail(t, f, sec = 3, step = 5) {
+  return t.s.filter(r => r[0] <= f && r[0] >= f - sec * FPS && r[8] != null).map(r => [r[8], r[9], r[0]]);
+}
+
+// 이동 방향(0.5초, 지면 m/s): 1 m/s 미만이면 null
+export function velocity(t, f) {
+  const a = sampleAt(t, f - 12), b = sampleAt(t, f);
+  if (!a || !b || a[8] == null || b[8] == null) return null;
+  const dt = (b[0] - a[0]) / FPS; if (dt <= 0) return null;
+  const vx = (b[8] - a[8]) / dt, vy = (b[9] - a[9]) / dt, sp = Math.hypot(vx, vy);
+  return sp < 1 ? null : {vx, vy, speed: sp};
+}
+
+// 보정 적용 범위: '이후 일괄'이면 지금부터 그 추적 끝까지, 아니면 지금 프레임만
+export function fixRange(t, f, forward) { return {fromFrame: f, toFrame: forward ? Math.max(f, t.end) : f}; }
+
+export function fmt(frame) { const s = frame / FPS; const m = Math.floor(s / 60); return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(2).padStart(5, '0')}`; }
+
+// #34 reviewer 결함 ①: 누른 점에서 가장 가까운 링 중심(발 접점). 반경 안 후보가 둘 이상이고 거리 차가 작으면 애매(선택지)
+// cands: [{key, x, y}] 화면 px. 반환 {pick: key|null, ambiguous: [key...]}
+export function pickRing(cands, px, py, radius = 40, margin = 10) {
+  const near = cands.map(c => ({key: c.key, d: Math.hypot(c.x - px, c.y - py)})).filter(c => c.d <= radius).sort((a, b) => a.d - b.d);
+  if (!near.length) return {pick: null, ambiguous: []};
+  const close = near.filter(c => c.d - near[0].d < margin);
+  return close.length > 1 ? {pick: null, ambiguous: close.map(c => c.key)} : {pick: near[0].key, ambiguous: []};
+}
+
+// #34 reviewer 결함 ②: 보정은 창을 연 쿼터에만 저장한다. 지금 쿼터와 다르면 저장하지 않는다(키는 쿼터마다 다시 매겨진다).
+export function buildFix({openQuarter, currentQuarter, trackKey, trackEnd, frame, forward, number = null, position = null, team = null, at}) {
+  if (openQuarter !== currentQuarter) return {error: 'quarter_changed'};
+  if (number != null && !(Number.isInteger(number) && number >= 0 && number <= 99)) return {error: 'bad_number'};
+  if (number == null && !position && !team) return {error: 'empty'};
+  const r = fixRange({end: trackEnd}, frame, forward);
+  return {quarter: openQuarter, fix: {key: KEY_PREFIX + trackKey, ...r, number, position, team, at}};
+}

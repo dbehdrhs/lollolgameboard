@@ -182,6 +182,45 @@ body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
 @media(max-width:480px){.file-menu-body{right:auto;left:0;min-width:0;width:min(320px,calc(100vw - 32px))}.header-actions{align-items:end}}
 /* #25 4단계: 학습 검출기가 예측 영역 밖에서 새로 시작한 실측 공(굵은 주황 테두리) */
 .auto-marker.ball.ball-obs.ftnew,.legend-ball.obs.ftnew{box-shadow:0 0 0 3px rgba(255,170,40,.95)}
+/* #34 영상 위 선수 표시(실험, 기본 꺼짐): 링·캡슐·선택·보정 팝오버. 설계 docs/design/player-id.md */
+.pl-layer{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:hidden}
+.pl-svg{position:absolute;left:0;top:0;overflow:visible}
+.pl-hits{position:absolute;inset:0}
+.pl-hit{position:absolute;pointer-events:auto;min-height:0;padding:0;border:0;border-radius:6px;background:transparent;cursor:pointer}
+.pl-hit:focus-visible{outline:2px solid #10B981;outline-offset:1px}
+@media(pointer:coarse){.pl-hit{min-width:44px;min-height:44px}}
+.pl-cap{position:absolute;height:22px;padding:0 6px;border-radius:11px;font:600 16px/20px system-ui,"Malgun Gothic",sans-serif;white-space:nowrap;pointer-events:none;border:1.5px solid #0d1a1f;background:#0d1a1f;color:#fff}
+.pl-cap.team-team1{background:#ff5fa2;color:#1a0b12;border-color:#0d1a1f}
+.pl-cap.team-team2{background:#0d1a1f;color:#fff;border-color:#fff}
+.pl-cap.st-unconfirmed{border-style:dashed}
+.pl-cap.st-estimated{border-width:1px}
+.pl-cap.st-corrected{border-width:3px}
+.pl-cap.sel{box-shadow:0 0 0 2px #10B981}
+.pl-low-badge{fill:#F59E0B;stroke:#0d1a1f;stroke-width:3px;paint-order:stroke;font:700 16px system-ui,sans-serif;text-anchor:middle}
+.pl-dist-label{fill:#fff;stroke:#0d1a1f;stroke-width:4px;paint-order:stroke;font:600 13px system-ui,sans-serif;text-anchor:middle}
+.pl-pop{position:absolute;z-index:8;width:276px;padding:10px 12px;background:#14222a;border:1px solid #34464e;border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.5);font-size:13px;color:#e8f1f4;display:flex;flex-direction:column;gap:6px;pointer-events:auto}
+.pl-pop.sheet{position:fixed;left:0;right:0;bottom:0;width:auto;max-height:280px;overflow:auto;border-radius:12px 12px 0 0;z-index:30}
+.pl-pop input[name=num]{width:64px;font-size:16px}
+.pl-pop fieldset{border:0;margin:0;padding:0;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pl-pop legend{float:left;margin-right:6px;color:#9fb3bb}
+.pl-pop .pl-range{margin:0;color:#c5d4da}.pl-pop .pl-err{margin:0;color:#ffb3a8;min-height:0}
+.pl-pop-h{margin:0;font-weight:600}
+.pl-pop-b{display:flex;justify-content:space-between;gap:8px}
+@media(pointer:coarse){.pl-pop button,.pl-pop select,.pl-pop input{min-height:44px}}
+.player-panel .pl-note{margin:0 12px 6px;font-size:12px;color:#9fb3bb}
+.player-panel .pl-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 12px 6px}
+.player-panel .pl-chips{display:flex;flex-wrap:wrap;gap:4px}
+.player-panel .pl-chips button{min-height:30px;padding:3px 10px;font-size:12px}
+.player-panel .pl-chips button[aria-pressed=true]{background:#2b5d73;border-color:#5aa6c4}
+.player-panel .pl-detail{margin:0 12px 6px;font-size:12px;color:#e8f1f4}
+.player-panel .pl-list{display:flex;flex-direction:column;gap:4px;margin:0 12px 10px;max-height:260px;overflow:auto}
+.player-panel .pl-row{min-height:40px;text-align:left;font-size:13px}
+.player-panel .pl-row.sel{border-color:#10B981;box-shadow:inset 0 0 0 1px #10B981}
+@media(pointer:coarse){.player-panel .pl-row,.player-panel .pl-chips button{min-height:44px}}
+.pl-chooser{position:absolute;z-index:9;display:flex;flex-direction:column;gap:4px;padding:6px;min-width:200px;background:#14222a;border:1px solid #34464e;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.5);pointer-events:auto}
+.pl-chooser button{min-height:36px;text-align:left;font-size:13px}
+@media(pointer:coarse){.pl-chooser button{min-height:44px}}
+.pl-uncertain{fill:#ffe9a8;stroke:#0d1a1f;stroke-width:3px;paint-order:stroke;font:600 12px system-ui,sans-serif;text-anchor:middle}
 /* #33 경기 타임라인(영상 바로 아래): 핀 줄 · 메인 막대(A·B 손잡이, 현재 구간 빗금) · 기록 눈금 · 저장 구간 줄 · 자료 품질 · 눈금 · 보기 단추. 설계 docs/design/timeline.md */
 .mtl{position:relative;display:flex;flex-direction:column;padding:6px 16px 6px;background:#0f191f;border-top:1px solid #2b3c45;user-select:none;-webkit-user-select:none;--ev:22px;--bar:32px;--railc:16px;--laneh:14px;--pinw:16px;--hh:32px}
 .mtl.loading .mtl-track,.mtl.loading .mtl-controls .mtl-zoom,.mtl.off{opacity:.5}
@@ -254,6 +293,10 @@ body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
 }
 .mtl>.ab-info{order:2;margin:4px 0 2px}   /* 좁은 화면: 메인 막대 바로 아래(구간 줄 위) */
 @media(pointer:coarse){.ab-info button{min-width:44px}}
+/* #34 작전판 표식 선택: 영상·목록과 같은 선택(이중 링), 나머지는 흐리게 */
+.auto-marker.person.pl-board-sel{box-shadow:0 0 0 2px #0d1a1f,0 0 0 5px #10B981;z-index:3}
+.auto-marker.person.pl-board-dim{opacity:.35}
+.pl-measure{position:fixed;right:6px;bottom:6px;z-index:50;padding:3px 8px;border-radius:6px;background:#000c;color:#c9e9e4;font-size:11px;font-variant-numeric:tabular-nums;pointer-events:none}
 /* #36 서비스/개발 구분: 개발 모드(?dev=1)가 아니면 data-tier=dev 요소를 숨긴다. 실험 기능은 표시 레이어 안 한 묶음 */
 html:not([data-mode=dev]) [data-tier=dev]{display:none!important}
 html:not([data-mode=dev]) .pitch.field-on::before,html:not([data-mode=dev]) .pitch.auto-on::before{content:none}
@@ -266,6 +309,9 @@ html:not([data-mode=dev]) .pitch.field-on::before,html:not([data-mode=dev]) .pit
 .dev-body>div{border-top:1px dashed #2b3c45}
 .dev-body .youtube-input{width:auto!important;min-width:220px}
 .dev-diag .field-status{font-size:12px;color:var(--muted)}
+/* #34 N2(#32 검토): 선수 표시는 영상 기본 컨트롤 띠(아래 44px)를 비운다(그리기·누르기 모두). N3: 속도 설명 접기 */
+.pl-layer{clip-path:inset(0 0 44px 0)}
+.speed-note>summary{font-size:12px;color:var(--muted);cursor:pointer}
 /* #32 항목 1–3 */
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .skip-link{position:fixed;left:12px;top:-60px;z-index:50;padding:10px 14px;border-radius:8px;background:#10B981;color:#03130d;font-weight:700;text-decoration:none}
