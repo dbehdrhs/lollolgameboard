@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as C from '../app/label_core.mjs';
+import * as C from '../app/dev/label_core.mjs';
 
 const det = {ball: {xy: [100, 100], bbox: [95, 95, 105, 105], score: 0.8}, persons: [{bbox: [0, 0, 20, 50], score: 0.9}, {bbox: [5, 5, 15, 30], score: 0.5}]};
 

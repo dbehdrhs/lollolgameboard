@@ -300,7 +300,7 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
   return out;
 }
 
-export function createFieldView({video, pitch, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null}) {
+export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null}) {
   // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
@@ -379,7 +379,7 @@ export function createFieldView({video, pitch, statusEl, warnEl, getQuarter, get
     pitch.classList.toggle('field-on', on);
     pitch.closest('.board-panel')?.classList.toggle('field-active', on);   // #27 P1-5: 범례는 켜진 층 항목만
     svg.style.display = on ? '' : 'none'; layer.hidden = !on; warnEl.hidden = !enabled;
-    warnEl.textContent = FIELD_WARNING;
+    warnEl.textContent = warnText ?? FIELD_WARNING;   // #36: 서비스 모드는 한 줄, 전문은 개발 모드
     statusEl.textContent = fieldStatus({enabled, quarter: q, frame, doc: cur || doc, f, index, loaded: !!cur || got === GAP});
     if (!on) { layer.replaceChildren(); return; }
     const d = doc.dims_assumed;

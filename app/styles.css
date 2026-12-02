@@ -254,3 +254,15 @@ body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
 }
 .mtl>.ab-info{order:2;margin:4px 0 2px}   /* 좁은 화면: 메인 막대 바로 아래(구간 줄 위) */
 @media(pointer:coarse){.ab-info button{min-width:44px}}
+/* #36 서비스/개발 구분: 개발 모드(?dev=1)가 아니면 data-tier=dev 요소를 숨긴다. 실험 기능은 표시 레이어 안 한 묶음 */
+html:not([data-mode=dev]) [data-tier=dev]{display:none!important}
+html:not([data-mode=dev]) .pitch.field-on::before,html:not([data-mode=dev]) .pitch.auto-on::before{content:none}
+.exp-group{border-top:1px dashed #2b3c45}
+.exp-title{width:100%;font-size:12px;font-weight:600;color:#f1c784}
+.exp-badge{display:inline-block;margin-left:4px;padding:0 5px;border:1px solid #f1c784;border-radius:4px;font-size:10px;line-height:16px;color:#f1c784;vertical-align:1px}
+.exp-note{margin:0;padding:4px 16px;font-size:12px;line-height:1.5;color:#ffe9a8;background:#2a2412;border-bottom:1px solid #4d4220}
+.dev-panel>summary{color:#d6bdff}
+.dev-body{display:flex;flex-direction:column}
+.dev-body>div{border-top:1px dashed #2b3c45}
+.dev-body .youtube-input{width:auto!important;min-width:220px}
+.dev-diag .field-status{font-size:12px;color:var(--muted)}

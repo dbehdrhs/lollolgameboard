@@ -5,12 +5,12 @@
   const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
   const out = {};
   const old = document.getElementById('lb-check'); if (old) old.remove();
-  const fr = Object.assign(document.createElement('iframe'), {id: 'lb-check', src: '/app/label.html'});
+  const fr = Object.assign(document.createElement('iframe'), {id: 'lb-check', src: '/app/dev/label.html'});
   fr.style.cssText = `position:fixed;inset:0;width:${ARG.width || innerWidth}px;height:${innerHeight}px;z-index:99999;background:#10191e;border:0`;
   document.body.append(fr);
   await wait(() => fr.contentDocument?.getElementById('lb-svg'), 'page');
   const d = fr.contentDocument, $ = id => d.getElementById(id), W = fr.contentWindow;
-  out.headerLink = !!document.querySelector('a[href="/app/label.html"]');
+  out.headerLink = !!document.querySelector('a[href="/app/dev/label.html"]');
   await wait(() => $('lb-img').complete && $('lb-img').naturalWidth > 0 && $('lb-svg').children.length > 0, 'frame');
   out.notice = $('lb-notice').textContent.slice(0, 60);
   out.progressBefore = $('lb-progress').textContent;

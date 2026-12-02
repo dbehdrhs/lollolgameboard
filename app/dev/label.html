@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>롤롤FC 채점</title><link rel="stylesheet" href="/app/styles.css"><script type="module" src="/app/dev/label.mjs"></script>
+<style>
+.lb-bar{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:0 0 12px;padding:10px 14px;border:1px solid #253640;border-radius:10px;background:#111c23}
+.lb-bar label{min-width:120px}.lb-bar #lb-frame{min-width:300px}.lb-progress{margin-left:auto;font-size:12px;color:var(--muted)}
+.lb-grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+.lb-stage-wrap{overflow:auto;max-height:78vh;background:#070d11;border-radius:0 0 12px 12px}
+.lb-stage{position:relative;width:calc(100% * var(--zoom,1));aspect-ratio:16/9;user-select:none;touch-action:none}
+.lb-stage img,.lb-stage svg{position:absolute;inset:0;width:100%;height:100%}.lb-stage svg{cursor:crosshair}
+.lb-stage rect{fill:transparent;stroke-width:2;vector-effect:non-scaling-stroke}
+.v-none{stroke:#ffe066;stroke-dasharray:4 3}.v-correct{stroke:#5fe08f}.v-wrong{stroke:#ff6b6b}.v-uncertain{stroke:#b0b8c0;stroke-dasharray:2 2}.v-added{stroke:#62a8ff}
+.lb-stage rect.sel{stroke-width:4}.lb-stage .hide-ok .v-correct{display:none}
+.ball-det{fill:none;stroke:#ff9f43;stroke-width:2;vector-effect:non-scaling-stroke}.ball-truth{stroke:#fff;stroke-width:2;vector-effect:non-scaling-stroke}
+.drag{fill:rgba(98,168,255,.15)!important;stroke:#62a8ff;stroke-dasharray:3 2}
+.lb-side .inspector{display:grid;gap:12px}.lb-group{border:1px solid var(--line);border-radius:8px;padding:10px;display:grid;gap:8px}
+.lb-group strong{font-size:12px;color:#c9e9e4}.lb-row{display:flex;gap:6px;flex-wrap:wrap}.lb-row button{font-size:12px;padding:6px 9px;min-height:32px}
+.lb-legend{font-size:11px;color:var(--muted);display:flex;gap:10px;flex-wrap:wrap}.lb-legend i{display:inline-block;width:12px;height:9px;border:2px solid;margin-right:4px;vertical-align:-1px}
+#lb-problems{color:#ffb8ac;font-size:12px;margin:0;padding-left:18px}#lb-msg{font-size:12px;color:var(--muted)}#lb-msg.error{color:#ffb8ac}#lb-msg.ok{color:#9be7b7}
+.lb-tools{display:flex;gap:6px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid #2b3c45;background:#101a20;align-items:center}.lb-tools button{font-size:12px;min-height:32px;padding:6px 10px}
+.lb-tools .sep{width:1px;height:24px;background:var(--line)}.lb-hint{font-size:11px;color:var(--muted);padding:6px 14px 10px}
+details video{width:100%;margin-top:8px;background:#000}
+@media(max-width:1000px){.lb-grid{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header class="app-header"><div><strong class="brand">롤롤FC <span>채점 · 정답 체크</span></strong><p>사람이 확인한 정답으로 자동 검출(B2 공, 사람 박스)을 채점합니다. 학습에는 쓰지 않습니다. <span class="badge">이 PC 안에만 저장</span></p></div><div class="header-actions"><a class="button" href="/?dev=1">← 경기 영상·작전판(개발 모드)</a></div></header>
+<main>
+ <div class="lb-bar">
+  <label>판정자<select id="lb-rater"><option value="">선택</option><option value="user">user</option><option value="reviewer">reviewer</option><option value="dev-test">dev-test(시험용)</option></select></label>
+  <label>차례<select id="lb-pass"><option value="1">첫 판정(100장)</option><option value="2">두 번째 판정자(20장, 일치율)</option></select></label>
+  <label>프레임<select id="lb-frame"></select></label>
+  <div class="lb-row"><button id="lb-prev" type="button">이전</button><button id="lb-next" type="button">다음</button><button id="lb-next-todo" type="button">다음 미저장</button></div>
+  <span id="lb-progress" class="lb-progress">불러오는 중</span>
+ </div>
+ <div id="lb-notice" class="notice" role="status" aria-live="polite"></div>
+ <div class="lb-grid">
+  <section class="panel"><div class="panel-heading"><h1 id="lb-title">프레임</h1><span id="lb-sub"></span></div>
+   <div class="lb-tools" role="group" aria-label="도구">
+    <button id="tool-judge" type="button" aria-pressed="true">박스 판정 (J)</button><button id="tool-ball" type="button" aria-pressed="false">공 위치 찍기 (B)</button><button id="tool-add" type="button" aria-pressed="false">선수 박스 추가 (A)</button>
+    <span class="sep"></span><span id="brush-label" class="team-note">클릭하면:</span><button id="brush-correct" type="button" aria-pressed="true">맞음 (1)</button><button id="brush-wrong" type="button" aria-pressed="false">틀림 (2)</button><button id="brush-uncertain" type="button" aria-pressed="false">불확실 (3)</button>
+    <span class="sep"></span><button id="zoom-out" type="button">축소</button><output id="zoom-val">1×</output><button id="zoom-in" type="button">확대</button><label class="check"><input id="hide-ok" type="checkbox">맞음 박스 숨기기</label>
+   </div>
+   <div class="lb-stage-wrap" id="lb-wrap"><div class="lb-stage" id="lb-stage"><img id="lb-img" alt="채점 프레임"><svg id="lb-svg" viewBox="0 0 1280 720" preserveAspectRatio="none"></svg></div></div>
+   <p class="lb-hint">박스 판정: 지금 고른 판정(맞음/틀림/불확실)으로 박스를 클릭합니다. 노란 점선은 아직 판정하지 않은 박스입니다. 공 위치 찍기: 실제 공 중심을 클릭합니다. 선수 박스 추가: 자동 검출이 놓친 선수를 끌어서 그리고, 파란 박스를 다시 클릭하면 지웁니다. 확대한 뒤에는 화면을 스크롤해서 봅니다.</p>
+   <div class="lb-legend" style="padding:0 14px 12px"><span><i style="border-color:#ffe066"></i>미판정</span><span><i style="border-color:#5fe08f"></i>맞음</span><span><i style="border-color:#ff6b6b"></i>틀림</span><span><i style="border-color:#b0b8c0"></i>불확실</span><span><i style="border-color:#62a8ff"></i>추가</span><span><i style="border-color:#ff9f43;border-radius:50%"></i>자동 공(B2)</span><span>✕ 정답 공</span></div>
+  </section>
+  <aside class="panel lb-side"><div class="panel-heading"><h2>이 프레임 판정</h2><span id="lb-saved-state"></span></div><div class="inspector">
+   <div class="lb-group"><strong>공</strong>
+    <div id="ball-det-row" class="lb-row"><span class="team-note" id="ball-det-text"></span><button data-balldet="correct" type="button">맞음</button><button data-balldet="wrong" type="button">틀림</button><button data-balldet="uncertain" type="button">불확실</button></div>
+    <div class="lb-row"><button data-ball="visible" type="button" aria-pressed="false">공 보임(위치 찍기)</button><button data-ball="absent" type="button" aria-pressed="false">공 없음 (0)</button><button data-ball="uncertain" type="button" aria-pressed="false">불확실</button></div>
+    <span class="team-note" id="ball-text"></span>
+   </div>
+   <div class="lb-group"><strong>선수 박스</strong><span class="team-note" id="person-text"></span>
+    <div class="lb-row"><button id="fill-correct" type="button">남은 박스 모두 맞음</button><button id="fill-uncertain" type="button">남은 박스 모두 불확실</button></div>
+    <span class="team-note">심판·벤치·관중도 '사람'이면 맞음입니다. 사람이 아닌 것(그림자, 골대 등)은 틀림, 너무 작거나 가려 판단이 어려우면 불확실을 누르세요.</span>
+   </div>
+   <div class="lb-group"><strong>메모</strong><textarea id="lb-note" rows="2" maxlength="1000" placeholder="판단 근거나 특이 사항"></textarea>
+    <label class="check"><input id="lb-skip" type="checkbox">이 프레임은 채울 수 없음(이유를 메모에)</label></div>
+   <ul id="lb-problems"></ul>
+   <button id="lb-save" class="primary" type="button">저장하고 다음 (Enter)</button><span id="lb-msg" role="status"></span>
+   <details id="lb-video-box"><summary>영상으로 앞뒤 보기</summary><video id="lb-video" controls preload="none" playsinline></video><span class="team-note">이 프레임 시각으로 이동합니다. 판정은 위 그림 기준으로 합니다.</span></details>
+  </div></aside>
+ </div>
+</main>
+</body>
+</html>
