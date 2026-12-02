@@ -128,7 +128,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
       if (x0 < -pad()) { x1 += -pad() - x0; x0 = -pad(); } if (x1 > w + pad()) { x0 -= x1 - w - pad(); x1 = w + pad(); }
       return {a: x0 - gap / 2, b: x1 + gap / 2, x0, x1, src: r, index};
     }).filter(Boolean);
-    const lay = layoutLanes(px.map(p => ({a: p.a, b: p.b, p})), 3);
+    const lay = layoutLanes(px.map(p => ({a: p.a, b: p.b, p})), matchMedia('(max-width:480px)').matches ? 2 : 3);   // 좁은 화면은 2줄(390 AC3, reviewer r3)
     lanes.style.setProperty('--lanes', lay.lanes);
     for (const it of lay.placed) {
       const p = it.r.p, r = p.src, b = el('button', 'mtl-saved', {type: 'button'});
@@ -140,7 +140,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
       b.onclick = () => onPlayRange(r);
       lanes.append(b);
     }
-    if (lay.overflow.length) { const m = el('span', 'mtl-more'); m.textContent = '+' + lay.overflow.length; m.title = `줄에 다 못 그린 구간 ${lay.overflow.length}개 · 아래 '저장한 구간' 목록에서 보세요`; lanes.append(m); }
+    if (lay.overflow.length) { const m = el('span', 'mtl-more'); m.style.top = `calc(${lay.lanes - 1} * var(--laneh))`; m.textContent = '+' + lay.overflow.length; m.title = `줄에 다 못 그린 구간 ${lay.overflow.length}개 · 아래 '저장한 구간' 목록에서 보세요`; lanes.append(m); }
   }
 
   function ballTrackOn() { return ballTrackEls.find(b => b.el?.checked); }

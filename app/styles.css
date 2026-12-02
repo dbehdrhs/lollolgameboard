@@ -252,5 +252,5 @@ body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
  .transport-shortcuts{display:none}
  .mtl-name{display:none}
 }
-.mtl>.ab-info{order:8;margin:6px 0 0}
+.mtl>.ab-info{order:2;margin:4px 0 2px}   /* 좁은 화면: 메인 막대 바로 아래(구간 줄 위) */
 @media(pointer:coarse){.ab-info button{min-width:44px}}
