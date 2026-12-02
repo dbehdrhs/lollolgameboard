@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>경기 대시보드 시안</title>
+<link rel="stylesheet" href="./dashboard.css">
+<script type="module" src="./dashboard.mjs"></script>
+</head>
+<body>
+<header class="db-head">
+  <div class="db-brand"><strong>롤롤FC</strong><span>경기 대시보드 <em class="db-draft">시안 1 · 비교용</em></span></div>
+  <p class="db-match">원스FC 경기 · 2026.11.01</p>
+  <nav class="db-quarters" role="tablist" aria-label="쿼터"></nav>
+</header>
+
+<main class="db-grid">
+
+  <!-- 2. 요약 지표 타일(현재 쿼터) -->
+  <section class="db-kpis" aria-label="현재 쿼터 요약 지표">
+    <article class="card kpi" id="kpi-scenes"><h3>장면 · 구간</h3><p class="kpi-v">—</p><p class="kpi-s">불러오는 중</p></article>
+    <article class="card kpi" id="kpi-ball"><h3>공 위치 자료 <span class="tag auto">자동</span></h3><p class="kpi-v">—</p><div class="stack" aria-hidden="true"></div><p class="kpi-s">불러오는 중</p></article>
+    <article class="card kpi" id="kpi-id"><h3>선수 식별 <span class="tag auto">자동</span></h3><p class="kpi-v">—</p><p class="kpi-s">불러오는 중</p></article>
+    <article class="card kpi" id="kpi-move"><h3>이동 <span class="tag approx">근사</span></h3><p class="kpi-v">—</p><p class="kpi-s">불러오는 중</p></article>
+    <article class="card kpi kpi-none" id="kpi-none"><h3>점유율 · 슈팅</h3><p class="kpi-v">자료 없음</p><p class="kpi-s">자동 계산 자료가 아직 없습니다</p></article>
+  </section>
+
+  <div class="col-main">
+  <!-- 3. 영상 + 타임라인 -->
+  <section class="card db-video" aria-labelledby="video-h">
+    <h2 id="video-h" class="vh">경기 영상</h2>
+    <div class="video-wrap"><video id="video" controls playsinline preload="metadata" aria-label="선택한 쿼터의 경기 영상"></video></div>
+    <div class="tl" id="tl">
+      <div class="tl-bar" id="tl-bar" role="slider" tabindex="0" aria-label="영상 시각" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0초">
+        <svg id="tl-svg" preserveAspectRatio="none" aria-hidden="true"></svg>
+      </div>
+      <div class="tl-axis" id="tl-axis" aria-hidden="true"></div>
+      <p class="tl-legend"><span><i class="lg-pin"></i>장면</span><span><i class="lg-range"></i>저장 구간(색 = 구간 번호)</span><span class="exp-only" hidden><i class="lg-unknown"></i>공 위치 불명 10초 이상(실험)</span><output id="clock" aria-live="off">0초(0:00)</output></p>
+    </div>
+  </section>
+
+  <!-- 1. 쿼터 흐름(경기 흐름 한눈에) -->
+  <section class="card db-flow" aria-labelledby="flow-h">
+    <h2 id="flow-h">경기 흐름 <span class="sub">쿼터별</span></h2>
+    <div class="flow-table" role="table" aria-label="쿼터별 요약">
+      <div class="flow-row flow-headrow" role="row"><span role="columnheader">쿼터</span><span role="columnheader">길이</span><span role="columnheader">장면</span><span role="columnheader">구간</span><span role="columnheader">공 위치 자료</span></div>
+    </div>
+  </section>
+  </div>
+  <div class="col-side">
+  <!-- 4. 미니맵 -->
+  <section class="card db-map" aria-labelledby="map-h">
+    <h2 id="map-h">미니맵 <span class="sub" id="map-sub">현재 시각</span></h2>
+    <svg id="pitch" viewBox="-3 -3 101 62" role="img" aria-label="현재 시각 선수 위치(자동 추정)">
+      <g class="pl"><rect x="0" y="0" width="95" height="56"/><path d="M47.5 0V56M0 7.84H16.5V48.16H0M95 7.84H78.5V48.16H95M0 18.84H5.5V37.16H0M95 18.84H89.5V37.16H95"/><circle cx="47.5" cy="28" r="9.15"/></g>
+      <g id="pitch-trail"></g><g id="pitch-dots"></g><g id="pitch-ball"></g>
+    </svg>
+    <p class="map-legend"><span><i class="sh team1"></i><b data-team-name="team1">롤롤FC</b></span><span><i class="sh team2"></i><b data-team-name="team2">상대</b></span><span><i class="sh gk"></i>골키퍼 후보</span><span><i class="sh unknown"></i>팀 불명</span></p>
+    <p class="note">위치는 영상에서 자동 추정 · 일부 시각은 몇 m 틀릴 수 있음 · 흐린 점 = 보정 의심</p>
+    <details class="exp" id="exp">
+      <summary>실험 기능 <span class="tag exp">실험</span></summary>
+      <label class="check"><input type="checkbox" id="exp-ball"> 공 위치 표시 <span class="tag exp">실험</span></label>
+      <p class="note">공중 공 · 가림 구간은 틀릴 수 있음. 타임라인에 위치 불명 10초 이상 구간도 보입니다.</p>
+    </details>
+  </section>
+
+  <!-- 5. 선수 -->
+  <section class="card db-players" aria-labelledby="pl-h">
+    <h2 id="pl-h">선수 <span class="sub" id="pl-count">지금 화면</span></h2>
+    <div class="chips" role="group" aria-label="팀 필터">
+      <button type="button" data-team="all" aria-pressed="true">전체</button><button type="button" data-team="team1" aria-pressed="false">롤롤FC</button><button type="button" data-team="team2" aria-pressed="false">상대</button>
+    </div>
+    <ul class="pl-list" id="pl-list" aria-label="지금 화면에 보이는 선수"></ul>
+    <article class="pl-detail" id="pl-detail" aria-live="polite">
+      <p class="empty">목록이나 미니맵에서 선수를 고르면 요약이 보입니다.</p>
+    </article>
+  </section>
+
+  </div>
+  <!-- 6. 장면 · 구간 -->
+  <section class="card db-scenes" aria-labelledby="sc-h">
+    <h2 id="sc-h">장면 · 구간</h2>
+    <div class="chips" role="group" aria-label="장면 필터" id="sc-chips"></div>
+    <ul class="sc-list" id="sc-list"></ul>
+  </section>
+</main>
+<footer class="db-foot">비교용 시안입니다. 자료는 읽기만 하며, 장면·구간은 기존 앱에서 이 브라우저에 저장한 것을 보여 줍니다. 자동 결과는 사람 판정 전입니다.</footer>
+</body>
+</html>
