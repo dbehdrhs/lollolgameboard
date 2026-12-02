@@ -10,7 +10,7 @@
   for (const k of Object.keys(ev)) v.addEventListener(k, () => ev[k]++);
   const reset = () => { for (const k of Object.keys(ev)) ev[k] = 0; };
   const snap = () => ({t: +v.currentTime.toFixed(3), paused: v.paused, rate: v.playbackRate, ev: {...ev}, clock: $('clock').textContent,
-    timeline: +Number($('timeline').value).toFixed(3), playText: $('play').textContent, speed: $('speed').value, active: document.activeElement?.id || document.activeElement?.tagName});
+    timeline: +Number($('timeline').getAttribute('aria-valuenow')).toFixed(3), playText: $('play').textContent, speed: $('speed').value, active: document.activeElement?.id || document.activeElement?.tagName});
   const SPACE = {kind: 'key', key: ' ', code: 'Space', vk: 32, text: ' ', wait: 800};
   const RIGHT = {kind: 'key', key: 'ArrowRight', code: 'ArrowRight', vk: 39, wait: 800};
   const LEFT = {kind: 'key', key: 'ArrowLeft', code: 'ArrowLeft', vk: 37, wait: 800};

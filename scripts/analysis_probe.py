@@ -129,13 +129,26 @@ foreach($w in @(__WIDTHS__)){
   Cdp '{"id":0,"method":"Emulation.setFocusEmulationEnabled","params":{"enabled":true}}'|Out-Null
   foreach($ev in $v.__input){
    if($ev.kind -eq 'key'){
-    $p=@{type='keyDown';key=$ev.key;code=$ev.code;windowsVirtualKeyCode=[int]$ev.vk;nativeVirtualKeyCode=[int]$ev.vk};if($ev.text){$p.text=$ev.text}
+    $p=@{type='keyDown';key=$ev.key;code=$ev.code;windowsVirtualKeyCode=[int]$ev.vk;nativeVirtualKeyCode=[int]$ev.vk};if($ev.text){$p.text=$ev.text};if($ev.modifiers){$p.modifiers=[int]$ev.modifiers}
     Cdp ('{"id":0,"method":"Input.dispatchKeyEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
     $p.type='keyUp';$p.Remove('text')
     Cdp ('{"id":0,"method":"Input.dispatchKeyEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
    }elseif($ev.kind -eq 'click'){
     foreach($t in @('mouseMoved','mousePressed','mouseReleased')){$p=@{type=$t;x=[double]$ev.x;y=[double]$ev.y;button='left';clickCount=1};if($t -eq 'mouseMoved'){$p.button='none';$p.clickCount=0}
      Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null}
+   }elseif($ev.kind -eq 'drag'){   # #33: 신뢰된 마우스 끌기 x,y → x2,y2 (steps번 나눠 이동)
+    $n=[int]$ev.steps;if($n -lt 1){$n=8}
+    $p=@{type='mouseMoved';x=[double]$ev.x;y=[double]$ev.y;button='none'};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
+    $p=@{type='mousePressed';x=[double]$ev.x;y=[double]$ev.y;button='left';buttons=1;clickCount=1};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
+    for($i=1;$i -le $n;$i++){$x=[double]$ev.x+([double]$ev.x2-[double]$ev.x)*$i/$n;$y=[double]$ev.y+([double]$ev.y2-[double]$ev.y)*$i/$n
+     $p=@{type='mouseMoved';x=$x;y=$y;button='left';buttons=1};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null;Start-Sleep -Milliseconds 16}
+    $p=@{type='mouseReleased';x=[double]$ev.x2;y=[double]$ev.y2;button='left';buttons=0;clickCount=1};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
+   }elseif($ev.kind -eq 'touchdrag' -or $ev.kind -eq 'tap'){   # #33: 신뢰된 터치(누르기만 하면 tap)
+    $x2=$ev.x;$y2=$ev.y;$n=0;if($ev.kind -eq 'touchdrag'){$x2=$ev.x2;$y2=$ev.y2;$n=[int]$ev.steps;if($n -lt 1){$n=8}}
+    Cdp ('{"id":0,"method":"Input.dispatchTouchEvent","params":'+(@{type='touchStart';touchPoints=@(@{x=[double]$ev.x;y=[double]$ev.y})}|ConvertTo-Json -Compress -Depth 4)+'}')|Out-Null
+    for($i=1;$i -le $n;$i++){$x=[double]$ev.x+([double]$x2-[double]$ev.x)*$i/$n;$y=[double]$ev.y+([double]$y2-[double]$ev.y)*$i/$n
+     Cdp ('{"id":0,"method":"Input.dispatchTouchEvent","params":'+(@{type='touchMove';touchPoints=@(@{x=$x;y=$y})}|ConvertTo-Json -Compress -Depth 4)+'}')|Out-Null;Start-Sleep -Milliseconds 16}
+    Cdp ('{"id":0,"method":"Input.dispatchTouchEvent","params":'+(@{type='touchEnd';touchPoints=@()}|ConvertTo-Json -Compress -Depth 4)+'}')|Out-Null
    }
    if($ev.wait){Start-Sleep -Milliseconds ([int]$ev.wait)}
   }

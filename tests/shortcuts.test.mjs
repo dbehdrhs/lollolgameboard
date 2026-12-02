@@ -55,3 +55,13 @@ test('Space keyup is suppressed outside inputs so a focused button is not clicke
  assert.equal(suppressSpaceKeyup(key('Enter',{target:el('BUTTON')})),false);
  assert.equal(suppressSpaceKeyup(key(' ',{ctrlKey:true})),false);
 });
+test('#33: [ and ] set A and B; blocked in tactics mode; arrows on a role=slider are left to the slider',()=>{
+ assert.deepEqual(shortcutFor(key('[')),{action:'setA',preventDefault:true});
+ assert.deepEqual(shortcutFor(key(']')),{action:'setB',preventDefault:true});
+ assert.equal(shortcutFor(key(']'),{mode:'tactics'}).action,'blocked');
+ assert.equal(shortcutFor(key('[',{target:el('INPUT')})),null);
+ assert.equal(shortcutFor(key('[',{isComposing:true})),null);
+ const slider=el('SPAN',{closest:s=>s==='[role=slider]'?{}:null});
+ assert.equal(shortcutFor(key('ArrowRight',{target:slider})),null);
+ assert.equal(shortcutFor(key(' ',{target:slider})).action,'toggle');
+});

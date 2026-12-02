@@ -1,3 +1,4 @@
+// (#33 이후) A·B 지정 버튼은 없어졌다. 이 점검은 #21 당시 화면 기준 기록이다. 지금 화면의 A–B 확인은 tests/app_issue33_check.js.
 // #21 A–B 구간 반복 실제 앱 확인(점검 프로필 안에서만). 1Q 150–165초(2분 30초–2분 45초)를 1×로 연속 3회 돌며
 // 매회 A 복귀 직전 위치(B 넘김 정도), 복귀 시각, 타임라인 값, 작전판 상태·말 위치를 기록한다.
 // 이어서 Space 단축키 일시정지·재개, 0.5×·2× 배속, 반복 끄면 B 통과, B=영상 끝, B ≤ A 거절, 쿼터 전환 해제를 본다.
@@ -10,7 +11,7 @@
   const seekApp = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); await sleep(250); };
   const status = () => $('ab-status').textContent;
   const tokens = () => [...document.querySelectorAll('#pitch .token')].map(t => (t.textContent || '') + '@' + t.style.left + ',' + t.style.top).sort().join(' ');
-  const snap = () => ({t: +v.currentTime.toFixed(3), paused: v.paused, rate: v.playbackRate, clock: $('clock').textContent, timeline: +Number($('timeline').value).toFixed(3),
+  const snap = () => ({t: +v.currentTime.toFixed(3), paused: v.paused, rate: v.playbackRate, clock: $('clock').textContent, timeline: +Number($('timeline').getAttribute('aria-valuenow')).toFixed(3),
     board: $('board-status').textContent, status: status(), toggle: {pressed: $('ab-toggle').getAttribute('aria-pressed'), disabled: $('ab-toggle').disabled}});
   // 프레임마다 마지막으로 보인 위치를 기록해 A로 돌아가기 직전 위치(B를 얼마나 넘었는지)를 잰다
   let lastMedia = 0; const track = (_, m) => { lastMedia = m.mediaTime; v.requestVideoFrameCallback(track); };

@@ -120,6 +120,17 @@ function teamFix(value) {
   for (const [k, v] of Object.entries(value)) { check(TEAM_FIX_KEY.test(k) && TEAM_VALUES.includes(v), '팀 지정 기록 항목이 잘못됐습니다.'); out[k] = v; }
   return out;
 }
+// #33(#28 결정) 저장한 A–B 구간(선택 필드, 하위 호환): quarters[q].ranges = [{id, name, a, b, color}]. color = 색 번호 0–5.
+// 없으면 필드를 만들지 않는다(예전 프로젝트·내보내기 그대로). version은 올리지 않는다.
+export function ranges(value, duration = 7200) {
+  return unique(list(value, 200, '저장 구간').map(r => {
+    check(object(r), '저장 구간 형식이 잘못됐습니다.');
+    const a = number(r.a, 0, duration + .1, '구간 시작'), b = number(r.b, 0, duration + .1, '구간 끝');
+    check(b > a, '구간 끝은 시작보다 뒤여야 합니다.');
+    check(Number.isInteger(r.color) && r.color >= 0 && r.color <= 5, '구간 색 번호는 0–5입니다.');
+    return {id: id(r.id), name: text(r.name, 100, '구간 이름', false), a, b, color: r.color};
+  }), 'id');
+}
 export function validateProject(raw, videos) {
   check(object(raw)&&raw.version===VERSION&&raw.match==='lollolfc-wons-2026-11-01'&&object(raw.quarters),'이 예제의 프로젝트 JSON이 아닙니다.');
   const project=freshProject();
@@ -134,6 +145,7 @@ export function validateProject(raw, videos) {
     project.quarters[q]={
       camera: camera(source.camera),
       teamFix: teamFix(source.teamFix),
+      ...(source.ranges != null ? {ranges: ranges(source.ranges, duration)} : {}),
       fieldCalib: list(source.fieldCalib || [], 200, '재보정 기록').map(c => { check(object(c), '재보정 기록 형식 오류'); return {time: time(c.time), points: list(c.points, 30, '재보정 점').map(p => { check(object(p), '재보정 점 형식 오류'); return {name: text(p.name, 60, '기준점 이름', false), x: number(p.x, 0, 1280, '화면 x'), y: number(p.y, 0, 720, '화면 y')}; })}; }),
       cameraFrames: unique(list(source.cameraFrames || [], 5000, '카메라 기록').map(frame => { check(object(frame), '카메라 기록 형식 오류'); return {time: time(frame.time), ...camera(frame)}; }), 'time').sort((a,b) => a.time-b.time),
       frames:unique(list(source.frames,5000,'위치 기록').map(f=>{check(object(f),'키프레임 형식 오류');return {time:time(f.time),positions:positions(f.positions)};}),'time').sort((a,b)=>a.time-b.time),

@@ -1,8 +1,10 @@
 import {freshProject,frameAt,putFrame,makeTactic,History,clone,clamp,stamp,validateProject} from './model.mjs';
 import {shortcutFor,suppressSpaceKeyup,seekTarget} from './shortcuts.mjs';
-import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget,loopLabel} from './ab_loop.mjs';
+import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget} from './ab_loop.mjs';
 import {createAutoOverlay} from './auto_overlay.mjs';
 import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_view.mjs';
+import {createTimeline} from './timeline.mjs';
+import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 const KEY='lollolfc-local-mvp-v1';
 const POS_KEY=KEY+':pos'; // #27 P0-2: 마지막 쿼터·시각(프로젝트 자료와 따로, 프로젝트 JSON 형식은 그대로)
@@ -79,8 +81,8 @@ function renderTactics(){
  for(const id of ['sync-tactic','rename-tactic','draw-arrow','clear-arrows','delete-tactic'])$(id).disabled=!tactic()||mode!=='tactics';
  $('create-tactic').disabled=!frame().positions.length; // #27 2회차: 작전 패널은 작전 구상 모드에만 보이므로 그 모드에서도 분석 배치로 만든다
 }
-function renderTime(){const t=video.currentTime||0;$('clock').textContent=format(t);$('timeline').value=t;if(document.activeElement!==$('time-input'))$('time-input').value=t.toFixed(2);}
-let autoOverlay=null;
+function renderTime(){const t=video.currentTime||0;$('clock').textContent=format(t);timeline?.tick();if(document.activeElement!==$('time-input'))$('time-input').value=t.toFixed(2);}
+let autoOverlay=null,timeline=null; // timeline: #33(아래에서 만든다)
 function renderAll(){
  autoOverlay?.refresh();if(typeof renderTeamSettings==='function')renderTeamSettings();if(typeof renderFieldDims==='function'){renderFieldDims();fieldView?.refresh();renderCalib();}
  renderTime();renderBoard();renderScenes();renderRecords();renderTactics();
@@ -88,18 +90,19 @@ function renderAll(){
  $('pitch').style.setProperty('--view-tilt',`${view3d.tilt}deg`);$('pitch').style.setProperty('--view-yaw',`${view3d.yaw}deg`);$('pitch').style.setProperty('--view-zoom',view3d.zoom);$('view-tilt').value=view3d.tilt;$('view-yaw').value=view3d.yaw;$('view-zoom').value=view3d.zoom;
  document.body.dataset.mode=mode;document.body.dataset.view=viewMode; // #27 2회차: 모드·보기별 패널(styles.css)
  $('analysis-mode').setAttribute('aria-pressed',String(mode==='analysis'));$('tactics-mode').setAttribute('aria-pressed',String(mode==='tactics'));
- for(const id of ['play','timeline','speed','quarter','time-input','seek','back','forward','back-small','forward-small','back-10','forward-10'])$(id).disabled=mode==='tactics';
+ for(const id of ['play','speed','quarter','time-input','seek','back','forward','back-small','forward-small','back-10','forward-10'])$(id).disabled=mode==='tactics';
  video.controls=mode!=='tactics'; // 브라우저 기본 컨트롤도 작전 구상 모드에서는 끈다(기준 영상 시각 고정)
  $('undo').disabled=!history.past.length;$('redo').disabled=!history.future.length;
  $('play').textContent=video.paused?'재생':'일시정지';
- renderLoop();
+ renderLoop();renderRanges();timeline?.render();
 }
 // #21 A–B 구간 반복. 상태는 메모리에만 둔다(새로고침하면 해제, 프로젝트 JSON 형식 그대로).
 let ab=AB_EMPTY,abWatching=false;
-function renderLoop(){const c=canLoop(ab),off=mode==='tactics',t=$('ab-toggle');$('ab-status').textContent=loopLabel(ab,format);$('ab-status').classList.toggle('on',ab.on);
+// #33 정보 줄: 구간이 있을 때만 [반복][저장][해제]. A·B 지정 버튼은 없앴다(막대 끌기, 손잡이, [ ] 키).
+function renderLoop(){const c=canLoop(ab),off=mode==='tactics',t=$('ab-toggle'),has=ab.a!==null||ab.b!==null;$('ab-info').hidden=!has;$('ab-status').textContent=rangeInfo(ab,format);$('ab-status').classList.toggle('on',ab.on);
  t.setAttribute('aria-pressed',String(ab.on));t.disabled=off||(!ab.on&&!c.ok);t.title=off?'작전 구상 모드에서는 쓸 수 없습니다.':ab.on?'반복 끄기(현재 위치부터 계속 재생)':c.ok?'B에 닿으면 A로 돌아가 반복':c.reason;
- for(const id of ['ab-set-a','ab-set-b'])$(id).disabled=off;$('ab-clear').disabled=off||(ab.a===null&&ab.b===null);$('ab-clear').hidden=ab.a===null&&ab.b===null;} // #27 2회차: 지울 구간이 있을 때만 보임
-function applyLoop(r){ab=r.state;if(r.message)notice(r.message,!r.ok);renderLoop();watchLoop();}
+ $('ab-save').disabled=off||!c.ok;$('ab-clear').disabled=off;if(!has)$('ab-name-form').hidden=true;}
+function applyLoop(r){ab=r.state;if(r.message)notice(r.message,!r.ok);renderLoop();timeline?.render();watchLoop();}
 // 일반 seek()는 일시정지·선택 해제를 하므로 쓰지 않는다. 위치만 A로 옮기고 재생 상태는 그대로 둔다(seeked → renderAll로 작전판도 같은 장면).
 function checkLoop(t,opts){if(mode==='tactics')return false;const to=loopTarget(ab,t,opts);if(to===null)return false;video.currentTime=to;return true;}
 const halfFrame=()=>.5/(videos.find(v=>v.quarter===quarter)?.fps||25);
@@ -107,9 +110,30 @@ const halfFrame=()=>.5/(videos.find(v=>v.quarter===quarter)?.fps||25);
 function watchLoop(){if(abWatching||!ab.on||video.paused||mode==='tactics')return;abWatching=true;
  const step=t=>{abWatching=false;if(!ab.on||video.paused||mode==='tactics')return;checkLoop(t,{tolerance:halfFrame()});watchLoop();};
  if(typeof video.requestVideoFrameCallback==='function')video.requestVideoFrameCallback((_,m)=>step(m.mediaTime));else requestAnimationFrame(()=>step(video.currentTime));}
-$('ab-set-a').onclick=()=>applyLoop(setA(ab,video.currentTime));$('ab-set-b').onclick=()=>applyLoop(setB(ab,video.currentTime));
+function setAKey(){applyLoop(setA(ab,video.currentTime));}
+function setBKey(){const r=setB(ab,video.currentTime);if(r.ok&&r.state.a!==null&&!r.state.on){const on=toggleLoop(r.state);applyLoop(on.ok?{...on,message:r.message}:r);}else applyLoop(r);} // ] : A가 있으면 반복을 켠다(3.4)
 $('ab-toggle').onclick=()=>{const r=toggleLoop(ab);applyLoop(r);if(r.ok&&!ab.on)notice('반복을 껐습니다. 현재 위치부터 계속 재생합니다.');};
-$('ab-clear').onclick=()=>{applyLoop({state:AB_EMPTY,message:'',ok:true});notice('반복 구간을 해제했습니다.');};
+function clearLoop(){applyLoop({state:AB_EMPTY,message:'',ok:true});$('ab-name-form').hidden=true;notice('반복 구간을 해제했습니다.');timeline?.focusBar();} // 해제 뒤 초점은 메인 막대(#32 항목 7)
+$('ab-clear').onclick=clearLoop;
+// 저장: 이름 입력(기본 이름 '구간 N (01:00–01:08)') → quarters[q].ranges(선택 필드)
+function openSaveForm(){if(!canLoop(ab).ok||mode==='tactics')return;const n=(qdata().ranges||[]).length+1;$('ab-name').value=defaultRangeName(n,ab.a,ab.b);$('ab-name-form').hidden=false;$('ab-name').focus();$('ab-name').select();}
+$('ab-save').onclick=openSaveForm;
+$('ab-name-cancel').onclick=()=>{$('ab-name-form').hidden=true;$('ab-save').focus();};
+$('ab-name-form').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();$('ab-name-form').hidden=true;$('ab-save').focus();}});
+$('ab-name-form').onsubmit=e=>{e.preventDefault();const name=$('ab-name').value.trim();if(!name){notice('구간 이름을 입력해 주세요.',true);return;}if(!canLoop(ab).ok)return;const id=uid();
+ mutate(()=>{const Q=qdata();(Q.ranges||(Q.ranges=[])).push({id,name,a:+ab.a.toFixed(2),b:+ab.b.toFixed(2),color:nextColor(Q.ranges)});});
+ if((qdata().ranges||[]).some(r=>r.id===id)){$('ab-name-form').hidden=true;notice(`구간 '${name}'을 저장했습니다.`);}};
+function playRange(r){ab={a:r.a,b:r.b,on:true};const was=!video.paused;seek(r.a);if(!was)video.play().catch(e=>notice('재생을 시작하지 못했습니다: '+e.message,true));renderLoop();watchLoop();} // 띠·목록: 불러와 반복 재생
+// 저장한 구간 목록: [재생][이름 바꾸기][색][삭제], 삭제는 5초 되돌리기
+function noticeUndo(message,undo){notice(message);const b=document.createElement('button');b.type='button';b.className='notice-undo';b.textContent='되돌리기';b.onclick=()=>{undo();b.remove();};$('notice').append(' ',b);setTimeout(()=>b.remove(),5000);}
+function renderRanges(){const rs=qdata().ranges||[];$('range-panel').hidden=!rs.length;$('range-count').textContent=String(rs.length);
+ if(document.activeElement?.closest?.('#range-list input'))return; // 이름 고치는 중에는 다시 그리지 않는다
+ $('range-list').replaceChildren(...rs.map((r,i)=>{const row=document.createElement('div');row.className='range-row';row.style.setProperty('--rc',RANGE_COLORS[r.color]?.hex);
+  const play=document.createElement('button');play.type='button';play.className='range-play';play.innerHTML='';const g=document.createElement('b');g.className='range-glyph';g.textContent=rangeGlyph(i);const nm=document.createElement('span');nm.textContent=r.name;const tm=document.createElement('small');tm.textContent=`${format(r.a)}–${format(r.b)}`;play.append(g,nm,tm);play.setAttribute('aria-label',`${r.name} 반복 재생`);play.onclick=()=>playRange(r);
+  const ren=document.createElement('button');ren.type='button';ren.textContent='이름 바꾸기';ren.onclick=()=>{const inp=document.createElement('input');inp.value=r.name;inp.maxLength=100;inp.setAttribute('aria-label','새 구간 이름');nm.replaceWith(inp);inp.focus();inp.select();let done=false;const fin=ok=>{if(done)return;done=true;const v=inp.value.trim();if(ok&&v&&v!==r.name)mutate(()=>{const x=(qdata().ranges||[]).find(y=>y.id===r.id);if(x)x.name=v;});else renderRanges();};inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();fin(true);}else if(e.key==='Escape'){e.preventDefault();fin(false);}};inp.onblur=()=>fin(true);};
+  const col=document.createElement('select');col.setAttribute('aria-label',`${r.name} 색`);RANGE_COLORS.forEach((c,k)=>col.append(new Option(`${rangeGlyph(k)} ${c.name}`,String(k))));col.value=String(r.color);col.onchange=()=>mutate(()=>{const x=(qdata().ranges||[]).find(y=>y.id===r.id);if(x)x.color=Number(col.value);});
+  const del=document.createElement('button');del.type='button';del.textContent='삭제';del.setAttribute('aria-label',`${r.name} 삭제`);del.onclick=()=>{const q=quarter,copy=clone(r),at=i;mutate(()=>{qdata().ranges=(qdata().ranges||[]).filter(x=>x.id!==r.id);});noticeUndo(`구간 '${r.name}'을 지웠습니다.`,()=>{if(quarter!==q)return;mutate(()=>{const Q=qdata();Q.ranges=Q.ranges||[];if(!Q.ranges.some(x=>x.id===copy.id))Q.ranges.splice(Math.min(at,Q.ranges.length),0,copy);});notice('구간을 되돌렸습니다.');});};
+  row.append(play,ren,col,del);return row;}));}
 video.addEventListener('play',watchLoop);
 video.addEventListener('ended',()=>{if(checkLoop(video.currentTime,{ended:true}))video.play().catch(e=>notice('반복 재생을 다시 시작하지 못했습니다: '+e.message,true));}); // B가 영상 끝인 경우
 video.addEventListener('seeked',()=>savePos(true));video.addEventListener('pause',()=>savePos(true));addEventListener('pagehide',()=>savePos(true));document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')savePos(true);});
@@ -123,7 +147,7 @@ $('play').onclick=togglePlay;$('speed').onchange=e=>{const r=Number(e.target.val
 video.addEventListener('ratechange',()=>{const sel=$('speed'),r=video.playbackRate;if(!Number.isFinite(r)||r<=0)return;if(video.defaultPlaybackRate!==r)video.defaultPlaybackRate=r;let opt=[...sel.options].find(o=>Math.abs(Number(o.value)-r)<1e-6);if(!opt){opt=new Option(r+'×',String(r));opt.dataset.native='1';sel.append(opt);[...sel.options].sort((a,b)=>Number(a.value)-Number(b.value)).forEach(o=>sel.append(o));}sel.value=opt.value;});
 for(const [id,delta] of [['back',-.5],['forward',.5],['back-small',-.04],['forward-small',.04]])$(id).onclick=()=>seek(video.currentTime+delta);
 $('back-10').onclick=()=>seekBy(-10);$('forward-10').onclick=()=>seekBy(10); // #27 P1-4: ±10초 버튼(←/→ 단축키와 같은 동작)
-$('timeline').oninput=e=>seek(e.target.value);$('seek').onclick=()=>seek($('time-input').value);
+$('seek').onclick=()=>seek($('time-input').value);
 $('analysis-mode').onclick=()=>setMode('analysis');$('tactics-mode').onclick=()=>setMode('tactics');
 $('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
 const set3dPreset=(preset,tilt,yaw,zoom)=>{view3d={preset,tilt,yaw,zoom};viewMode='3d';storage();renderAll();};$('view-top').onclick=()=>set3dPreset('top',0,0,.96);$('view-quarter').onclick=()=>set3dPreset('quarter',52,-4,.92);$('view-side').onclick=()=>set3dPreset('side',78,0,.9);
@@ -147,6 +171,7 @@ $('pitch').addEventListener('keydown',e=>{const token=e.target.closest('[data-ui
 function seekBy(delta){const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;seek(seekTarget(video.currentTime||0,delta,duration));}
 function runShortcut(e){const shortcut=shortcutFor(e,{mode});if(!shortcut)return false;if(shortcut.preventDefault)e.preventDefault();
  if(shortcut.action==='toggle')togglePlay();else if(shortcut.action==='seek')seekBy(shortcut.delta);
+ else if(shortcut.action==='setA')setAKey();else if(shortcut.action==='setB')setBKey();
  else if(shortcut.action==='blocked')notice('작전 구상 모드에서는 기준 영상 시각이 고정됩니다. 영상 분석 모드에서 재생·이동하세요.');return true;}
 // 영상(브라우저 기본 컨트롤 포함)에 초점이 있으면 기본 컨트롤도 같은 키를 처리해 두 번 일어난다(Space 재생→정지, 화살표 이중 이동).
 // preventDefault만으로는 막히지 않으므로(#16 실측) capture 단계에서 먼저 처리하고 전파를 끊는다.
@@ -223,4 +248,11 @@ function renderTeamNames(){const n=project.teams?.names||{};for(const el of docu
 function renderTeamSettings(){const t=project.teams;renderTeamNames();$('team-ours').value=t?.ours||'';for(const k of ['team1','team2','gk','other'])if(document.activeElement!==$('team-color-'+k))$('team-color-'+k).value=t?.colors?.[k]||'#ffffff';syncTeamColors();}
 $('team-ours').onchange=e=>mutate(()=>{project.teams.ours=e.target.value||null;});
 for(const k of ['team1','team2','gk','other'])$('team-color-'+k).onchange=e=>mutate(()=>{project.teams.colors[k]=e.target.value;});
+// #33 경기 타임라인(영상 바로 아래). 상태는 여기(project·ab), 그리기와 끌기는 timeline.mjs
+try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
+ get:()=>({duration:video.duration>0?video.duration:0,time:video.currentTime||0,quarter,mode,scenes:qdata().scenes,frames:qdata().frames,ranges:qdata().ranges||[],ab,fps:videos.find(v=>v.quarter===quarter)?.fps||25}),
+ onSeek:t=>seek(t),
+ onRange:(r,{final,keyboard}={})=>{ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
+ onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,
+ ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}]});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);}
 start();

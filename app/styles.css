@@ -116,8 +116,8 @@
 .team-legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
 .team-legend .auto-marker.legend{margin-right:0}
 /* #21 A–B 구간 반복 */
-.ab-loop{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:10px}.ab-loop button{font-size:12px}#ab-status{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:1;min-width:200px;overflow-wrap:anywhere}#ab-status.on{color:#a9e5da}
-@media(max-width:480px){.ab-loop{gap:5px}.ab-loop button{padding:7px}#ab-status{min-width:100%}}
+.ab-info{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-bottom:10px}.ab-info button{font-size:12px}#ab-status{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;flex:1;min-width:200px;overflow-wrap:anywhere}#ab-status.on{color:#a9e5da}
+@media(max-width:480px){.ab-info{gap:5px}.ab-info button{padding:7px}#ab-status{min-width:100%}}
 /* #22 공 추적: 실측(채운 원) · 추정(속 빈 점선 원 + 범위 원) · 위치 불명(공 없이 문구) */
 .auto-marker.ball.ball-obs{background:#ffffff;border-color:#ffffff;box-shadow:0 0 0 2px rgba(0,212,255,.9)}
 .auto-marker.ball.ball-obs.low{background:rgba(255,255,255,.55);border-style:solid;opacity:.8}
@@ -182,3 +182,73 @@ body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
 @media(max-width:480px){.file-menu-body{right:auto;left:0;min-width:0;width:min(320px,calc(100vw - 32px))}.header-actions{align-items:end}}
 /* #25 4단계: 학습 검출기가 예측 영역 밖에서 새로 시작한 실측 공(굵은 주황 테두리) */
 .auto-marker.ball.ball-obs.ftnew,.legend-ball.obs.ftnew{box-shadow:0 0 0 3px rgba(255,170,40,.95)}
+/* #33 경기 타임라인(영상 바로 아래): 핀 줄 · 메인 막대(A·B 손잡이, 현재 구간 빗금) · 기록 눈금 · 저장 구간 줄 · 자료 품질 · 눈금 · 보기 단추. 설계 docs/design/timeline.md */
+.mtl{position:relative;display:flex;flex-direction:column;padding:6px 16px 6px;background:#0f191f;border-top:1px solid #2b3c45;user-select:none;-webkit-user-select:none;--ev:22px;--bar:32px;--railc:16px;--laneh:14px;--pinw:16px;--hh:32px}
+.mtl.loading .mtl-track,.mtl.loading .mtl-controls .mtl-zoom,.mtl.off{opacity:.5}
+.mtl-mini{order:0;position:relative;height:6px;margin:2px 0 4px;background:#24343c;border-radius:3px;cursor:pointer}
+.mtl-mini-win{position:absolute;top:-1px;bottom:-1px;border:1px solid var(--accent);background:rgba(129,218,203,.25);border-radius:3px;box-sizing:border-box}
+.mtl-mini-head{position:absolute;top:-2px;bottom:-2px;width:2px;margin-left:-1px;background:#fff}
+.mtl-events{order:1;position:relative;height:var(--ev)}
+.mtl-empty{position:absolute;left:0;bottom:2px;font-size:11px;color:#6f8994;white-space:nowrap}
+.mtl-pin{position:absolute;top:0;width:var(--pinw);height:var(--ev);min-height:0;padding:0;border:0;border-radius:4px;background:transparent;z-index:2}
+.mtl-pin:hover{background:rgba(255,255,255,.06)}
+.mtl-pin-glyph{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);min-width:14px;height:17px;padding:0 2px;background:#b9cbd6;color:#10191e;font:700 10px/14px system-ui,'Malgun Gothic',sans-serif;text-align:center;clip-path:polygon(0 0,100% 0,100% 72%,50% 100%,0 72%);pointer-events:none}
+.mtl-pin.many .mtl-pin-glyph{background:#dfe9ed;min-width:18px}
+.mtl-pin.near .mtl-pin-glyph{background:#fff;box-shadow:inset 0 0 0 2px #10191e}
+.mtl-track{order:2;position:relative;height:var(--bar);touch-action:pan-y}
+.mtl-bar{position:absolute;inset:0;cursor:pointer;border-radius:4px}
+.mtl-bar:focus-visible,.mtl-handle:focus-visible,.mtl-band:focus-visible,.mtl-saved:focus-visible,.mtl-pin:focus-visible{outline:3px solid #d6bdff;outline-offset:1px}
+.mtl-rail{position:absolute;left:0;right:0;top:calc(var(--railc) - 3px);height:6px;background:#2c3f48;border-radius:3px}
+.mtl-head{position:absolute;top:2px;bottom:2px;width:2px;margin-left:-1px;background:#fff;pointer-events:none;z-index:4}
+.mtl-head::after{content:'';position:absolute;left:-4px;top:calc(var(--railc) - 7px);width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px #10191e}
+.mtl-sel{position:absolute;top:calc(var(--railc) - 8px);height:16px;border:1px solid var(--accent);box-sizing:border-box;background:repeating-linear-gradient(45deg,rgba(129,218,203,.6) 0 3px,rgba(129,218,203,.12) 3px 7px);pointer-events:none;z-index:1}
+.mtl-sel:not(.on){border-style:dashed}
+.mtl-handle{position:absolute;top:calc(var(--railc) - var(--hh)/2);height:var(--hh);cursor:ew-resize;touch-action:none;z-index:3;border-radius:4px}
+.mtl-handle b{position:absolute;left:var(--mark,50%);top:50%;transform:translate(-50%,-50%);width:13px;height:28px;display:grid;place-items:center;background:var(--accent);color:var(--ink);font:700 10px system-ui,sans-serif;border-radius:3px;box-shadow:0 0 0 2px #10191e;pointer-events:none}
+.mtl-handle.outside b{opacity:.45}
+.mtl-band{position:absolute;top:calc(var(--railc) - var(--hh)/2);height:var(--hh);cursor:grab;touch-action:none;z-index:2;border-radius:4px}
+.mtl-band:active{cursor:grabbing}
+.mtl-bubble{position:absolute;top:-30px;transform:translateX(-50%);padding:1px 6px;border-radius:4px;background:#000d;color:#fff;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap;pointer-events:none;z-index:6}
+.mtl-records{order:3;position:relative;height:5px}
+.mtl-records i{position:absolute;top:0;width:2px;height:4px;margin-left:-1px;background:#8a9aa2}
+.mtl-lanes{order:4;position:relative;height:calc(var(--lanes,1) * var(--laneh) + 2px)}
+.mtl-saved{position:absolute;top:calc(var(--lane,0) * var(--laneh));height:var(--laneh);min-height:0;padding:0;border:0;border-radius:3px;background:transparent;z-index:2}
+.mtl-saved::before{content:'';position:absolute;left:0;right:0;top:50%;height:12px;transform:translateY(-50%);background:var(--rc);border-radius:3px}
+.mtl-saved-glyph{position:relative;display:block;text-align:center;font:700 10px/12px system-ui,sans-serif;color:#0b1216}
+.mtl-more{position:absolute;right:0;top:calc(2 * var(--laneh));font-size:11px;color:var(--muted)}
+.mtl-quality{order:5;position:relative;height:12px;margin-top:2px;border-top:1px dashed #2b3c45}
+.mtl-quality i{position:absolute;top:3px;height:7px;background:repeating-linear-gradient(45deg,#8b989e 0 2px,transparent 2px 5px);opacity:.85}
+.mtl-quality-label{position:absolute;right:0;top:-1px;font-size:9px;color:#6f8994;background:#0f191f;padding-left:4px}
+.mtl-axis{order:6;position:relative;height:14px;font-size:10px;color:var(--muted);font-variant-numeric:tabular-nums}
+.mtl-axis span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
+.mtl-controls{order:7;display:flex;align-items:center;gap:8px;margin-top:2px;min-width:0}
+.mtl-name{font-size:11px;color:#6f8994}
+.mtl-zoom{display:flex;gap:3px}
+.mtl-zoom button{font-size:11px;padding:3px 9px;min-height:28px}
+.mtl-tip{flex:1;min-width:0;font-size:12px;color:#c9e9e4;font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mtl-pop{position:absolute;top:calc(var(--ev) + 6px);z-index:20;display:flex;flex-direction:column;gap:4px;padding:6px;width:220px;max-height:240px;overflow:auto;background:#14222a;border:1px solid #34464e;border-radius:8px;box-shadow:0 8px 20px rgba(0,0,0,.5)}
+.mtl-pop button{text-align:left;font-size:12px;min-height:32px}
+.ab-name-form{display:flex;align-items:end;gap:6px;flex-wrap:wrap;width:100%;padding:0}
+.ab-name-form label{flex:1;min-width:180px}
+.range-list{display:flex;flex-direction:column;gap:6px;padding:4px 0 8px}
+.range-row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.range-row .range-play{flex:1;min-width:160px;display:flex;gap:8px;align-items:center;text-align:left;font-size:12px}
+.range-row .range-play small{color:var(--muted);font-variant-numeric:tabular-nums;margin-left:auto}
+.range-glyph{display:inline-grid;place-items:center;min-width:22px;height:18px;border-radius:4px;background:var(--rc);color:#0b1216;font-size:11px}
+.range-row button{font-size:12px}.range-row select{width:auto;padding:4px 6px;font-size:12px}
+.notice-undo{margin-left:6px;padding:2px 10px;min-height:28px;font-size:12px}
+@media(pointer:coarse){
+ .mtl{padding:2px 22px 6px;--ev:36px;--bar:50px;--railc:28px;--laneh:44px;--pinw:44px;--hh:44px}
+ .mtl-pin{top:-2px;height:44px}
+ .mtl-pin-glyph{bottom:6px}
+ .mtl-saved::before{height:14px}
+ .mtl-zoom button,.ab-info button,.range-row button,.range-row select,.notice-undo,.mtl-pop button{min-height:44px}
+}
+@media(max-width:480px){
+ .video-panel>.mtl{order:2;align-self:stretch;margin-top:-12px;border:1px solid #2b3c45;border-top:0;border-radius:0 0 12px 12px}
+ .board-panel{order:3}
+ .video-panel>.transport{order:4}
+ .video-panel>.video-caption{order:5}
+ .transport-shortcuts{display:none}
+ .mtl-name{display:none}
+}

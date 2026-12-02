@@ -28,7 +28,7 @@
           await seekApp(ARG.t + 20);
           if (playing) { await v.play(); await sleep(300); } else { v.pause(); await sleep(150); }
           const t0 = v.currentTime;
-          if (how === 'drag') { $('timeline').value = ARG.t + 40; $('timeline').dispatchEvent(new Event('input')); }
+          if (how === 'drag') { const tr = document.querySelector('.mtl-track').getBoundingClientRect(), w = window.__timeline.window(), x = tr.left + (ARG.t + 40 - w.start) / (w.end - w.start) * tr.width; for (const type of ['pointerdown', 'pointerup']) $('timeline').dispatchEvent(new PointerEvent(type, {bubbles: true, clientX: x, clientY: tr.top + 10, pointerId: 1, button: 0, pointerType: 'mouse'})); }   // #33: 경기 타임라인 막대 누르기
           else if (how === 'input') { $('time-input').value = ARG.t + 30; $('seek').click(); }
           else $(id).click();
           await sleep(500);
@@ -76,7 +76,8 @@
       const ctl = [...document.querySelectorAll('button, select, input, a[href], summary, [role=button]')].filter(vis);
       const area = el => { const lab = (el.type === 'checkbox' || el.type === 'radio') && el.closest('label'); return R(lab || el); };
       const small = ctl.map(el => ({id: el.id || el.tagName.toLowerCase() + ':' + (el.textContent || el.getAttribute('aria-label') || '').trim().slice(0, 16), a: area(el)})).filter(x => x.a.w < 24 || x.a.h < 24);
-      const main = ['play', 'back', 'forward', 'back-small', 'forward-small', 'back-10', 'forward-10', 'seek', 'quarter', 'speed', 'ab-set-a', 'ab-set-b', 'ab-toggle', 'ab-clear', 'field-balltrack', 'auto-enabled', 'auto-team', 'field-speed'];
+      const main = ['play', 'back', 'forward', 'back-small', 'forward-small', 'back-10', 'forward-10', 'seek', 'quarter', 'speed', 'ab-toggle', 'ab-clear',   // #33: A·B 지정 버튼 없음
+        'field-balltrack', 'auto-enabled', 'auto-team', 'field-speed'];
       const mainH = Object.fromEntries(main.map(id => [id, vis($(id)) ? area($(id))?.h : null]));   // 숨긴 조작(2회차: 구간 해제는 구간이 있을 때만)은 null
       out.p16 = {controls: ctl.length, under24: small, mainHeights: mainH, mainUnder44: Object.entries(mainH).filter(([, h]) => h !== null && h < 44).map(([k]) => k)};
       for (const id of ['fine-seek', 'layer-panel']) if ($(id)) $(id).open = false;

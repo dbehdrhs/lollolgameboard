@@ -20,7 +20,8 @@
   // 구간 해제: 구간이 없을 때 숨김, A를 정하면 보임, 해제하면 다시 숨김
   $('time-input').value = ARG.t; $('seek').click(); await sleep(400);
   out.abClear = {empty: vis($('ab-clear'))};
-  $('ab-set-a').click(); await sleep(150); out.abClear.afterA = vis($('ab-clear'));
+  document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '[', bubbles: true, cancelable: true})); await sleep(150);   // #33: A 지정 버튼 대신 [ 키
+  out.abClear.afterA = vis($('ab-clear'));
   $('ab-clear').click(); await sleep(150); out.abClear.afterClear = vis($('ab-clear'));
   // 단축키(세부 이동이 접혀 있어도): → 10초, Space 재생
   const t0 = v.currentTime; document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', code: 'ArrowRight', bubbles: true})); await sleep(500);

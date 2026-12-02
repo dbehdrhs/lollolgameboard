@@ -14,7 +14,7 @@ export function isEditableTarget(target){
 }
 
 // 반환값: null(관여하지 않음) 또는 {action,preventDefault}
-// action: 'toggle' | 'seek'(delta 포함) | 'blocked'(작전 모드) | 'ignore'(반복 Space 등, 기본동작만 막음)
+// action: 'toggle' | 'seek'(delta 포함) | 'setA' | 'setB'(#33) | 'blocked'(작전 모드) | 'ignore'(반복 Space 등, 기본동작만 막음)
 export function shortcutFor(event,{mode='analysis'}={}){
  if(!event||event.defaultPrevented)return null;
  if(event.isComposing||event.keyCode===229)return null;
@@ -27,11 +27,21 @@ export function shortcutFor(event,{mode='analysis'}={}){
   return {action:'toggle',preventDefault:true};
  }
  if(key==='ArrowRight'||key==='ArrowLeft'){
+  if(isSliderTarget(event.target))return null; // #33 타임라인 막대·손잡이(role=slider)는 방향키를 스스로 처리한다(AC12)
   if(mode==='tactics')return {action:'blocked',preventDefault:true};
   return {action:'seek',delta:key==='ArrowRight'?SEEK_STEP:-SEEK_STEP,preventDefault:true};
  }
+ // #33 A–B: [ = 현재 위치를 A로, ] = 현재 위치를 B로(B면 반복 켬). 한글 입력에서도 조합되지 않는 키
+ if(key==='['||key===']'){
+  if(event.repeat)return {action:'ignore',preventDefault:true};
+  if(mode==='tactics')return {action:'blocked',preventDefault:true};
+  return {action:key==='['?'setA':'setB',preventDefault:true};
+ }
  return null;
 }
+
+// role=slider 요소(또는 그 안)인지
+export function isSliderTarget(target){return !!(target&&typeof target.closest==='function'&&target.closest('[role=slider]'));}
 
 // 버튼에 초점이 있을 때 Space keyup이 버튼 클릭으로 이어지지 않게 막을지 판단한다.
 export function suppressSpaceKeyup(event){
