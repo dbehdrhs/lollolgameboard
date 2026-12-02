@@ -1,6 +1,10 @@
-// 채점 화면(app/label.html)을 실제 앱 서버에서 확인한다: 같은 출처 iframe으로 열어 판정자 dev-test로 1프레임 판정·저장.
+// 채점 화면(app/dev/label.html)을 실제 앱 서버에서 확인한다: 같은 출처 iframe으로 열어 판정자 dev-test로 1프레임 판정·저장.
+// #36 후속(PM 12-02 01:22Z): 실제 정답 폴더에 절대 쓰지 않는다. 반드시 appcheck --labels-test(시험 정답 폴더)로 돌린다.
+// 시작 전에 /api/labels/status의 test_folder가 true인지 확인하고, 아니면 아무것도 저장하지 않고 멈춘다.
 (async () => {
   const ARG = __CHECK_ARG__ || {};
+  { const st = await fetch('/api/labels/status', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
+    if (!st || st.test_folder !== true) return {aborted: true, reason: '시험 정답 폴더가 아님(appcheck --labels-test로 실행). 실제 정답에 쓰지 않으려고 멈춤', status: st ? {test_folder: st.test_folder, saved: (st.saved || []).length} : null}; }
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
   const out = {};

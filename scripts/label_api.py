@@ -10,6 +10,7 @@ POST /api/labels                                              정답 1프레임 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from pathlib import Path
@@ -20,7 +21,24 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from analysis import labels as L  # noqa: E402
 
-LABELS = ROOT / 'analysis' / 'work' / 'labels'
+REAL_LABELS = ROOT / 'analysis' / 'work' / 'labels'
+# #36 후속(PM 12-02 01:22Z): 점검은 실제 정답 폴더에 쓰지 않는다. 환경변수 LOLLOLFC_LABELS_DIR로 시험 폴더를 줄 수 있다.
+# 시험 폴더는 TEST_LABELS 표식 파일이 있어야 하고, 실제 폴더 자체나 그 안이면 안 된다. 잘못 주면 읽기·쓰기를 모두 거절한다(503).
+TEST_MARK = 'TEST_LABELS'
+READ_ONLY_FALLBACK = re.compile(r'^(frames/q[1-4]_f\d{6}\.jpg|det/q[1-4]_\d{6}\.json)$')   # 시험 폴더에 없으면 실제 폴더에서 읽기만
+
+
+def pick_labels(env=None):
+    raw = (os.environ if env is None else env).get('LOLLOLFC_LABELS_DIR', '').strip()
+    if not raw:
+        return REAL_LABELS, False, None
+    p = Path(raw).resolve(); real = REAL_LABELS.resolve()
+    if p == real or real in p.parents or not (p / TEST_MARK).is_file():
+        return None, True, f'LOLLOLFC_LABELS_DIR는 {TEST_MARK} 표식이 있는 시험 폴더여야 합니다(실제 정답 폴더와 그 안은 안 됨).'
+    return p, True, None
+
+
+LABELS, TEST_FOLDER, LABELS_ERROR = pick_labels()
 MAX_BODY = 256 * 1024
 READABLE = re.compile(r'^(holdout(-v\d+)?\.json|frames/q[1-4]_f\d{6}\.jpg|det/q[1-4]_\d{6}\.json|(second/)?q[1-4]_\d{6}\.json)$')
 TYPES = {'.json': 'application/json; charset=utf-8', '.jpg': 'image/jpeg'}
@@ -87,14 +105,18 @@ def get(handler, head=False, folder=None):
     folder = folder or LABELS
     if not local_client(handler):
         handler.send_error(403); return
+    if folder is None:
+        _json(handler, 503, {'ok': False, 'error': LABELS_ERROR}, head); return
     path = unquote(urlsplit(handler.path).path)
     if path == '/api/labels/status':
         hp = holdout_path(folder)
-        _json(handler, 200, {'holdout': hp.name if hp.is_file() else None, 'saved': status(folder)}, head); return
+        _json(handler, 200, {'holdout': hp.name if hp.is_file() else None, 'saved': status(folder), 'test_folder': bool(TEST_FOLDER and folder != REAL_LABELS)}, head); return
     rel = path[len('/labels/'):]
     if not READABLE.match(rel):
         handler.send_error(404); return
     cand = (folder / rel).resolve()
+    if TEST_FOLDER and folder != REAL_LABELS and not cand.is_file() and READ_ONLY_FALLBACK.match(rel):
+        folder = REAL_LABELS; cand = (folder / rel).resolve()   # 그림·자동 검출은 실제 폴더에서 읽기만(정답 파일은 아님)
     if not cand.is_relative_to(folder.resolve()) or not cand.is_file():
         handler.send_error(404); return
     _send(handler, 200, cand.read_bytes(), TYPES[cand.suffix], head)
@@ -102,6 +124,8 @@ def get(handler, head=False, folder=None):
 
 def post(handler, folder=None):
     folder = folder or LABELS
+    if folder is None:
+        _json(handler, 503, {'ok': False, 'error': LABELS_ERROR}); return
     try:
         if not local_client(handler) or not same_origin(handler):
             _json(handler, 403, {'ok': False, 'error': '이 PC의 앱 화면에서만 저장할 수 있습니다.'}); return

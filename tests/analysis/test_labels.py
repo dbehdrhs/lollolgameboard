@@ -213,3 +213,20 @@ class ServerTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class LabelsFolderGuardTests(unittest.TestCase):
+    """#36 후속: 점검용 시험 정답 폴더는 TEST_LABELS 표식이 있어야 하고, 실제 정답 폴더와 그 안은 거절한다."""
+
+    def test_pick_labels(self):
+        import importlib, sys as _s
+        _s.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+        A = importlib.import_module('label_api')
+        self.assertEqual(A.pick_labels({})[:2], (A.REAL_LABELS, False))
+        self.assertIsNone(A.pick_labels({'LOLLOLFC_LABELS_DIR': str(A.REAL_LABELS)})[0])
+        self.assertIsNone(A.pick_labels({'LOLLOLFC_LABELS_DIR': str(A.REAL_LABELS / 'second')})[0])
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIsNone(A.pick_labels({'LOLLOLFC_LABELS_DIR': t})[0])        # 표식 없음
+            (Path(t) / A.TEST_MARK).write_text('test')
+            p, test, err = A.pick_labels({'LOLLOLFC_LABELS_DIR': t})
+            self.assertEqual((p, test, err), (Path(t).resolve(), True, None))
