@@ -38,7 +38,8 @@
   out.tab.hash = location.hash;
   ok(out.tab.first === 'skip-board', '3 첫 Tab이 건너뛰기');
   ok(out.tab.focusAfterSkip === 'pitch' && out.tab.pitchInView, '3 건너뛰기 → 작전판 초점');
-  ok(out.tab.defaultStops <= 21, `3 기본 Tab 정지 ${out.tab.defaultStops} > 21`);
+  const tabMax = 21 + ($('fullscreen') && !$('fullscreen').hidden ? 1 : 0);   // #38 AC: 전체 화면 단추가 늘면 조정(+1)
+  ok(out.tab.defaultStops <= tabMax, `3 기본 Tab 정지 ${out.tab.defaultStops} > ${tabMax}`);
   ok(out.tab.skipVisibleOnFocus, '3 초점 받은 건너뛰기 링크가 보임');
   $('view-2d').focus(); $('view-2d').dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', bubbles: true})); await sleep(300);
   out.tab.viewArrow = {focus: document.activeElement?.id, pressed3d: $('view-3d').getAttribute('aria-pressed'), t: +v.currentTime.toFixed(2)};

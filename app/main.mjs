@@ -5,6 +5,7 @@ import {createAutoOverlay} from './auto_overlay.mjs';
 import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_view.mjs';
 import {createPlayerOverlay} from './player_overlay.mjs';
 import {createTimeline} from './timeline.mjs';
+import {createMinimap} from './minimap.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #36 개발 모드: 주소 ?dev=1일 때만(저장하지 않음). 기본은 서비스 모드 — data-tier=dev 요소는 CSS로 숨기고 효과도 끈다.
@@ -178,6 +179,7 @@ function seekBy(delta){const duration=video.duration||videos.find(v=>v.quarter==
 function runShortcut(e){const shortcut=shortcutFor(e,{mode});if(!shortcut)return false;if(shortcut.preventDefault)e.preventDefault();
  if(shortcut.action==='toggle')togglePlay();else if(shortcut.action==='seek')seekBy(shortcut.delta);
  else if(shortcut.action==='setA')setAKey();else if(shortcut.action==='setB')setBKey();
+ else if(shortcut.action==='fullscreen')minimap?.toggle();else if(shortcut.action==='minimap'){if(minimap?.toggleMap?.())e.preventDefault();}
  else if(shortcut.action==='blocked')notice('작전 구상 모드에서는 기준 영상 시각이 고정됩니다. 영상 분석 모드에서 재생·이동하세요.');return true;}
 // 영상(브라우저 기본 컨트롤 포함)에 초점이 있으면 기본 컨트롤도 같은 키를 처리해 두 번 일어난다(Space 재생→정지, 화살표 이중 이동).
 // preventDefault만으로는 막히지 않으므로(#16 실측) capture 단계에서 먼저 처리하고 전파를 끊는다.
@@ -227,6 +229,8 @@ fieldView=createFieldView({video,pitch:$('pitch'),warnText:DEV?null:'위치는 �
  dimsForm:{render:d=>{const lab=fieldView?.doc()?.dims_label_ko;$('field-assumed').textContent=lab?`${lab}: 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 대략값(오차 안내 참고)`:`가정 치수(추정, 골대 폭 7.32m 기준): 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 실제 치수가 아님`;}}});
 // #34 영상 위 선수 표시(실험, 기본 꺼짐). 보정은 quarters[q].identityFixes(선택 필드)에 실행취소 가능하게 저장한다.
 let playerOverlay=null;try{playerOverlay=window.__playerOverlay=createPlayerOverlay({video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,getTeams:()=>project.teams,getFixes:q=>project.quarters[q]?.identityFixes||[],addFix:(q,fix)=>mutate(()=>{const Q=project.quarters[q];(Q.identityFixes||(Q.identityFixes=[])).push(fix);}),notice,onSelect:()=>fieldView?.refresh()});}catch(error){console.warn('선수 표시를 준비하지 못했습니다',error);}
+// #38 영상 전체 화면 + 미니맵(작전판 노드를 옮겨 그대로 씀)
+let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentElement,video,pitch:$('pitch'),fsBtn:$('fullscreen'),notice});}catch(error){console.warn('미니맵을 준비하지 못했습니다',error);}
 // #34 작전판 표식 선택(설계 3.1-3): 영상 위 선수 표시가 켜져 있으면 판의 사람 표식을 눌러 같은 선수를 고른다(다시 누르면 해제).
 // 수동 기록 배치·동선 그리기 중이거나 3D·작전 모드면 기존 판 동작 그대로. 표식이 작아(13px) 가장 가까운 표식을 반경 안에서 고른다.
 $('pitch').addEventListener('pointerdown',e=>{if(!$('player-overlay').checked||!playerOverlay||pending||arrowStart!==null||viewMode==='3d'||mode==='tactics'||e.target.closest('[data-uid]'))return;

@@ -137,6 +137,9 @@ foreach($w in @(__WIDTHS__)){
    }elseif($ev.kind -eq 'click'){
     foreach($t in @('mouseMoved','mousePressed','mouseReleased')){$p=@{type=$t;x=[double]$ev.x;y=[double]$ev.y;button='left';clickCount=1};if($t -eq 'mouseMoved'){$p.button='none';$p.clickCount=0}
      Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null}
+   }elseif($ev.kind -eq 'dblclick'){   # #38: 신뢰된 두 번 누르기(clickCount 1→2)
+    $p=@{type='mouseMoved';x=[double]$ev.x;y=[double]$ev.y;button='none'};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null
+    foreach($c in 1,2){foreach($t in 'mousePressed','mouseReleased'){$p=@{type=$t;x=[double]$ev.x;y=[double]$ev.y;button='left';clickCount=$c};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null}}
    }elseif($ev.kind -eq 'drag'){   # #33: 신뢰된 마우스 끌기 x,y → x2,y2 (steps번 나눠 이동)
     $n=[int]$ev.steps;if($n -lt 1){$n=8}
     $p=@{type='mouseMoved';x=[double]$ev.x;y=[double]$ev.y;button='none'};Cdp ('{"id":0,"method":"Input.dispatchMouseEvent","params":'+($p|ConvertTo-Json -Compress)+'}')|Out-Null

@@ -14,7 +14,7 @@ export function isEditableTarget(target){
 }
 
 // 반환값: null(관여하지 않음) 또는 {action,preventDefault}
-// action: 'toggle' | 'seek'(delta 포함) | 'setA' | 'setB'(#33) | 'blocked'(작전 모드) | 'ignore'(반복 Space 등, 기본동작만 막음)
+// action: 'toggle' | 'seek'(delta 포함) | 'setA' | 'setB'(#33) | 'fullscreen' | 'minimap'(#38) | 'blocked'(작전 모드) | 'ignore'(반복 Space 등, 기본동작만 막음)
 export function shortcutFor(event,{mode='analysis'}={}){
  if(!event||event.defaultPrevented)return null;
  if(event.isComposing||event.keyCode===229)return null;
@@ -37,6 +37,9 @@ export function shortcutFor(event,{mode='analysis'}={}){
   if(mode==='tactics')return {action:'blocked',preventDefault:true};
   return {action:key==='['?'setA':'setB',preventDefault:true};
  }
+ // #38 F = 영상+미니맵 전체 화면 들어가기/나가기, M = 전체 화면에서 미니맵 보이기/숨기기. 한글 자판(ㄹ·ㅡ)에서도 같은 자리 키(code)로 받는다
+ if(event.code==='KeyF'||key==='f'||key==='F'){if(event.repeat)return {action:'ignore',preventDefault:true};return {action:'fullscreen',preventDefault:true};}
+ if(event.code==='KeyM'||key==='m'||key==='M'){if(event.repeat)return {action:'ignore',preventDefault:true};return {action:'minimap',preventDefault:false};}
  return null;
 }
 

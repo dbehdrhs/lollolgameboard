@@ -65,3 +65,14 @@ test('#33: [ and ] set A and B; blocked in tactics mode; arrows on a role=slider
  assert.equal(shortcutFor(key('ArrowRight',{target:slider})),null);
  assert.equal(shortcutFor(key(' ',{target:slider})).action,'toggle');
 });
+
+test('#38 F toggles the video+minimap fullscreen (also with Korean layout), M toggles the minimap; inputs and modifiers are left alone',()=>{
+ assert.deepEqual(shortcutFor(key('f')),{action:'fullscreen',preventDefault:true});
+ assert.deepEqual(shortcutFor(key('ㄹ',{code:'KeyF'})),{action:'fullscreen',preventDefault:true});
+ assert.deepEqual(shortcutFor(key('f'),{mode:'tactics'}),{action:'fullscreen',preventDefault:true});
+ assert.deepEqual(shortcutFor(key('f',{repeat:true})),{action:'ignore',preventDefault:true});
+ assert.equal(shortcutFor(key('f',{target:el('INPUT')})),null);
+ assert.equal(shortcutFor(key('F',{shiftKey:true})),null);
+ assert.equal(shortcutFor(key('f',{ctrlKey:true})),null);
+ assert.deepEqual(shortcutFor(key('ㅡ',{code:'KeyM'})),{action:'minimap',preventDefault:false});
+});
