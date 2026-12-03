@@ -27,7 +27,7 @@ let project=freshProject(),videos=[],quarter=1,mode='analysis',viewMode='2d',vie
 const history=new History();
 function notice(message,error=false){$('notice').textContent=message;$('notice').classList.toggle('error',error);$('notice').setAttribute('role',error?'alert':'status');}
 function savedView(value){const source=value&&typeof value==='object'?value:{};const number=(key,fallback,min,max)=>typeof source[key]==='number'&&Number.isFinite(source[key])&&source[key]>=min&&source[key]<=max?source[key]:fallback;return {preset:['top','quarter','side','custom'].includes(source.preset)?source.preset:'quarter',tilt:number('tilt',52,0,88),yaw:number('yaw',-4,-180,180),zoom:number('zoom',.92,.65,1.2)};}
-async function loadVideos(){const response=await fetch('/api/videos');if(!response.ok)throw Error('영상 목록 요청 실패');videos=await response.json();if(!videos.length)throw Error('로컬 영상이 없습니다. YouTube 경로를 입력해 영상을 저장하세요.');$('quarter').replaceChildren(...videos.map(v=>new Option(`${v.quarter}Q · ${format(v.duration)}`,v.quarter)));}
+async function loadVideos(){const response=await fetch('/api/videos');if(!response.ok)throw Error('영상 목록 요청 실패');videos=await response.json();if(!videos.length)throw Error('로컬 영상이 없습니다. 파일 › 분석용 영상 가져오기를 보고 YouTube Studio에서 받은 영상을 video/에 넣어 주세요.');$('quarter').replaceChildren(...videos.map(v=>new Option(`${v.quarter}Q · ${format(v.duration)}`,v.quarter)));}
 function qdata(){return project.quarters[quarter];}
 function now(){return stamp(video.currentTime||0);}
 function tactic(){return qdata().tactics.find(t=>t.id===tacticId);}
@@ -219,6 +219,11 @@ let ytRetried=false,ytFailing=false;
 function ytFailed(e){if(!ytSel||ytFailing)return;ytFailing=true;setTimeout(()=>{ytFailing=false;},0);const t=video.currentTime||0;if(e?.code===5&&!ytRetried){ytRetried=true;ytMedia.reset();notice('YouTube 재생기 오류로 다시 시도합니다.');loadQuarter(ytSel.quarter??quarter,Number.isFinite(t)?t:0);return;}ytRetried=false;stopYouTube((e?.message||'YouTube 재생 오류')+' 로컬 파일로 돌아갑니다.');}
 function ytSource(q){if(!ytSel||!ytMedia)return null;if(ytSel.quarter==null)return ytSel;return linkForQuarter(project,q);}
 function renderYouTubeUi(){$('yt-stop').hidden=!ytSel;$('yt-video-note').hidden=!ytSel;$('yt-status').textContent=ytSel?`YouTube 재생 중 · ${ytSel.quarter?ytSel.quarter+'Q 분석 자료와 맞춤':'분석 자료 없음(작전판 자동 표시 꺼짐)'} · 링크 재생에서는 새 자동 분석을 하지 않습니다`:'';}
+// #41 리뷰·PM(12-03): 링크 재생 중 파일 메뉴를 열면 재생기를 멈추고 감춘다(visibility, 자리 유지). 닫으면 다시 보이고 자동 재생하지 않는다.
+// 메뉴가 열린 채 재생을 누르면(단축키 등) 먼저 메뉴를 닫아 재생기를 보인 뒤 재생한다(감춘 재생기는 YouTube가 재생하지 않을 수 있음). 재생기 앞에 메뉴가 그려지는 순간이 없게 한다
+{const fm=$('file-menu'),root=document.documentElement;const sync=()=>{const hide=!!(fm.open&&ytMedia?.active());if(hide&&!video.paused)video.pause();root.classList.toggle('yt-menu-open',hide);};
+fm.addEventListener('toggle',sync);fm.querySelector('summary').addEventListener('click',()=>{if(!fm.open&&ytMedia?.active()){root.classList.add('yt-menu-open');if(!video.paused)video.pause();}});
+const show=()=>{if(fm.open&&ytMedia?.active()){fm.open=false;root.classList.remove('yt-menu-open');}};const play0=video.play;video.play=function(...a){show();return play0.apply(this,a);};video.addEventListener('play',show);video.addEventListener('loadeddata',sync);}
 function playYouTube(){const text=$('yt-link').value,id=parseYouTubeId(text);if(!id){notice('YouTube 링크(또는 영상 ID 11자)를 확인해 주세요.',true);return;}
  const choice=$('yt-quarter').value,known=linkFor(project,id);let q=choice==='auto'?(known?.quarter??null):choice==='none'?null:Number(choice);
  if(q!=null&&(!known||known.quarter!==q))mutate(()=>{const links=(project.youtube?.links||[]).filter(l=>l.id!==id&&l.quarter!==q);links.push({id,quarter:q,offset:known?.id===id?known.offset:0});project.youtube={links};});

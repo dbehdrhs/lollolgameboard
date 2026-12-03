@@ -180,6 +180,13 @@ body:not([data-view="3d"]) .view3d-tools{display:none!important}
 body[data-mode=tactics] .details-grid{grid-template-columns:1fr}
 @media(pointer:coarse){.file-menu>summary,.fine-seek>summary,.board-fold>summary,.scene-fold>summary,.quarter-pick select{min-height:44px}}
 @media(max-width:480px){.file-menu-body{right:auto;left:0;min-width:0;width:min(320px,calc(100vw - 32px))}.header-actions{align-items:end}}
+/* #41: 390에서 메뉴가 왼쪽 154px에서 시작해 화면 밖(474px)으로 나가 페이지가 480px로 넓어지던 것. 좁은 화면은 화면 양옆 16px에 맞춘다(세로 위치는 그대로) */
+/* 900 이하에서 헤더는 static이라 z-index가 안 먹고(backdrop-filter로 쌓임 맥락만 생김) 뒤의 영상·타임라인이 메뉴를 덮었다. relative로 z-index 10을 살린다 */
+@media(max-width:900px){.app-header{position:relative}}
+/* 900 이하 전체: 메뉴는 화면 안(양옆 16px 안, 오른쪽 붙임, 최대 380px). 481–900에서 왼쪽으로 119–142px 잘리던 것(#41 리뷰) */
+@media(max-width:900px){.file-menu-body{position:fixed;right:16px;left:max(16px,calc(100vw - 396px));width:auto;min-width:0;max-height:calc(100dvh - 150px);overflow:auto}.file-menu-body .yt-form,.file-menu-body .vid-help{min-width:0;max-width:none}}
+/* #41 리뷰·PM: 링크 재생(#40) 중 파일 메뉴를 열면 재생기를 멈추고 감춘다(자리 유지). YouTube 정책상 재생기 앞에 아무것도 그리지 않는다 */
+html.yt-menu-open .video-wrap.yt-on .yt-holder{visibility:hidden}
 /* #25 4단계: 학습 검출기가 예측 영역 밖에서 새로 시작한 실측 공(굵은 주황 테두리) */
 .auto-marker.ball.ball-obs.ftnew,.legend-ball.obs.ftnew{box-shadow:0 0 0 3px rgba(255,170,40,.95)}
 /* #34 영상 위 선수 표시(실험, 기본 꺼짐): 링·캡슐·선택·보정 팝오버. 설계 docs/design/player-id.md */
@@ -412,4 +419,6 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 .video-wrap.yt-on .fs-bar [data-act=mm]{display:none}
 .yt-form{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #263842;min-width:min(320px,80vw)}
 .yt-form input,.yt-form select{width:100%}
+/* #41 B+D: 분석용 영상은 YouTube Studio 다운로드 안내(파일 메뉴, 접힘) */
+.vid-help{margin-top:8px;padding-top:8px;border-top:1px solid #263842;max-width:min(320px,80vw)}.app-header .vid-help>p{display:block;margin:6px 0 0}/* 좁은 화면의 '.app-header p{display:none}'(헤더 소개 숨김)에 안내 소개가 같이 숨던 것 */.vid-help summary{cursor:pointer;min-height:32px;display:flex;align-items:center}.vid-steps{margin:6px 0;padding-left:20px;font-size:12px;color:#c9d6db;word-break:keep-all;overflow-wrap:break-word}.vid-steps li{margin:3px 0}.vid-link{font-size:12px;color:#8fd3ff;overflow-wrap:anywhere}
 .yt-status{color:#ffe9a8;overflow-wrap:break-word;word-break:keep-all}.yt-note{color:#8fa4ad;font-size:12px;word-break:keep-all}
