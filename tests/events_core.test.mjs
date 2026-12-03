@@ -55,3 +55,15 @@ test('check page claims, result string and precision per type', () => {
   assert.deepEqual(p.pass, {o: 1, x: 1, q: 1, n: 3, precision: 0.5});
   assert.equal(p.shot.precision, 1);
 });
+
+test('#39 사용자 답 나: 공 뺏김은 개발 모드에서만, 원 자료는 그대로', () => {
+  const svc = E.viewDoc(doc), dev = E.viewDoc(doc, {dev: true});
+  assert.deepEqual(svc.events.map(e => e.type), ['pass']);
+  assert.equal(doc.events.length, 2);
+  assert.equal(dev, doc);
+  assert.deepEqual(svc.possession, doc.possession);
+  assert.equal(E.viewDoc(null), null);
+  assert.doesNotMatch(E.statusText(svc, 31), /뺏김/);
+  assert.match(E.statusText(dev, 31, {}, {dev: true}), /뺏김.*정확도 50%.*2판 개선 대상/);
+  assert.doesNotMatch(E.devDetail(doc.events[0]), /정확도/);
+});

@@ -302,6 +302,7 @@ try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
  onOpenNote:n=>{seek(n.t0);coachOverlay?.focus(n.id);},onDeleteNote:n=>deleteNote(n.id),onNoteSpan:(n,t1)=>{const d=video.duration||n.t1;if(t1>n.t0+0.5&&t1<=d&&t1-n.t0<=120)updateNote(n.id,x=>{x.t1=t1;});},noteFlag:n=>coachOverlay?.flagOf(n)??null, // #26 체크포인트(누르면 이동, 재생 상태는 그대로: #32 사용자 답 '8 유지')
  ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}],
  gameEvents:{toggle:$('game-events'),statusEl:$('event-status'),names:()=>({...DEFAULT_TEAM_NAMES,...(project.teams?.names||{})}),dev:DEV}});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);} // #39 경기 이벤트(실험, 기본 꺼짐)
+if(DEV){const n=$('game-events')?.nextSibling;if(n?.nodeType===3)n.textContent=n.textContent.replace('패스·','패스·뺏김(정확도 50%)·');} // #39 사용자 답 '나': 뺏김은 개발 모드만
 // #33 1회차 수정(PM 7330493376): 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
 // 390에서 재생 줄은 작전판 뒤라 막대와 915px 떨어졌다. 1440 배치는 그대로.
 const narrowMq=matchMedia('(max-width:480px)');

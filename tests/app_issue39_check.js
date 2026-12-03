@@ -38,6 +38,11 @@
   ok(/경기 이벤트\(실험\)/.test(out.on.expNote) || /경기 이벤트/.test(out.on.expNote), '2 실험 안내 한 줄');
   ok(out.on.tabStops === out.default.tabStops + 1, `2 켜면 Tab 정지 +1(${out.default.tabStops}→${out.on.tabStops})`);
   ok(out.on.rowH >= (out.coarse ? 28 : 18), '2 줄 높이');
+  // 2b. 사용자 답 '나'(12-03): 공 뺏김은 개발 모드에서만, 개발 모드에서는 정확도 안내. 토글 이름도 맞춤
+  const label = toggle.parentElement.textContent;
+  out.turnover = {types: out.on.types, label: label.trim(), title: marks().find(x => x.dataset.type === 'turnover')?.title || ''};
+  if (out.mode === 'dev') { ok(out.on.types.includes('turnover'), '2b 개발 모드는 뺏김 표식'); ok(/정확도 50%.*2판 개선 대상/.test(out.turnover.title), '2b 개발 모드 뺏김 정확도 안내'); ok(/뺏김/.test(label), '2b 개발 모드 토글 이름에 뺏김'); }
+  else { ok(!out.on.types.includes('turnover'), '2b 서비스 화면은 뺏김 표식 없음'); ok(!/뺏김/.test(label) && !/뺏김/.test(out.on.status), '2b 서비스 화면 글에 뺏김 없음'); }
 
   // 3. 표식 누르기 → 이벤트 1초 앞으로
   const m = marks().find(x => x._ev.t > 5) || marks()[0], r = row.getBoundingClientRect();

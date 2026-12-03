@@ -1,7 +1,8 @@
 // #39 경기 이벤트 1판(규칙 기반, 실험): events-qN.json(analysis/events.py)을 화면 글로 바꾸는 순수 함수. 규칙은 docs/research/events-39.md
 export const EVENT_KIND = {
   pass: {glyph: '●', name: '패스'},
-  turnover: {glyph: '✕', name: '공 뺏김'},
+  // #39 사용자 결정 '나'(12-03): 정확도 50%(E1 6/12)라 개발 모드(?dev=1)에서만 보인다. 자료에는 그대로 둔다
+  turnover: {glyph: '✕', name: '공 뺏김', devOnly: true, devNote: '정확도 50%(사용자 확인 6/12), 2판 개선 대상'},
   shot: {glyph: '▲', name: '슛 후보'},
 };
 export const DEFAULT_NAMES = {team1: '롤롤FC', team2: '상대'};
@@ -23,6 +24,13 @@ export function possessionAt(doc, t) {
   }
   return null;
 }
+// 화면에 쓸 자료: 서비스 모드에서는 devOnly 종류(공 뺏김)를 뺀다. 원 자료는 바꾸지 않는다
+export function viewDoc(doc, {dev = false} = {}) {
+  if (!doc || dev || !Array.isArray(doc.events)) return doc;
+  return {...doc, events: doc.events.filter(e => !EVENT_KIND[e.type]?.devOnly)};
+}
+// 개발 모드 표식·상태에 붙이는 근거 글(신뢰도·공 근거·종류 안내)
+export const devDetail = e => `신뢰도 ${e.conf} · 공 ${e.ball === 'obs' ? '실측' : '추정 포함'}${EVENT_KIND[e.type]?.devNote ? ` · ${EVENT_KIND[e.type].devNote}` : ''}`;
 // t 이전(같거나) within초 안의 마지막 이벤트
 export function lastEvent(doc, t, within = 8) {
   const ev = doc?.events || [];
@@ -52,7 +60,7 @@ export function statusText(doc, t, names = {}, {dev = false, format = mmss} = {}
   const parts = [`공 소유 ${p ? (p.team ? teamName(p.team, names) : '팀 모름') : '—'}`];
   if (e) parts.push(`최근 ${eventText(e, names, format)}`);
   parts.push(directionText(doc, names));
-  if (dev && e) parts.push(`신뢰도 ${e.conf} · 공 ${e.ball === 'obs' ? '실측' : '추정 포함'}`);
+  if (dev && e) parts.push(devDetail(e));
   if (dev && doc.params) parts.push(`r ${doc.params.r} m · v ${doc.params.v} m/s`);
   return parts.join(' · ');
 }

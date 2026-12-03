@@ -1,7 +1,7 @@
 // #33 경기 타임라인(영상 바로 아래): 장면 핀 · 메인 막대 · A–B 손잡이와 띠 · 기록 눈금 · 저장 구간 줄 · 자료 품질 줄 · 눈금 · 보기 단추.
 // 설계 docs/design/timeline.md 3절. 판단은 timeline_core.mjs, 상태(프로젝트·A–B)는 main.mjs가 가진다.
 import {layoutNotes} from './coach_core.mjs';
-import {EVENT_KIND, SEEK_LEAD, eventText, nextEvent, statusText} from './events_core.mjs';
+import {EVENT_KIND, SEEK_LEAD, devDetail, eventText, nextEvent, statusText, viewDoc} from './events_core.mjs';
 import {ZOOMS, DRAG_PX, KEY_STEP, KEY_FINE, RANGE_COLORS, rangeGlyph, tagLetter, viewWindow, followWindow, timeToX, xToTime,
   dragRange, moveEdge, shiftRange, clusterPins, layoutLanes, ticks, unknownSpans, mmss} from './timeline_core.mjs';
 
@@ -223,12 +223,12 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   }
   for (const b of ballTrackEls) b.el?.addEventListener('change', () => render());
 
-  // ---------- #39 경기 이벤트 줄: 소유 팀 띠 + 패스●·뺏김✕·슛▲ 표식. 누르면 그 1초 앞으로 ----------
+  // ---------- #39 경기 이벤트 줄: 소유 팀 띠 + 패스●·슛▲ 표식(뺏김✕은 개발 모드만). 누르면 그 1초 앞으로 ----------
   const evOn = () => !!gameEvents?.toggle?.checked;
   function evDoc(q) {
     if (!evDocs.has(q)) {
       evDocs.set(q, null);
-      fetch(base + `events-q${q}.json`).then(r => r.ok ? r.json() : false).then(d => { evDocs.set(q, d); render(); }).catch(() => evDocs.set(q, false));
+      fetch(base + `events-q${q}.json`).then(r => r.ok ? r.json() : false).then(d => { evDocs.set(q, d && viewDoc(d, {dev: !!gameEvents?.dev})); render(); }).catch(() => evDocs.set(q, false));
     }
     return evDocs.get(q);
   }
@@ -252,7 +252,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
       if (e.t < win.start || e.t > win.end) continue;
       const x = X(e.t); if (x - last < minGap) continue; last = x;
       const m = el('span', 'mtl-gev-mark', {'aria-hidden': 'true'}); m.dataset.type = e.type; m.dataset.team = e.team; m.textContent = EVENT_KIND[e.type].glyph;
-      m.style.left = x + 'px'; m.title = eventText(e, names, format) + (gameEvents.dev ? ` · 신뢰도 ${e.conf} · 공 ${e.ball === 'obs' ? '실측' : '추정 포함'}` : '');
+      m.style.left = x + 'px'; m.title = eventText(e, names, format) + (gameEvents.dev ? ` · ${devDetail(e)}` : '');
       m._ev = e; gev.append(m);
     }
   }
