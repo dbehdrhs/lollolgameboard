@@ -279,14 +279,15 @@ try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
  onRange:(r,{final,keyboard}={})=>{ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
  onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,
  onOpenNote:n=>{seek(n.t0);coachOverlay?.focus(n.id);},onDeleteNote:n=>deleteNote(n.id),onNoteSpan:(n,t1)=>{const d=video.duration||n.t1;if(t1>n.t0+0.5&&t1<=d&&t1-n.t0<=120)updateNote(n.id,x=>{x.t1=t1;});},noteFlag:n=>coachOverlay?.flagOf(n)??null, // #26 체크포인트(누르면 이동, 재생 상태는 그대로: #32 사용자 답 '8 유지')
- ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}]});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);}
+ ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}],
+ gameEvents:{toggle:$('game-events'),statusEl:$('event-status'),names:()=>({...DEFAULT_TEAM_NAMES,...(project.teams?.names||{})}),dev:DEV}});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);} // #39 경기 이벤트(실험, 기본 꺼짐)
 // #33 1회차 수정(PM 7330493376): 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
 // 390에서 재생 줄은 작전판 뒤라 막대와 915px 떨어졌다. 1440 배치는 그대로.
 const narrowMq=matchMedia('(max-width:480px)');
 function placeAbInfo(){const info=$('ab-info'),tl=$('match-timeline'),tr=document.querySelector('.video-panel .transport');if(narrowMq.matches){if(info.parentElement!==tl)tl.append(info);}else if(info.parentElement!==tr)tr.prepend(info);}
 placeAbInfo();narrowMq.addEventListener?.('change',placeAbInfo);
 // #36 실험 기능: 켜면 해당 화면 바로 위에 안내 한 줄(≤60자), 끄면 사라진다
-const EXP_NOTES=[['field-balltrack','board','공 추적(실험): 공중 공·가림 구간은 틀릴 수 있음'],['field-speed','board','속도·이동거리(실험): 추적이 끊기면 따로 셈 · 근사'],['team-guess','board','팀 추정(실험): 색이 애매한 선수를 가까운 팀으로 칠함(점선)'],['player-overlay','video','선수 표시(실험): 번호·포지션은 자동 추정이라 틀릴 수 있음']];
+const EXP_NOTES=[['game-events','video','경기 이벤트(실험): 공을 놓친 구간은 비고, 소유·패스는 틀릴 수 있음'],['field-balltrack','board','공 추적(실험): 공중 공·가림 구간은 틀릴 수 있음'],['field-speed','board','속도·이동거리(실험): 추적이 끊기면 따로 셈 · 근사'],['team-guess','board','팀 추정(실험): 색이 애매한 선수를 가까운 팀으로 칠함(점선)'],['player-overlay','video','선수 표시(실험): 번호·포지션은 자동 추정이라 틀릴 수 있음']];
 // #34 N3: 둘 이상 켜면 이름만 한 줄(설명은 title), 하나면 안내 한 줄 그대로
 function renderExpNotes(){for(const where of ['board','video']){const on=EXP_NOTES.filter(([id,w])=>w===where&&$(id)?.checked).map(x=>x[2]);const el=$('exp-note-'+where);el.textContent=on.length>1?'실험 켜짐: '+on.map(t=>t.split('(실험)')[0]).join(' · '):on.join('');el.title=on.length>1?on.join('\n'):'';el.hidden=!on.length;}}
 for(const [id] of EXP_NOTES)$(id)?.addEventListener('change',renderExpNotes);renderExpNotes();

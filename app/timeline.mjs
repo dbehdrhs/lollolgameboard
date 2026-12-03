@@ -1,6 +1,7 @@
 // #33 경기 타임라인(영상 바로 아래): 장면 핀 · 메인 막대 · A–B 손잡이와 띠 · 기록 눈금 · 저장 구간 줄 · 자료 품질 줄 · 눈금 · 보기 단추.
 // 설계 docs/design/timeline.md 3절. 판단은 timeline_core.mjs, 상태(프로젝트·A–B)는 main.mjs가 가진다.
 import {layoutNotes} from './coach_core.mjs';
+import {EVENT_KIND, SEEK_LEAD, eventText, nextEvent, statusText} from './events_core.mjs';
 import {ZOOMS, DRAG_PX, KEY_STEP, KEY_FINE, RANGE_COLORS, rangeGlyph, tagLetter, viewWindow, followWindow, timeToX, xToTime,
   dragRange, moveEdge, shiftRange, clusterPins, layoutLanes, ticks, unknownSpans, mmss} from './timeline_core.mjs';
 
@@ -8,7 +9,7 @@ const el = (tag, cls, attrs = {}) => { const e = document.createElement(tag); if
 
 // opts: root, format, get() → {duration, quarter, mode, scenes, frames, ranges, ab, fps}, onSeek(t), onRange(r, {final, keyboard, create}),
 //       onSave(), onClear(), onPlayRange(r), ballTrackEls: [{el, ft}], base
-export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null, noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/'}) {
+export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null, noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/', gameEvents = null}) {
   const coarse = () => matchMedia('(pointer:coarse)').matches;
   const q = s => root.querySelector(s);
   const track = q('.mtl-track'), bar = q('#timeline'), head = q('.mtl-head'), sel = q('.mtl-sel'), hA = q('[data-edge=a]'), hB = q('[data-edge=b]'),
@@ -16,6 +17,8 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     axis = q('.mtl-axis'), notesRow = q('.mtl-notes'), noteBand = q('.mtl-cp-band'), zoomBtns = [...root.querySelectorAll('[data-zoom]')], tip = q('.mtl-tip'), mini = q('.mtl-mini'), miniWin = q('.mtl-mini-win'), miniHead = q('.mtl-mini-head');
   let zoom = 'all', win = {start: 0, end: 0}, drag = null, tipTimer = 0, pop = null, lastKey = '';
   const qualityDocs = new Map();   // 'q|ft' → 불명 구간(불러오는 중 null)
+  // #39 경기 이벤트(실험, 기본 꺼짐): gameEvents = {toggle, statusEl, names(), dev}
+  const gev = q('.mtl-gev'), evDocs = new Map();   // 쿼터 → events-qN.json(불러오는 중 null, 없음 false)
 
   const zoomLen = () => ZOOMS.find(z => z.id === zoom).len;
   const width = () => track.clientWidth;
@@ -48,7 +51,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     mini.hidden = !zoomLen() || loading;
     bar.setAttribute('aria-valuemax', String(+(d || 0).toFixed(2)));
     bar.setAttribute('aria-disabled', String(loading || off));
-    renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderAxis(); renderAb(s); tick();
+    renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderGameEvents(s); renderAxis(); renderAb(s); tick();
     if (off) showTip('작전 중에는 기준 영상이 고정됩니다', 0); else if (loading) showTip('영상 불러오는 중', 0); else if (tip.textContent === '작전 중에는 기준 영상이 고정됩니다' || tip.textContent === '영상 불러오는 중') showTip('', 0);
   }
 
@@ -56,10 +59,11 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   function tick() {
     const s = get(), d = s.duration;
     if (!(d > 0)) return;
-    if (!drag && zoomLen()) { const nw = followWindow(win, s.time, d, zoomLen()); if (nw.start !== win.start) { win = nw; renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderAxis(); renderAb(s); } }
+    if (!drag && zoomLen()) { const nw = followWindow(win, s.time, d, zoomLen()); if (nw.start !== win.start) { win = nw; renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderGameEvents(s); renderAxis(); renderAb(s); } }
     const x = X(s.time);
     head.style.left = x + 'px'; head.hidden = s.time < win.start - 1e-6 || s.time > win.end + 1e-6;
     bar.setAttribute('aria-valuenow', String(+s.time.toFixed(2)));
+    renderGameStatus(s);
     bar.setAttribute('aria-valuetext', `${format(s.time)} / ${format(d)}`);
     if (zoomLen()) { miniWin.style.left = win.start / d * 100 + '%'; miniWin.style.width = (win.end - win.start) / d * 100 + '%'; miniHead.style.left = s.time / d * 100 + '%'; }
     for (const p of events.querySelectorAll('.mtl-pin')) p.classList.toggle('near', p._items.some(it => Math.abs(it.time - s.time) <= 0.5));
@@ -218,6 +222,61 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     }
   }
   for (const b of ballTrackEls) b.el?.addEventListener('change', () => render());
+
+  // ---------- #39 경기 이벤트 줄: 소유 팀 띠 + 패스●·뺏김✕·슛▲ 표식. 누르면 그 1초 앞으로 ----------
+  const evOn = () => !!gameEvents?.toggle?.checked;
+  function evDoc(q) {
+    if (!evDocs.has(q)) {
+      evDocs.set(q, null);
+      fetch(base + `events-q${q}.json`).then(r => r.ok ? r.json() : false).then(d => { evDocs.set(q, d); render(); }).catch(() => evDocs.set(q, false));
+    }
+    return evDocs.get(q);
+  }
+  function renderGameEvents(s) {
+    if (!gev) return;
+    const on = evOn() && s.duration > 0 && s.mode !== 'tactics';
+    gev.hidden = !on;
+    gev.querySelectorAll('i,.mtl-gev-mark').forEach(x => x.remove());
+    if (!on) return;
+    const doc = evDoc(s.quarter), names = gameEvents.names?.() || {};
+    gev.dataset.state = doc === null ? 'loading' : doc === false ? 'missing' : 'ready';
+    if (!doc) return;
+    for (const [t0, t1, team] of doc.possession) {
+      if (!team || t1 < win.start || t0 > win.end) continue;
+      const i = el('i', 'mtl-gev-poss'); i.dataset.team = team;
+      const x0 = X(Math.max(t0, win.start)), x1 = X(Math.min(t1, win.end)); i.style.left = x0 + 'px'; i.style.width = Math.max(1, x1 - x0) + 'px';
+      gev.append(i);
+    }
+    let last = -9; const minGap = zoomLen() ? 0 : 3;
+    for (const e of doc.events) {
+      if (e.t < win.start || e.t > win.end) continue;
+      const x = X(e.t); if (x - last < minGap) continue; last = x;
+      const m = el('span', 'mtl-gev-mark', {'aria-hidden': 'true'}); m.dataset.type = e.type; m.dataset.team = e.team; m.textContent = EVENT_KIND[e.type].glyph;
+      m.style.left = x + 'px'; m.title = eventText(e, names, format) + (gameEvents.dev ? ` · 신뢰도 ${e.conf} · 공 ${e.ball === 'obs' ? '실측' : '추정 포함'}` : '');
+      m._ev = e; gev.append(m);
+    }
+  }
+  function renderGameStatus(s) {
+    const st = gameEvents?.statusEl; if (!st) return;
+    const doc = evOn() && s.mode !== 'tactics' ? evDocs.get(s.quarter) : null;
+    st.hidden = !doc;
+    if (doc) { const text = statusText(doc, s.time, gameEvents.names?.() || {}, {dev: !!gameEvents.dev, format}); if (st.textContent !== text) st.textContent = text; }
+  }
+  const evSeek = e => { onSeek(Math.max(0, e.t - SEEK_LEAD)); showTip(eventText(e, gameEvents.names?.() || {}, format)); };
+  gev?.addEventListener('pointerdown', e => {   // 줄 어디를 눌러도 가장 가까운 표식(손가락 22px·마우스 10px 안)
+    const ms = [...gev.querySelectorAll('.mtl-gev-mark')]; if (!ms.length) return;
+    const r = gev.getBoundingClientRect(), x = e.clientX - r.left, lim = coarse() ? 22 : 10;
+    let best = null, bd = Infinity; for (const m of ms) { const d = Math.abs(parseFloat(m.style.left) - x); if (d < bd) { bd = d; best = m; } }
+    if (best && bd <= lim) { e.preventDefault(); evSeek(best._ev); }
+  });
+  gev?.addEventListener('keydown', e => {   // Tab 한 번 + 좌우 화살표로 이전·다음 이벤트
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+    e.preventDefault(); e.stopPropagation();
+    const s = get(), doc = evDocs.get(s.quarter); if (!doc) return;
+    const n = nextEvent(doc, s.time + (e.key === 'ArrowRight' ? SEEK_LEAD : SEEK_LEAD - 0.1), e.key === 'ArrowRight' ? 1 : -1);
+    if (n) evSeek(n); else showTip(e.key === 'ArrowRight' ? '다음 이벤트가 없습니다' : '이전 이벤트가 없습니다');
+  });
+  gameEvents?.toggle?.addEventListener('change', () => render());
 
   function renderAxis() {
     axis.replaceChildren();
