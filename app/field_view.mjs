@@ -372,6 +372,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     const key = `${!!bt}|${ballTrackFt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}|${getSelected?.() ?? ''}`;
     if (!force && key === lastKey) return;
     lastKey = key;
+    pitch.dataset.frame = frame;   // #40: 작전판이 지금 그린 원본 프레임(링크 재생 동기화 점검용)
     renderSpeedPanel(q);
     const got = enabled ? docFor(q, frame) : null, cur = got === GAP ? null : got;
     const f = cur ? frameOfField(cur, frame) : null;

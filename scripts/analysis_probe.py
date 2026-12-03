@@ -210,7 +210,7 @@ def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_p
             raise SystemExit(f'서버 준비 실패 server.poll()={server.poll()}')
         chrome = subprocess.Popen([CHROME, '--headless=new', '--enable-automation', f'--remote-debugging-port={cdp_port}', '--remote-allow-origins=*',
                                    f'--user-data-dir={profile_win}', '--no-first-run', '--no-default-browser-check', '--mute-audio',
-                                   '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1', 'about:blank'],
+                                   '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' + (YT_EXCLUDE if ALLOW_YOUTUBE else ''), 'about:blank'],
                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         proc = powershell(ps, timeout=900)
         if proc.returncode != 0:
@@ -292,6 +292,9 @@ def video_name(quarter):
     return next(v['name'] for v in inv if f' {quarter}Q ' in v['name'])
 
 
+# #40 YouTube 링크 재생 점검 전용(--allow-youtube): 재생에 필요한 YouTube 도메인만 이름 풀이를 허용한다. 기본은 모든 외부 차단 그대로
+ALLOW_YOUTUBE = False
+YT_EXCLUDE = ''.join(f', EXCLUDE {h}' for h in ('www.youtube.com', 'youtube.com', 'www.youtube-nocookie.com', '*.googlevideo.com', 'i.ytimg.com', 's.ytimg.com', 'yt3.ggpht.com', 'fonts.gstatic.com', 'www.gstatic.com', 'jnn-pa.googleapis.com'))
 ALLOWED = set()   # --allow-validation 1 일 때만 (300.0, 310.0) 추가(1Q–4Q detect). holdout은 어떤 옵션으로도 열지 않는다.
 
 
@@ -422,6 +425,7 @@ def main():
     ap.add_argument('--items', help='turfring: [{index, points:[[x,y,size]]}] JSON 파일')
     ap.add_argument('--out', help='turfring: 결과 JSON 경로')
     ap.add_argument('--cdp-port', type=int, default=CDP_PORT, help='appcheck: 다른 실행과 겹치지 않는 CDP 포트')
+    ap.add_argument('--allow-youtube', action='store_true', help='appcheck: #40 YouTube 재생 도메인만 외부 이름 풀이 허용(기본 차단)')
     ap.add_argument('--allow-validation', type=int, default=0, help='1 = 1Q–4Q validation [300,310) 처리 허용(detect, 독립 평가 산출 전용). holdout은 항상 금지')
     ap.add_argument('--check-script', default='tests/app_board_check.js', help='appcheck: 실행할 점검 식 파일')
     ap.add_argument('--check-arg', default='', help='appcheck: 점검 식의 __CHECK_ARG__ 자리에 넣을 JSON 값')
@@ -445,6 +449,8 @@ def main():
     ap.add_argument('--save-every', type=int, default=50, help='JPEG 저장 간격(프레임)')
     a = ap.parse_args()
     RUN_PORT[0] = a.server_port
+    global ALLOW_YOUTUBE
+    ALLOW_YOUTUBE = a.allow_youtube
     ALLOWED.update(validation_allowance(a.allow_validation, a.quarter, a.mode))
     if a.mode == 'appcheck':
         expr = ROOT / a.check_script

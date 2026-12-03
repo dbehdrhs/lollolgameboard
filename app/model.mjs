@@ -1,3 +1,4 @@
+import {validateYouTube} from './yt_core.mjs';
 export const VERSION = 1;
 export const MAX_INTERPOLATION_GAP = 2.5;
 export const clone = value => JSON.parse(JSON.stringify(value));
@@ -172,6 +173,7 @@ export function validateProject(raw, videos) {
   check(object(raw)&&raw.version===VERSION&&raw.match==='lollolfc-wons-2026-11-01'&&object(raw.quarters),'이 예제의 프로젝트 JSON이 아닙니다.');
   const project=freshProject();
   project.teams=teams(raw.teams);
+  if(raw.youtube!=null)project.youtube=validateYouTube(raw.youtube); // #40 YouTube 링크 ↔ 쿼터 대응(선택 필드, 하위 호환)
   project.field=freshField();
   if(raw.field!=null){check(object(raw.field),'구장 치수 형식이 잘못됐습니다.');for(const k of FIELD_KEYS){const v=raw.field[k];if(v!=null)project.field[k]=number(v,1,200,'구장 치수');}}
   check(Object.keys(raw.quarters).length===4,'쿼터 1–4 정보가 필요합니다.');

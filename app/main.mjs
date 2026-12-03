@@ -8,8 +8,12 @@ import {createTimeline} from './timeline.mjs';
 import {createCoachOverlay} from './coach_overlay.mjs';
 import {createMinimap} from './minimap.mjs';
 import {notesInRange} from './coach_core.mjs';
+import {createYouTubeMedia} from './yt_media.mjs';
+import {parseYouTubeId,parseStart,linkFor,linkForQuarter} from './yt_core.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 const $=id=>document.getElementById(id), video=$('video');
+// #40 YouTube 링크 재생: video 요소를 YouTube 재생기 덮개로(다른 모듈보다 먼저, 화면 갱신 콜백을 옮길 수 있게)
+let ytMedia=null,ytSel=null;try{ytMedia=window.__yt=createYouTubeMedia(video,{notice:(m,e)=>notice(m,e),onFail:e=>ytFailed(e)});}catch(error){console.warn('YouTube 재생을 준비하지 못했습니다',error);}
 // #36 개발 모드: 주소 ?dev=1일 때만(저장하지 않음). 기본은 서비스 모드 — data-tier=dev 요소는 CSS로 숨기고 효과도 끈다.
 const DEV=new URLSearchParams(location.search).get('dev')==='1';document.documentElement.dataset.mode=DEV?'dev':'service';
 if(!DEV)for(const id of ['player-boxes','field-balltrack-ft']){const el=document.getElementById(id);if(el)el.checked=false;}
@@ -55,7 +59,9 @@ function loadQuarter(q,time=0){
  quarter=Number(q);mode='analysis';tacticId='';selected='';pending=null;arrowStart=null;history.clear();clearSceneForm();ab=AB_EMPTY; // 쿼터를 바꾸면 이전 영상의 반복 구간 해제(#21)
  const item=videos.find(v=>v.quarter===quarter);if(!item)return;
  $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=DEV?`${item.width}×${item.height} · ${item.fps}fps`:`${quarter}Q · ${format(item.duration)}`;$('video-loading').hidden=false;
- video.src='/video/'+encodeURIComponent(item.name);video.load();
+ const yl=ytSource(quarter);
+ if(yl){$('video-name').textContent=`YouTube ${yl.id} · `+(yl.quarter?`${yl.quarter}Q 분석 자료와 맞춤`:'분석 자료 없음');$('video-info').textContent=`${quarter}Q · YouTube 링크`;ytMedia.useYouTube(yl.id,{offset:yl.offset||0}).then(()=>{ytRetried=false;}).catch(e=>{if(!ytMedia.active()||e.code!==undefined)ytFailed(e);});}
+ else{ytMedia?.useFile();video.src='/video/'+encodeURIComponent(item.name);video.load();}
  video.onloadedmetadata=()=>{video.currentTime=Math.max(0,Math.min(video.duration,time));video.playbackRate=Number($('speed').value);$('timeline').max=video.duration;$('time-input').max=video.duration;$('duration').textContent='/ '+format(video.duration);renderAll();;video.addEventListener('seeked',()=>{posReady=true;savePos(true);},{once:true})};
  renderAll();
 }
@@ -207,6 +213,21 @@ $('draw-arrow').onclick=()=>{pending=null;arrowStart='waiting';renderBoard();not
 $('delete-tactic').onclick=()=>{mutate(()=>{qdata().tactics=qdata().tactics.filter(t=>t.id!==tacticId);});tacticId='';setMode('analysis');};
 $('export').onclick=()=>{const blob=new Blob([JSON.stringify(project,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob),link=document.createElement('a');link.href=url;link.download='lollolfc-review.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000);notice('JSON 내보내기를 요청했습니다. 브라우저 다운로드를 확인하세요.');};
 $('import-trigger').onclick=()=>$('import').click();
+// #40 YouTube 링크로 보기(파일 메뉴). 쿼터를 고르면 그 쿼터 분석 자료(작전판·이벤트)를 같은 시각에 맞춰 보인다. 대응은 project.youtube.links(선택 필드)
+// 재생기 오류: 5(재생 오류)는 일시적인 일이 있어(점검 실측) 재생기를 새로 만들어 한 번 다시 시도, 그 밖은 로컬 파일로
+let ytRetried=false,ytFailing=false;
+function ytFailed(e){if(!ytSel||ytFailing)return;ytFailing=true;setTimeout(()=>{ytFailing=false;},0);const t=video.currentTime||0;if(e?.code===5&&!ytRetried){ytRetried=true;ytMedia.reset();notice('YouTube 재생기 오류로 다시 시도합니다.');loadQuarter(ytSel.quarter??quarter,Number.isFinite(t)?t:0);return;}ytRetried=false;stopYouTube((e?.message||'YouTube 재생 오류')+' 로컬 파일로 돌아갑니다.');}
+function ytSource(q){if(!ytSel||!ytMedia)return null;if(ytSel.quarter==null)return ytSel;return linkForQuarter(project,q);}
+function renderYouTubeUi(){$('yt-stop').hidden=!ytSel;$('yt-video-note').hidden=!ytSel;$('yt-status').textContent=ytSel?`YouTube 재생 중 · ${ytSel.quarter?ytSel.quarter+'Q 분석 자료와 맞춤':'분석 자료 없음(작전판 자동 표시 꺼짐)'} · 링크 재생에서는 새 자동 분석을 하지 않습니다`:'';}
+function playYouTube(){const text=$('yt-link').value,id=parseYouTubeId(text);if(!id){notice('YouTube 링크(또는 영상 ID 11자)를 확인해 주세요.',true);return;}
+ const choice=$('yt-quarter').value,known=linkFor(project,id);let q=choice==='auto'?(known?.quarter??null):choice==='none'?null:Number(choice);
+ if(q!=null&&(!known||known.quarter!==q))mutate(()=>{const links=(project.youtube?.links||[]).filter(l=>l.id!==id&&l.quarter!==q);links.push({id,quarter:q,offset:known?.id===id?known.offset:0});project.youtube={links};});
+ ytSel={id,quarter:q,offset:linkFor(project,id)?.offset??0};
+ if(q==null){$('auto-enabled').checked=false;$('auto-enabled').dispatchEvent(new Event('change'));if($('player-overlay').checked)$('player-overlay').click();}
+ $('yt-link').closest('details').open=false; // 좁은 화면에서 메뉴가 재생기와 겹치지 않게(reviewer) — 돌아가기는 영상 아래 단추
+ renderYouTubeUi();loadQuarter(q??quarter,parseStart(text));notice(q?`YouTube 링크를 ${q}Q 분석 자료와 맞춰 재생합니다.`:'YouTube 링크를 재생합니다. 이 영상과 맞는 분석 자료가 없어 작전판 자동 표시를 껐습니다. 쿼터를 고르면 맞춰집니다.');}
+function stopYouTube(error=''){if(!ytSel)return;const t=video.currentTime||0,wasUnlinked=ytSel.quarter==null;ytSel=null;renderYouTubeUi();if(wasUnlinked){$('auto-enabled').checked=true;$('auto-enabled').dispatchEvent(new Event('change'));}loadQuarter(quarter,Number.isFinite(t)?t:0);if(error){notice(error,true);$('yt-status').textContent=error;video.addEventListener('loadeddata',()=>notice(error,true),{once:true});}} // 오류 안내가 '영상 준비 완료'에 덮이지 않게
+$('yt-play').onclick=playYouTube;$('yt-stop').onclick=()=>stopYouTube();$('yt-back').onclick=()=>stopYouTube();$('yt-link').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();playYouTube();}});
 $('import').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;try{if(file.size>5*1024*1024)throw Error('JSON 파일은 5MB 이하여야 합니다.');const next=validateProject(JSON.parse(await file.text()),videos);if(!confirm('현재 브라우저의 모든 쿼터 기록을 이 파일로 교체할까요? 먼저 JSON으로 백업하는 것을 권합니다.'))return;history.push(project);project=next;storageBlocked=false;mode='analysis';tacticId='';selected='';clearSceneForm();storage();renderAll();notice('검증된 프로젝트 JSON을 불러왔습니다. 실행취소로 복원할 수 있습니다.');}catch(error){notice('불러오지 않았습니다: '+error.message,true);}finally{e.target.value='';}};
 $('youtube-download').onclick=async()=>{const url=$('youtube-url').value.trim();if(!url){notice('YouTube 영상 경로를 입력해 주세요.',true);return;}$('youtube-download').disabled=true;notice('YouTube 영상을 로컬에 저장하는 중입니다. 영상 길이에 따라 시간이 걸릴 수 있습니다.');try{const response=await fetch('/api/youtube',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});const result=await response.json();if(!response.ok||!result.ok)throw Error(result.error||'영상 저장에 실패했습니다.');await loadVideos();project=freshProject();quarter=1;mode='analysis';tacticId='';selected='';history.clear();loadQuarter(1,0);$('youtube-url').value='';notice('YouTube 영상을 로컬에 저장했습니다. 이제 영상 분석을 시작할 수 있습니다.');}catch(error){notice(error.message,true);}finally{$('youtube-download').disabled=false;}};
 async function start(){

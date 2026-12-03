@@ -395,3 +395,21 @@ html:not([data-mode=dev]) .pitch.field-on::before,html:not([data-mode=dev]) .pit
 .ev-status{order:7;margin:4px 0 0;font-size:13px;color:#d8e6ea;line-height:1.4;word-break:keep-all;overflow-wrap:break-word}
 .ev-status[hidden]{display:none}
 @media(pointer:coarse){.mtl-gev{height:30px}.mtl-gev-poss{top:22px;height:6px}.mtl-gev-mark{font-size:16px;line-height:20px}}
+/* #40 YouTube 링크 재생: 재생기는 영상 칸 맨 아래 층, video 요소는 투명하게 남아 누르기·두 번 누르기·겹침 좌표를 그대로 받는다 */
+.yt-holder{position:absolute;inset:0;z-index:0;background:#000;pointer-events:none}
+.yt-holder[hidden]{display:none}.yt-holder div{width:100%;height:100%}.yt-holder iframe{display:block;width:100%;height:100%;border:0}
+/* YouTube 임베드 정책(RMF): 재생기 앞에 어떤 시각 요소도 두지 않는다 → 영상 칸 안 겹침(선수 링·지시·재생 상태·미니맵·전체 화면 도구·보정)을 숨기고 재생기를 맨 위에 둔다 */
+.video-wrap.yt-on video{position:relative;z-index:1;opacity:0}
+.video-wrap.yt-on .yt-holder{z-index:2;pointer-events:auto}
+.video-wrap.yt-on{min-height:200px;min-width:200px}   /* RMF: 재생기 보이는 영역 200×200 이상(좁은 화면 16:9는 169px라 높인다) */
+.video-wrap.yt-on>:not(.yt-holder):not(video):not(#video-loading){display:none!important}
+html.yt-mode #coach-draw{display:none}
+.yt-video-note{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 0;font-size:13px;color:#ffe9a8;word-break:keep-all;overflow-wrap:break-word}.yt-video-note[hidden]{display:none}.yt-video-note span{flex:1 1 220px}
+html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
+/* 링크 재생 전체 화면: 끝내기 도구를 재생기 위(겹치지 않게)에 두고 재생기는 그 아래부터 */
+.video-wrap.yt-on.fs-on>.fs-bar:not(#yt-x){display:flex!important;top:8px}
+.video-wrap.yt-on.fs-on .yt-holder{top:56px}
+.video-wrap.yt-on .fs-bar [data-act=mm]{display:none}
+.yt-form{display:flex;flex-direction:column;gap:6px;margin-top:8px;padding-top:8px;border-top:1px solid #263842;min-width:min(320px,80vw)}
+.yt-form input,.yt-form select{width:100%}
+.yt-status{color:#ffe9a8;overflow-wrap:break-word;word-break:keep-all}.yt-note{color:#8fa4ad;font-size:12px;word-break:keep-all}
