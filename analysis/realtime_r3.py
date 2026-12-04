@@ -116,6 +116,97 @@ class PersonTracker:
             self.ended.remove(e)
 
 
+COLOR_W, COLOR_MIX, RELINK_COLOR = 4.0, 0.3, 0.15   # 2판(3.2절)
+
+
+def color_dist(a, b):
+    return math.dist(a, b) / (255 * math.sqrt(3))
+
+
+class PersonTrackerV2(PersonTracker):
+    """2판(3.2절): 짝 비용 = 거리 + 4 × 색 거리, 문턱 = min(1 + 1.5|v|Δt, 1.5 + 8Δt), 잇기는 색 거리 ≤ 0.15일 때만"""
+
+    def step(self, t, pts, colors):
+        for tr in self.tracks:
+            tr['pred'] = (tr['x'] + tr['vx'] * (t - tr['t']), tr['y'] + tr['vy'] * (t - tr['t']))
+
+        def cost(tr, p, c):
+            dt = t - tr['t']
+            gate = min(1.0 + 1.5 * math.hypot(tr['vx'], tr['vy']) * dt, GATE_M + GATE_V * dt)
+            d = math.dist(tr['pred'], p)
+            return d + COLOR_W * color_dist(tr['c'], c) if d <= gate else BIG
+        pairs = hungarian([[cost(tr, p, c) for p, c in zip(pts, colors)] for tr in self.tracks]) if self.tracks and pts else []
+        used = set()
+        for i, j in pairs:
+            tr, p = self.tracks[i], pts[j]
+            dt = t - tr['t']
+            if dt > 0:
+                tr['vx'] = VEL_MIX * (p[0] - tr['x']) / dt + (1 - VEL_MIX) * tr['vx']
+                tr['vy'] = VEL_MIX * (p[1] - tr['y']) / dt + (1 - VEL_MIX) * tr['vy']
+            tr['c'] = [COLOR_MIX * n + (1 - COLOR_MIX) * o for n, o in zip(colors[j], tr['c'])]
+            tr.update(x=p[0], y=p[1], t=t, hits=tr['hits'] + 1)
+            used.add(j)
+            if not tr['confirmed'] and tr['hits'] >= CONFIRM_HITS:
+                tr['confirmed'] = True
+                self.relink(tr, t)
+        alive = []
+        for tr in self.tracks:
+            if t - tr['t'] > LOST_S:
+                if tr['confirmed']:
+                    self.ended.append(tr)
+            else:
+                alive.append(tr)
+        self.tracks = alive
+        for j, p in enumerate(pts):
+            if j not in used:
+                self.tracks.append({'id': self.next_id, 'x': p[0], 'y': p[1], 'vx': 0.0, 'vy': 0.0, 't': t, 't0': t, 'hits': 1, 'confirmed': False, 'c': list(colors[j])})
+                self.next_id += 1
+        return [(tr['id'], tr['x'], tr['y']) for tr in self.tracks if tr['confirmed'] and tr['t'] == t]
+
+    def relink(self, tr, t):
+        cands = []
+        for e in self.ended:
+            gap = tr['t0'] - e['t']
+            if 0 < gap <= RELINK_S and color_dist(e['c'], tr['c']) <= RELINK_COLOR:
+                d = math.dist((e['x'], e['y']), (tr['x'], tr['y']))
+                if d <= RELINK_M and d / gap <= RELINK_V:
+                    cands.append((d, e))
+        cands.sort(key=lambda c: c[0])
+        if cands and (len(cands) == 1 or cands[1][0] - cands[0][0] >= RELINK_MARGIN):
+            e = cands[0][1]
+            tr['id'], tr['t0'] = e['id'], e['t0']
+            self.ended.remove(e)
+
+
+def offline_relinked(lo, hi):
+    """3.3절: 오프라인 추적 끊김을 실시간 1판 잇기 규칙 + 같은 팀 표시로 이은 키 대응 {원래 키: 이은 키}"""
+    p = json.loads((ROOT / 'app/auto-v5/players-q1.json').read_text(encoding='utf-8'))
+    gx, gy = p['columns'].index('ground_X_m'), p['columns'].index('ground_Y_m')
+    tracks = []
+    for tr in p['tracks']:
+        rows = [r for r in tr['s'] if lo <= r[0] <= hi and r[gx] is not None]
+        if rows:
+            tracks.append({'key': tr['key'], 'team': tr.get('team'), 't0': rows[0][0] / FPS, 't1': rows[-1][0] / FPS,
+                           'p0': (rows[0][gx], rows[0][gy]), 'p1': (rows[-1][gx], rows[-1][gy])})
+    tracks.sort(key=lambda x: x['t0'])
+    root, linked = {}, set()
+    for i, tr in enumerate(tracks):
+        root[tr['key']] = tr['key']
+        cands = []
+        for e in tracks[:i]:
+            gap = tr['t0'] - e['t1']
+            if e['key'] not in linked and 0 < gap <= RELINK_S and e['team'] == tr['team']:
+                d = math.dist(e['p1'], tr['p0'])
+                if d <= RELINK_M and d / gap <= RELINK_V:
+                    cands.append((d, e))
+        cands.sort(key=lambda c: c[0])
+        if cands and (len(cands) == 1 or cands[1][0] - cands[0][0] >= RELINK_MARGIN):
+            e = cands[0][1]
+            root[tr['key']] = root[e['key']]
+            linked.add(e['key'])
+    return root
+
+
 class BallFilter:
     """2 fps 관측의 온라인 물리 제약: 35 m/s 넘는 관측 버림, 관측 없으면 추정(반경 증가), 1초 넘으면 모름"""
 
@@ -155,20 +246,9 @@ def survive8(spans):
     return round(sum(1 for a, b in spans.values() if b - a >= 8.0) / len(spans), 3) if spans else None
 
 
-def run(path):
-    r1 = json.loads(json.loads(Path(path).read_text(encoding='utf-8'))['result']['result']['value'])
-    phase = next(p for p in r1['phases'] if p['iters'] and any('p' in it for it in p['iters']))
-    its = [it for it in phase['iters'] if 'p' in it]
-    cmp = json.loads(Path(path).with_name('compare.json').read_text(encoding='utf-8'))
-    delta = cmp['delta_s']
-    lo, hi = int((its[0]['pt'] + delta - 1) * FPS), int((its[-1]['pt'] + delta + 1) * FPS)
-    people, hs = offline_people(lo, hi)
-    import glob
-    head = json.loads(Path(sorted(glob.glob(str(ROOT / 'app/auto-v5/field-q1-*.json')))[0]).read_text(encoding='utf-8'))
-    ym, sh = head.get('y_map'), head.get('y_shift', 0.0)
-    balls = offline_ball(lo, hi, ym, sh)
-    pt, bf = PersonTracker(), BallFilter()
-    steps, cpu = [], []
+def track(its, delta, hs, tracker):
+    """기록을 시간 순서대로 넣어 사람·공을 인과 추적한다 → 걸음 목록, 걸음당 CPU(ms)"""
+    bf, steps, cpu = BallFilter(), [], []
     for it in its:
         ct = it['pt'] + delta
         f = int(round(ct * FPS))
@@ -180,16 +260,23 @@ def run(path):
         pts = [C.to_ground(Hi, (b[0] + b[2]) / 2, b[3]) for b in it['p']]
         obs = C.to_ground(Hi, it['b'][0], it['b'][1]) if it.get('b') else None
         t0 = time.perf_counter()
-        confirmed = pt.step(ct, pts)
+        confirmed = tracker.step(ct, pts, it['pc']) if isinstance(tracker, PersonTrackerV2) else tracker.step(ct, pts)
         ball = bf.step(ct, obs) if 'b' in it else None
         cpu.append((time.perf_counter() - t0) * 1000)
         steps.append({'ct': ct, 's': s, 'people': confirmed, 'ball': ball, 'lat': it['ms'] / 1000 - delta + cpu[-1] / 1000})
+    return steps, cpu
+
+
+def evaluate(steps, cpu, people, balls, next_id, keymap=None):
+    """0.4·0.5절 지표. keymap = 오프라인 키 대응(3.3절 이은 기준), 없으면 원래 키"""
+    km = keymap or {}
     minutes = (steps[-1]['ct'] - steps[0]['ct']) / 60
     matched = offl = mine = 0
     dists, last_match, switches, rt_spans, off_spans = [], {}, 0, {}, {}
     stable, cand, raw_switches, sw_alive, sw_gone = {}, {}, 0, 0, 0
     for st in steps:
-        O, R = people.get(st['s'], []), st['people']
+        O = [(km.get(o[0], o[0]), o[1], o[2]) for o in people.get(st['s'], [])]
+        R = st['people']
         offl += len(O)
         mine += len(R)
         pairs = hungarian([[math.dist((r[1], r[2]), (o[1], o[2])) if math.dist((r[1], r[2]), (o[1], o[2])) <= MATCH_M else BIG for o in O] for r in R]) if R and O else []
@@ -231,19 +318,45 @@ def run(path):
     off_known = [st for st in ball_steps if balls.get(st['s']) is not None]
     ball_d = [math.dist((st['ball']['x'], st['ball']['y']), balls[st['s']]) for st in shown if balls.get(st['s']) is not None]
     s8r, s8o = survive8(rt_spans), survive8(off_spans)
-    res = {'run': str(path), 'delta_s': delta, 'steps': len(steps), 'minutes': round(minutes, 2), 'content_s': [round(steps[0]['ct'], 1), round(steps[-1]['ct'], 1)],
-           'T1_match_rate': round(matched / offl, 3) if offl else None, 'precision': round(matched / mine, 3) if mine else None,
-           'T2_pos_m_median': C.med(dists), 'pos_m_p90': C.pct(dists, 0.9),
-           'T3_id_switch_per_min': round(switches / minutes, 2) if minutes else None, 'raw_switch_per_min_0_4': round(raw_switches / minutes, 2) if minutes else None,
-           'switch_old_offline_alive_per_min': round(sw_alive / minutes, 2) if minutes else None, 'switch_old_offline_gone_per_min': round(sw_gone / minutes, 2) if minutes else None,
-           'T4_survive8_ratio': round(s8r / s8o, 3) if s8r is not None and s8o else None, 'survive8_realtime': s8r, 'survive8_offline': s8o,
-           'tracks_realtime': len(rt_spans), 'tracks_offline': len(off_spans), 'relinked_ids': pt.next_id - 1 - len(rt_spans) if rt_spans else None,
-           'T5_cpu_ms_median': C.med(cpu), 'cpu_ms_p90': C.pct(cpu, 0.9),
-           'T6_latency_s_median': C.med([st['lat'] for st in steps]),
-           'T7_ball_jumps_per_min': round(jumps / minutes, 2) if minutes else None,
-           'ball_steps': len(ball_steps), 'ball_shown': round(len(shown) / len(ball_steps), 3) if ball_steps else None,
-           'ball_offline_shown': round(len(off_known) / len(ball_steps), 3) if ball_steps else None,
-           'ball_pos_m_median': C.med(ball_d)}
+    per = lambda n: round(n / minutes, 2) if minutes else None
+    return {'steps': len(steps), 'minutes': round(minutes, 2), 'content_s': [round(steps[0]['ct'], 1), round(steps[-1]['ct'], 1)],
+            'T1_match_rate': round(matched / offl, 3) if offl else None, 'precision': round(matched / mine, 3) if mine else None,
+            'T2_pos_m_median': C.med(dists), 'pos_m_p90': C.pct(dists, 0.9),
+            'T3_id_switch_per_min': per(switches), 'raw_switch_per_min_0_4': per(raw_switches),
+            'switch_old_offline_alive_per_min': per(sw_alive), 'switch_old_offline_gone_per_min': per(sw_gone),
+            'T4_survive8_ratio': round(s8r / s8o, 3) if s8r is not None and s8o else None, 'survive8_realtime': s8r, 'survive8_offline': s8o,
+            'tracks_realtime': len(rt_spans), 'tracks_offline': len(off_spans), 'relinked_ids': next_id - 1 - len(rt_spans) if rt_spans else None,
+            'T5_cpu_ms_median': C.med(cpu), 'cpu_ms_p90': C.pct(cpu, 0.9),
+            'T6_latency_s_median': C.med([st['lat'] for st in steps]),
+            'T7_ball_jumps_per_min': per(jumps),
+            'ball_steps': len(ball_steps), 'ball_shown': round(len(shown) / len(ball_steps), 3) if ball_steps else None,
+            'ball_offline_shown': round(len(off_known) / len(ball_steps), 3) if ball_steps else None,
+            'ball_pos_m_median': C.med(ball_d)}
+
+
+def run(path):
+    r1 = json.loads(json.loads(Path(path).read_text(encoding='utf-8'))['result']['result']['value'])
+    phase = next(p for p in r1['phases'] if p['iters'] and any('p' in it for it in p['iters']))
+    its = [it for it in phase['iters'] if 'p' in it]
+    cmp = json.loads(Path(path).with_name('compare.json').read_text(encoding='utf-8'))
+    delta = cmp['delta_s']
+    lo, hi = int((its[0]['pt'] + delta - 1) * FPS), int((its[-1]['pt'] + delta + 1) * FPS)
+    people, hs = offline_people(lo, hi)
+    import glob
+    head = json.loads(Path(sorted(glob.glob(str(ROOT / 'app/auto-v5/field-q1-*.json')))[0]).read_text(encoding='utf-8'))
+    ym, sh = head.get('y_map'), head.get('y_shift', 0.0)
+    balls = offline_ball(lo, hi, ym, sh)
+    t1 = PersonTracker()
+    steps, cpu = track(its, delta, hs, t1)
+    res = {'run': str(path), 'delta_s': delta, **evaluate(steps, cpu, people, balls, t1.next_id)}
+    if all('pc' in it for it in its):   # 2판(3절): 색 특징이 있는 기록
+        keymap = offline_relinked(lo, hi)
+        res['offline_relinked_keys'] = sum(1 for k, v in keymap.items() if k != v)
+        res['v1_vs_relinked'] = evaluate(steps, cpu, people, balls, t1.next_id, keymap)
+        t2 = PersonTrackerV2()
+        steps2, cpu2 = track(its, delta, hs, t2)
+        res['v2'] = evaluate(steps2, cpu2, people, balls, t2.next_id)
+        res['v2_vs_relinked'] = evaluate(steps2, cpu2, people, balls, t2.next_id, keymap)
     Path(path).with_name('r3.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps(res, ensure_ascii=False))
     return res

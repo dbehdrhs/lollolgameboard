@@ -50,6 +50,17 @@ async function detect(mode, size) {
 
 const persons = cands => cands.filter(c => c.raw_class === 'person' && c.score >= PERSON_MIN)
   .map(c => [...c.bbox_px.map(Math.round), Math.round(c.score * 100) / 100]);
+// #58 2판: 사람 상자 상체(가로 25–75%, 세로 20–50%) 평균 RGB. 숫자 3개만 남긴다
+function torsoColor(b) {
+  const w = b[2] - b[0], h = b[3] - b[1];
+  const x = Math.round(b[0] + 0.25 * w), y = Math.round(b[1] + 0.2 * h), cw = Math.max(1, Math.round(0.5 * w)), ch = Math.max(1, Math.round(0.3 * h));
+  const d = frameCtx.getImageData(x, y, cw, ch).data;
+  const sum = [0, 0, 0];
+  for (let i = 0; i < d.length; i += 4) { sum[0] += d[i]; sum[1] += d[i + 1]; sum[2] += d[i + 2]; }
+  const n = d.length / 4;
+  return sum.map(v => Math.round(v / n));
+}
+
 function ball(cands) {
   const b = cands.filter(c => c.raw_class === 'sports_ball' && c.score >= BALL_MIN && !core.ignoreRegionOf(c.bbox_px))
     .sort((a, b2) => b2.score - a.score)[0];
@@ -188,7 +199,7 @@ async function phase(spec, reader, video) {
     const rec = {tc: r1(startAt - t0), age: r1(startAt - got.at), pt: Math.round(playerT * 100) / 100};
     try {
       const t1 = now();
-      if (spec.person) { rec.p = persons(await detect('full', spec.person)); rec.pMs = r1(now() - t1); }
+      if (spec.person) { rec.p = persons(await detect('full', spec.person)); rec.pMs = r1(now() - t1); if (spec.color) rec.pc = rec.p.map(torsoColor); }
       const ballDue = spec.ballEveryMs ? startAt - lastBallAt >= spec.ballEveryMs : k % (spec.ballEvery || 1) === 0;
       if (spec.ball && ballDue) {
         lastBallAt = startAt;
@@ -224,7 +235,7 @@ async function phase(spec, reader, video) {
   return out;
 }
 
-// cfg = {phases: [{name, seconds, person?: 입력 크기, ball?: 'sq420'|'sq560'|'tile2x2', ballEvery? | ballEveryMs?, ballTrack?: true | 2, targetFps?}]}
+// cfg = {phases: [{name, seconds, person?: 입력 크기, ball?: 'sq420'|'sq560'|'tile2x2', ballEvery? | ballEveryMs?, ballTrack?: true | 2, color?: true, targetFps?}]}
 export async function run(cfg) {
   const report = {startedIso: new Date().toISOString(), cfg};
   const stream = self.__r1stream, yt = self.__yt, video = document.getElementById('video');
