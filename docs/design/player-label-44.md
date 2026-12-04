@@ -308,7 +308,7 @@
 | 1440 / 1366 일반 | 673 / 636 | 없음 | — | 통과 |
 | 390 | 362 | 없음 | — | 통과 |
 
-가림 훑기(r44c, 기본 '번호만', 보호 구간 제외, 결과 `scratchpad c44r3`):
+가림 훑기(`tests/app_issue44_scan_check.js`, 기본 '번호만', 보호 구간 제외). 원자료는 저장소에 남기지 않았다. 다시 재려면 `python3 scripts/analysis_probe.py appcheck --check-script tests/app_issue44_scan_check.js --check-arg '{"step":7,"fs":true}' --widths 1366 --height 768 --out <폴더>`:
 
 | 화면 | 간격 | 장면 | 배지 장면 | 다른 선수 20% 넘게 가림 | 다른 선수 최대 | 최대 면적 | 띠·배지끼리·영상 밖 |
 |---|---|---|---|---|---|---|---|

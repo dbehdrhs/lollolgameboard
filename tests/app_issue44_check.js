@@ -5,6 +5,7 @@
   // 키보드 초점은 신뢰된 키 입력이 있어야 :focus-visible이 된다. 프로브의 {__input}(CDP Input)으로 방향키를 보내고 __checkContinue로 이어 간다
   let gate, first; const keyed = new Promise(r => gate = r), firstP = new Promise(r => first = r);
   let result; window.__checkContinue = () => { gate(); return result; };
+  const contentW = r => Math.min(r.width, r.height * 1280 / 720);
   result = (async () => {
   const ARG = __CHECK_ARG__;
   const {$, sleep, makeWait, fails, ok} = __CHECK_LIB__;
@@ -66,15 +67,16 @@
     const vr = v.getBoundingClientRect(), k = Math.min(vr.width / 1280, vr.height / 720), band = vr.top + (vr.height - 720 * k) / 2 + 720 * k - 44;
     out.ac3inBand = !!ringR && ringR.top + ringR.height / 2 + 8 > band;
     ok(out.ac3.length >= 1 || out.ac3inBand, 'AC3 번호 배지 보임');
-    // 글자 크기 기대값은 지금 영상 너비의 labelScale(1920 전체 화면 = 12px, 900–1440 = 9px)
-    const sc = (await import('/app/player_core.mjs')).labelScale(vr.width); out.ac3expect = +sc.badgeFont.toFixed(2);
+    // 글자 크기 기대값은 사양(player-label-44.md 9.4)의 식으로 직접 계산한다: s = min(1.25, 영상 너비/1920), 배지 max(9, 12s), 캡슐 max(9, 16s)
+    // 영상 너비는 요소 너비가 아니라 검은 띠를 뺀 그림 너비다(전체 화면 흉내에서 요소가 더 넓다)
+    const s = Math.min(1.25, contentW(vr) / 1920), sc = {badgeFont: Math.max(9, 12 * s), capFont: Math.max(9, 16 * s)}; out.ac3expect = +sc.badgeFont.toFixed(2);
     for (const b of out.ac3) { ok(Math.abs(b.font - sc.badgeFont) < 0.05 && b.contrast >= 4.5, `AC3 배지 ${b.text} 글자 ${b.font}px 대비 ${b.contrast}`); ok(b.dist != null && b.dist <= b.limit, `AC3 배지 ${b.text} 링에서 ${b.dist} > ${b.limit}`); } }
-  // AC4: 선택하면 그 선수만 전체 캡슐(글자 = labelScale capFont, 1920 전체 화면 16px), 풀면 사라짐
+  // AC4: 선택하면 그 선수만 전체 캡슐(글자 = 사양 식 max(9, 16s), 1920 전체 화면 16px), 풀면 사라짐
   { const [q, t] = ARG.scenes[0]; await setQ(q); await seek(t);
     const rows = [...document.querySelectorAll('.pl-row')], row = rows.find(r => / [A-Z]{2}/.test(r.textContent)) || rows[0];
     row.click(); await sleep(250);
     const f1 = full(); out.ac4 = {selKey: row.dataset.key, full: f1.map(c => [c.dataset.key, c.textContent, getComputedStyle(c).fontSize])};
-    ok(f1.length === 1 && f1[0].dataset.key === row.dataset.key && Math.abs(parseFloat(getComputedStyle(f1[0]).fontSize) - (await import('/app/player_core.mjs')).labelScale(v.getBoundingClientRect().width).capFont) < 0.05, 'AC4 선택한 선수만 전체 캡슐 ' + JSON.stringify(out.ac4.full));
+    ok(f1.length === 1 && f1[0].dataset.key === row.dataset.key && Math.abs(parseFloat(getComputedStyle(f1[0]).fontSize) - Math.max(9, 16 * Math.min(1.25, contentW(v.getBoundingClientRect()) / 1920))) < 0.05, 'AC4 선택한 선수만 전체 캡슐 ' + JSON.stringify(out.ac4.full));
     // AC5: 마우스 올림(다른 선수) → 100ms 안에 그 선수 전체 캡슐, 동시 최대 2개, 벗어나면 사라짐
     const infoKey = rows.find(r => r !== row && / [A-Z]{2}|\d/.test(r.textContent.split('·')[0]))?.dataset.key;   // 390은 정보 없는 '?' 캡슐을 그리지 않으므로 번호·포지션이 있는 선수
     const other = document.querySelector(`.pl-hit[data-key="${infoKey}"]`) || [...document.querySelectorAll('.pl-hit')].find(h => h.dataset.key !== row.dataset.key);
