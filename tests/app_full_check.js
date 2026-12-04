@@ -1,9 +1,9 @@
 // 1Q 전체 자동 데이터 점검: 여러 시각에서 마커·시야·상태, 마지막 시각에서 멈춘 화면을 캡처한다.
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth, times: []};
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait} = __CHECK_LIB__;
+  const v = $('video'), out = {width: innerWidth, times: []};
+  const wait = makeWait(400);
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video');
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   if (ARG.quarter) {   // 쿼터 영상 전환(선택 상자 텍스트가 'NQ'로 시작)

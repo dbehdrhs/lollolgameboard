@@ -2,9 +2,8 @@
 // __CHECK_ARG__ = {q: 1, t: 179}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, wait} = __CHECK_LIB__;
+  const v = $('video');
   const R = e => { const r = e.getBoundingClientRect(); return {x: r.left, y: r.top, w: r.width, h: r.height}; };
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(500);

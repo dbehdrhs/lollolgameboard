@@ -3,9 +3,8 @@
 // 단계형: {__input:[...]}로 신뢰 클릭(수동 배치)을 보낸다.
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, wait} = __CHECK_LIB__;
+  const v = $('video');
   const R = el => { if (!el) return null; const r = el.getBoundingClientRect(); return {x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height), b: Math.round(r.bottom), r: Math.round(r.right)}; };
   const vis = el => { if (!el || el.closest('[hidden]')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const out = {width: innerWidth, height: innerHeight, coarse: matchMedia('(pointer:coarse)').matches};

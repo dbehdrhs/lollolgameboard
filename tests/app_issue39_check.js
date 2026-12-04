@@ -3,14 +3,10 @@
 // __CHECK_ARG__ = {q: 1, t: 30}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
-  const vis = el => { if (!el || el.closest('[hidden]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, wait, vis, fails, ok, external} = __CHECK_LIB__;
+  const v = $('video');
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches, mode: document.documentElement.dataset.mode};
   const fetched = () => performance.getEntriesByType('resource').map(e => e.name).filter(n => /events-q\d\.json/.test(n));
-  const external = () => performance.getEntriesByType('resource').map(e => e.name).filter(n => !n.startsWith(location.origin));
   const tabStops = () => { const a = []; const all = [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')].filter(el => el.tabIndex >= 0 && !el.disabled && vis(el) && el.id !== 'video' && !el.closest('#tokens') && !el.closest('[inert]')); for (const el of all) a.push(el.id || el.className || el.tagName); return a; };
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
   const sel = $('quarter'), opt = [...sel.options].find(o => o.textContent.trim().startsWith(ARG.q + 'Q'));

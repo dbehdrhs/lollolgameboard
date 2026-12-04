@@ -1,9 +1,9 @@
 // #17 카메라 각도(시야 부채꼴) 확인: 실제 앱에서 경기장 좌표를 켜고 시야 다각형이 꼬이지 않는지, 부채꼴 두 선이 카메라에서 먼 쪽으로 곧게 뻗는지 본다.
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth, cases: []};
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait} = __CHECK_LIB__;
+  const v = $('video'), out = {width: innerWidth, cases: []};
+  const wait = makeWait(400);
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video');
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };

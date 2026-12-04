@@ -4,10 +4,8 @@
 //       390 터치는 --widths 390 --mobile --height 844
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
-  const vis = el => { if (!el || el.closest('[hidden]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const {$, sleep, wait, vis} = __CHECK_LIB__;
+  const v = $('video');
   const inView = el => { const r = el.getBoundingClientRect(); const h = Math.max(0, Math.min(innerHeight, r.bottom) - Math.max(0, r.top)); return +(h / Math.max(1, r.height)).toFixed(2); };
   const box = el => { const r = el.getBoundingClientRect(); return {x: +r.left.toFixed(1), y: +r.top.toFixed(1), w: +r.width.toFixed(1), h: +r.height.toFixed(1)}; };
   const TL = () => window.__timeline;

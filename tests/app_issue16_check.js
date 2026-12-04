@@ -2,9 +2,9 @@
 // 기본 컨트롤 조작(직접 currentTime/playbackRate 변경, 재생 버튼 클릭)에 앱 시각·배속·재생 버튼이 따라가는지 본다.
 // 단계형: {__input:[...]}를 돌려주면 러너가 CDP Input으로 실제 입력을 보내고 window.__checkContinue()를 부른다.
 (async () => {
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait} = __CHECK_LIB__;
+  const v = $('video');
+  const wait = makeWait(400);
   const out = {width: innerWidth, steps: []};
   const ev = {play: 0, pause: 0, seeked: 0};
   for (const k of Object.keys(ev)) v.addEventListener(k, () => ev[k]++);

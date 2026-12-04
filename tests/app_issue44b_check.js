@@ -7,15 +7,12 @@
 // E 기본 조작 수·가로 넘침·외부 요청.
 (async () => { try { return await (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, makeWait, fails, ok, visLive: vis, tabStops} = __CHECK_LIB__;
+  const v = $('video');
+  const wait = makeWait(600, true);
   for (const k of ['lollolfc.playerLabels', 'lollolfc.overlayTargets', 'lollolfc.showReferee']) try { localStorage.removeItem(k); } catch {}
   const P = await import('/app/player_core.mjs'), FV = await import('/app/field_view.mjs');
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
-  const vis = el => { if (!el || el.closest('[hidden]') || el.closest('[data-feat-off]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const tabStops = () => [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')].filter(el => el.tabIndex >= 0 && !el.disabled && vis(el) && el.id !== 'video' && !el.closest('#tokens') && !el.closest('[inert]')).length;
   const out = {width: innerWidth, height: innerHeight, tab0: tabStops()};
   const setQ = async q => { if ($('quarter').value !== String(q)) { $('quarter').value = String(q); $('quarter').dispatchEvent(new Event('change')); await wait(() => v.readyState >= 2, 'q'); await sleep(900); } };
   const seek = async t => { v.currentTime = t; await wait(() => Math.abs(v.currentTime - t) < .05 && !v.seeking && v.readyState >= 2, 'seek ' + t); await sleep(450); };

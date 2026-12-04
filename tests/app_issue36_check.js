@@ -3,10 +3,8 @@
 // __CHECK_ARG__ = {q: 1, t: 30}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
-  const vis = el => { if (!el || el.closest('[hidden]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
+  const {$, sleep, wait, vis} = __CHECK_LIB__;
+  const v = $('video');
   const CTL = 'button, select, input, a[href], summary, [role=button], [role=slider]';
   const ctl = () => [...document.querySelectorAll(CTL)].filter(el => el.id !== 'video' && !el.closest('#tokens') && vis(el));
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches, mode: document.documentElement.dataset.mode, query: location.search};

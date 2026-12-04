@@ -3,15 +3,11 @@
 // __CHECK_ARG__ = {"feature":"coach-notes","expect":"hidden"}   feature: coach-notes(#26) | game-events(#39) | youtube-link(#40) | ab-repeat | fullscreen-minimap ...
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
-  const vis = el => { if (!el || el.closest('[hidden]') || el.closest('[data-feat-off]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, makeWait, visLive: vis, fails, ok, tabStops, external} = __CHECK_LIB__;
+  const v = $('video');
+  const wait = makeWait(600, true);
   const F = ARG.feature, E = ARG.expect, gate = window.__features;
   const out = {width: innerWidth, feature: F, expect: E, url: location.search};
-  const tabStops = () => [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')].filter(el => el.tabIndex >= 0 && !el.disabled && vis(el) && el.id !== 'video' && !el.closest('#tokens') && !el.closest('[inert]')).length;
-  const external = () => performance.getEntriesByType('resource').map(e => e.name).filter(n => !n.startsWith(location.origin));
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
   out.state = gate.state(F); out.on = gate.on(F); out.problems = gate.rel.problems; out.devConfig = gate.rel.devConfig;
   ok(out.state === E, `0 상태 ${out.state} ≠ ${E}`);

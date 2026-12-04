@@ -3,9 +3,8 @@
 // __CHECK_ARG__ = {scenes: [[1,179],[1,146],[3,183]], susScene: [3,181]}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, wait} = __CHECK_LIB__;
+  const v = $('video');
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches, scenes: []};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(400);
   const toQ = async q => { const sel = $('quarter'), opt = [...sel.options].find(o => o.textContent.trim().startsWith(q + 'Q')); if (sel.value === opt.value) return; const s0 = v.currentSrc; sel.value = opt.value; sel.dispatchEvent(new Event('change')); await wait(() => v.currentSrc !== s0 && v.readyState >= 2, 'q'); await sleep(500); };

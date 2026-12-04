@@ -5,8 +5,8 @@
   const ARG = __CHECK_ARG__ || {};
   { const st = await fetch('/api/labels/status', {cache: 'no-store'}).then(r => r.ok ? r.json() : null).catch(() => null);
     if (!st || st.test_folder !== true) return {aborted: true, reason: '시험 정답 폴더가 아님(appcheck --labels-test로 실행). 실제 정답에 쓰지 않으려고 멈춤', status: st ? {test_folder: st.test_folder, saved: (st.saved || []).length} : null}; }
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
+  const {sleep, makeWait} = __CHECK_LIB__;
+  const wait = makeWait(400, true);
   const out = {};
   const old = document.getElementById('lb-check'); if (old) old.remove();
   const fr = Object.assign(document.createElement('iframe'), {id: 'lb-check', src: '/app/dev/label.html'});

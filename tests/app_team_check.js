@@ -1,9 +1,9 @@
 // 팀 색(자동 추정)·우리 팀 지정·추적 번호 단위 수동 지정·실행취소를 실제 앱에서 확인한다(임시 프로필, 사용자 저장자료와 무관).
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth, times: []};
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait} = __CHECK_LIB__;
+  const v = $('video'), out = {width: innerWidth, times: []};
+  const wait = makeWait(400);
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video');
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };

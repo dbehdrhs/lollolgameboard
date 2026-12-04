@@ -5,10 +5,9 @@
 //   휴대폰: --mobile --widths 390 --height 844 (터치 끌기), 가로: --mobile --widths 844 --height 390. {"shot":true}면 전체 화면 상태로 끝낸다(화면 사진용)
 (async () => {
   const ARG = __CHECK_ARG__ || {};
-  const $ = id => document.getElementById(id), v = $('video'), wrap = v.parentElement;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, makeWait, fails, ok} = __CHECK_LIB__;
+  const v = $('video'), wrap = v.parentElement;
+  const wait = makeWait(400, true);
   const touch = matchMedia('(pointer:coarse)').matches;
   const key = (k, code, vk, extra = {}) => ({kind: 'key', key: k, code, vk, ...extra});
   const r1 = x => Math.round(x * 10) / 10;

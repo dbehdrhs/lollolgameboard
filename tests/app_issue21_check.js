@@ -4,9 +4,8 @@
 // 이어서 Space 단축키 일시정지·재개, 0.5×·2× 배속, 반복 끄면 B 통과, B=영상 끝, B ≤ A 거절, 쿼터 전환 해제를 본다.
 // 단계형: {__input:[...]}를 돌려주면 러너가 CDP Input으로 신뢰된 키를 보내고 window.__checkContinue()를 부른다.
 (async () => {
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, wait} = __CHECK_LIB__;
+  const v = $('video');
   const out = {width: innerWidth, rvfc: typeof v.requestVideoFrameCallback === 'function', wraps: [], checks: {}};
   const seekApp = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); await sleep(250); };
   const status = () => $('ab-status').textContent;

@@ -1,9 +1,8 @@
 // #39 사용자 확인 페이지(/app/dev/events-check.html) 점검: 같은 출처 iframe으로 열어 항목 40개·장면 재생(−3초)·판정·결과 문자열·저장·외부 요청 0.
 // __CHECK_ARG__ = {}
 (async () => {
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {sleep, makeWait, fails, ok} = __CHECK_LIB__;
+  const wait = makeWait(600, true);
   document.body.innerHTML = ''; document.body.style.margin = '0';
   const f = document.createElement('iframe'); f.style.cssText = `border:0;width:${innerWidth}px;height:${innerHeight}px`; f.src = '/app/dev/events-check.html'; document.body.append(f);
   await wait(() => f.contentDocument?.querySelectorAll('.card').length > 0, 'cards');

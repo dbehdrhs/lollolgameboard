@@ -4,10 +4,9 @@
 // 4 보정 의심 장면 안내, 5 링크 재생(YouTube)에서는 쓰지 않음, 6 기본 조작·가로 넘침·외부 요청.
 (async () => { const OUT = {}; try { return await (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, makeWait, fails, ok, visLive: vis, tabStops} = __CHECK_LIB__;
+  const v = $('video');
+  const wait = makeWait(600, true);
   const out = {width: innerWidth, cw: document.documentElement.clientWidth};
   if (ARG.service) {   // 서비스 화면: 요소·단축키(없음)·자료 받기 0
     await sleep(1500); const box = $('topview-video'), lab = box?.closest('label');
@@ -18,8 +17,6 @@
   }
   const T = await import('/app/topview_core.mjs');
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
-  const vis = el => { if (!el || el.closest('[hidden]') || el.closest('[data-feat-off]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const tabStops = () => [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')].filter(el => el.tabIndex >= 0 && !el.disabled && vis(el) && el.id !== 'video' && !el.closest('#tokens') && !el.closest('[inert]')).length;
   out.tab0 = tabStops();
   const tv = window.__topview, layer = document.querySelector('.tv-layer'), canvas = document.querySelector('.tv-canvas');
   out.supported = tv?.supported; ok(tv && tv.supported, '0 WebGL 지원');

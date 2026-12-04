@@ -2,14 +2,9 @@
 // 링크 재생(#40) 안내와 같은 자리, 자동 저장(yt-dlp)은 개발 모드에만 '약관상 권하지 않음'과 함께. 기본 화면 Tab 정지는 그대로.
 // 서비스: --app-query 없이. 개발: --app-query dev=1. 폭: 1440·900·844 가로(--mobile --height 390)·390. 링크 재생 중 메뉴는 app_issue41_yt_check.js. __CHECK_ARG__ = {}
 (async () => {
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
-  const vis = el => { if (!el || el.closest('[hidden]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, wait, vis, fails, ok, external, tabStops} = __CHECK_LIB__;
+  const v = $('video');
   const out = {width: innerWidth, mode: document.documentElement.dataset.mode};
-  const external = () => performance.getEntriesByType('resource').map(e => e.name).filter(n => !n.startsWith(location.origin));
-  const tabStops = () => [...document.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex]')].filter(el => el.tabIndex >= 0 && !el.disabled && vis(el) && el.id !== 'video' && !el.closest('#tokens') && !el.closest('[inert]')).length;
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
   const menu = $('file-menu'), help = $('vid-help');
 

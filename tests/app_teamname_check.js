@@ -2,8 +2,8 @@
 (async () => {
   const ARG = __CHECK_ARG__ || {};
   const KEY = 'lollolfc-local-mvp-v1', T = ARG.t || 179;
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
+  const {sleep, makeWait} = __CHECK_LIB__;
+  const wait = makeWait(600, true);
   const M = await import('/app/model.mjs');
   const states = {
     default: null,

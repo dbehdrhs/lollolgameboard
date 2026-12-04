@@ -1,9 +1,9 @@
 // 속도·이동거리 옵션(기본 꺼짐)을 실제 앱에서 확인한다(임시 프로필).
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth};
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait} = __CHECK_LIB__;
+  const v = $('video'), out = {width: innerWidth};
+  const wait = makeWait(400);
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video');
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   out.defaultOff = !$('field-speed').checked && $('speed-panel').hidden;

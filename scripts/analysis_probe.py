@@ -471,11 +471,16 @@ def main():
     ALLOWED.update(validation_allowance(a.allow_validation, a.quarter, a.mode))
     if a.mode == 'appcheck':
         expr = ROOT / a.check_script
-        if a.check_arg:
-            json.loads(a.check_arg)
+        text = expr.read_text(encoding='utf-8')
+        if a.check_arg or '__CHECK_LIB__' in text:
+            if a.check_arg:
+                json.loads(a.check_arg)
+                text = text.replace('__CHECK_ARG__', a.check_arg)
+            # 점검 공통 도우미(tests/check_lib.js, #49)를 식으로 넣는다
+            text = text.replace('__CHECK_LIB__', (ROOT / 'tests' / 'check_lib.js').read_text(encoding='utf-8').strip())
             Path(a.out).mkdir(parents=True, exist_ok=True)
             gen = Path(a.out).resolve() / 'check-expr.js'
-            gen.write_text(expr.read_text(encoding='utf-8').replace('__CHECK_ARG__', a.check_arg), encoding='utf-8')
+            gen.write_text(text, encoding='utf-8')
             expr = gen
         log = run_app_check(expr, Path(a.out).resolve(), widths=tuple(int(w) for w in a.widths.split(',')), cdp_port=a.cdp_port, app_port=a.app_port, mobile=a.mobile, height=a.height, app_query=a.app_query, labels_test=a.labels_test, release=release_query(a.release, a.rel))
         print(json.dumps(log, ensure_ascii=False))

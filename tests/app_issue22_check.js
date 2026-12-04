@@ -2,9 +2,9 @@
 // __CHECK_ARG__ = {cases: [{name, q, t, expect: 'obs'|'est'|'unknown'}]}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth, cases: []};
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 400) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait} = __CHECK_LIB__;
+  const v = $('video'), out = {width: innerWidth, cases: []};
+  const wait = makeWait(400);
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video');
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };

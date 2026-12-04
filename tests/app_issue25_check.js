@@ -3,9 +3,8 @@
 // __CHECK_ARG__ = {q: 3, scenes: [50, 96, 168, 978, 1072, 1252], len: 8, step: 1}  (4단계: 영역 밖 새 관측 시각을 장면에 더해 굵은 테두리(ftnew)도 본다)
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video'), out = {width: innerWidth};
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, wait, seek} = __CHECK_LIB__;
+  const v = $('video'), out = {width: innerWidth};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video');
   if ($('view-3d').getAttribute('aria-pressed') === 'true') { $('view-2d').click(); await sleep(200); }
   const fetched = () => performance.getEntriesByType('resource').map(e => e.name.split('/').pop()).filter(n => n.startsWith('balltrack'));
@@ -13,7 +12,6 @@
   if (!($('field-enabled')?.checked ?? true)) { $('field-enabled').click(); await sleep(300); }
   const sel = $('quarter'), opt = [...sel.options].find(o => o.textContent.trim().startsWith(ARG.q + 'Q'));
   if (sel.value !== opt.value) { const s0 = v.currentSrc; sel.value = opt.value; sel.dispatchEvent(new Event('change')); await wait(() => v.currentSrc !== s0 && v.readyState >= 2, 'quarter'); await sleep(500); }
-  const seek = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek ' + t); };
   const look = () => { const layer = document.querySelector('.field-layer'); const ball = layer?.querySelector('.auto-marker.ball'), note = layer?.querySelector('.ball-unknown-note');
     return {state: ball ? (ball.classList.contains('ball-est') ? 'est' : 'obs') : (note ? 'unknown' : 'none'), ft: !!ball?.title?.includes('학습 검출기'), ftnew: !!ball?.classList.contains('ftnew')}; };
   const pass = async () => {

@@ -2,11 +2,10 @@
 // __CHECK_ARG__ = {id: 'laD1_TPChw8', t: 120}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const {$, sleep, fails, ok} = __CHECK_LIB__;
+  const v = $('video');
   const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(50); } throw Error('timeout ' + label); };
   const vis = el => { if (!el || el.closest('[hidden]')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches};
   const hosts = () => [...new Set(performance.getEntriesByType('resource').map(e => new URL(e.name).host).filter(h => h !== location.host))].sort();
   const yt = window.__yt, raw = () => yt.rawTime(), off = () => yt.offset();

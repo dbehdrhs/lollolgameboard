@@ -7,10 +7,9 @@
   let result; window.__checkContinue = () => { gate(); return result; };
   result = (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
+  const {$, sleep, makeWait, fails, ok} = __CHECK_LIB__;
+  const v = $('video');
+  const wait = makeWait(600, true);
   const out = {width: innerWidth, cw: document.documentElement.clientWidth, coarse: matchMedia('(pointer: coarse)').matches, scenes: {}};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
   // #44 배지는 영상 너비 900 px 이상에서만 보인다(글자 최소 9px). fs = 영상 칸을 화면 전체로(전체 화면 흉내, 헤드리스는 진짜 전체 화면을 막음)

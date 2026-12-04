@@ -1,9 +1,9 @@
 // #40 인터넷(외부 이름 풀이)이 막힌 상태에서 링크 재생 → 안내 후 로컬 파일로 돌아감. analysis_probe 기본(외부 차단)으로 실행.
 // __CHECK_ARG__ = {}
 (async () => {
-  const $ = id => document.getElementById(id), v = $('video'), sleep = ms => new Promise(r => setTimeout(r, ms));
+  const {$, fails, ok} = __CHECK_LIB__;
+  const v = $('video'), sleep = ms => new Promise(r => setTimeout(r, ms));
   const wait = async (p, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(50); } return false; };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   await wait(() => v.readyState >= 2 && v.duration > 0); await sleep(500);
   $('yt-link').closest('details').open = true; $('yt-link').value = 'https://youtu.be/laD1_TPChw8'; $('yt-play').click();
   const t0 = performance.now();

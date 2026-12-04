@@ -3,9 +3,8 @@
 // 2판 번호(≈)가 붙은 이름표 수도 센다. __CHECK_ARG__ = {q: 1, t: 179}
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { if (p()) return true; await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, wait} = __CHECK_LIB__;
+  const v = $('video');
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(400);
   const sel = $('quarter'), opt = [...sel.options].find(o => o.textContent.trim().startsWith(ARG.q + 'Q'));

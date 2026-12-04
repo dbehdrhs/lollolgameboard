@@ -4,12 +4,11 @@
 //   part 1 = AC1·2·3·7·8·10·11(S1·S2·S3 그리기 포함), part 2 = AC4·5·6·13·9(390은 --mobile --widths 390 --height 844)
 (async () => {
   const ARG = __CHECK_ARG__;
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
-  const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
+  const {$, sleep, makeWait, fails, ok} = __CHECK_LIB__;
+  const v = $('video');
+  const wait = makeWait(600, true);
   const txt = e => (e ? e.textContent : '').replace(/\s+/g, ' ').trim();
   const med = a => { const s = [...a].sort((x, y) => x - y); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : null; };
-  const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   const seek0 = async t => { $('time-input').value = t; $('seek').click(); await wait(() => !v.seeking && Math.abs(v.currentTime - t) < .06, 'seek0 ' + t); };
   const out = {width: innerWidth, coarse: matchMedia('(pointer:coarse)').matches, part: ARG.part};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);

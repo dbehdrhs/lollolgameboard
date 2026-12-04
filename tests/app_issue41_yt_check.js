@@ -2,12 +2,11 @@
 // 어떤 폭에서도 메뉴가 '보이는' 재생기 앞에 그려지면 안 된다(YouTube RMF). --allow-youtube 필요. 재생기 위 9×9 격자 맨 위 요소를 센다.
 // 메뉴를 summary 누르기로 여는 경우와 코드로 여는 경우, 안내를 펼친 경우, 메뉴가 열린 채 재생이 시작되는 경우를 본다. __CHECK_ARG__ = {}
 (async () => {
-  const $ = id => document.getElementById(id), v = $('video');
-  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const {$, sleep, external} = __CHECK_LIB__;
+  const v = $('video');
   const wait = async (p, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(50); } return false; };
   const yt = window.__yt, fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   const out = {width: innerWidth, cw: document.documentElement.clientWidth};
-  const external = () => performance.getEntriesByType('resource').map(e => e.name).filter(n => !n.startsWith(location.origin));
   const holderShown = () => getComputedStyle(yt.holder).visibility !== 'hidden' && !yt.holder.hidden;
   const name = e => e ? (e.id ? '#' + e.id : (typeof e.className === 'string' && e.className ? '.' + e.className.split(' ')[0] : e.tagName)) : null;
   const grid = (n = 9) => {
