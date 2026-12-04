@@ -424,3 +424,10 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 .yt-status{color:#ffe9a8;overflow-wrap:break-word;word-break:keep-all}.yt-note{color:#8fa4ad;font-size:12px;word-break:keep-all}
 /* #47 기능 스위치: 꺼진 기능의 화면 요소(app/release.json) */
 [data-feat-off]{display:none!important}
+/* #46 영상 펴서 보기(탑뷰): 영상 칸 위(아래 기본 컨트롤 64 px 제외: 시간 표시 줄까지), 판 비율 105:68. 안내는 아래 왼쪽(먼 영역이 위쪽이라) */
+.tv-layer{position:absolute;left:0;right:0;top:0;bottom:64px;z-index:6;pointer-events:none;background:#0d1a1f}
+.tv-box{position:absolute}.tv-canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tv-lines{position:absolute;inset:0;width:100%;height:100%}.tv-lines polyline{fill:none;stroke:#fff;stroke-opacity:.55;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.tv-status{position:absolute;left:8px;bottom:4px;margin:0;padding:2px 8px;border-radius:6px;background:rgba(6,12,16,.78);color:#e8f1f4;font-size:12px;max-width:calc(100% - 16px)}
+.tv-status.warn{color:#FFD166}
+.video-wrap.tv-on .pl-layer,.video-wrap.tv-on .coach-layer,.video-wrap.tv-on .coach-capture,.video-wrap.tv-on .play-state{visibility:hidden}

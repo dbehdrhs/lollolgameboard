@@ -82,6 +82,11 @@
       "name": "팀 불명은 가까운 팀으로(점선)",
       "state": "experimental"
     },
+    "topview-video": {
+      "issue": 46,
+      "name": "영상 펴서 보기(탑뷰)",
+      "state": "experimental"
+    },
     "view-3d": {
       "issue": null,
       "name": "작전판 3D 보기",

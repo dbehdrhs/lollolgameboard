@@ -26,6 +26,7 @@ export const FEATURES = [
   {id: 'video-import-guide', issue: 41, name: '분석용 영상 가져오기 안내', kind: 'ui', def: 'live'},
   {id: 'field-speed', issue: null, name: '속도·이동거리(근사)', kind: 'toggle', def: 'experimental', input: 'field-speed'},
   {id: 'team-guess', issue: null, name: '팀 불명은 가까운 팀으로(점선)', kind: 'toggle', def: 'experimental', input: 'team-guess'},
+  {id: 'topview-video', issue: 46, name: '영상 펴서 보기(탑뷰)', kind: 'toggle', def: 'experimental', input: 'topview-video'},
   {id: 'view-3d', issue: null, name: '작전판 3D 보기', kind: 'ui', def: 'live'},
 ];
 const BY_ID = new Map(FEATURES.map(f => [f.id, f]));

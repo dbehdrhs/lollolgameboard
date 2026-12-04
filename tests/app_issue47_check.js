@@ -37,7 +37,7 @@
     }
     if (E === 'hidden') ok(!out.optIn, '2 hidden에는 켜기 칸 없음');
   } else if (kind === 'toggle') {
-    const inp = $({'game-events': 'game-events', 'player-overlay': 'player-overlay', 'ball-track': 'field-balltrack', 'field-speed': 'field-speed', 'team-guess': 'team-guess'}[F]);
+    const inp = $({'game-events': 'game-events', 'player-overlay': 'player-overlay', 'ball-track': 'field-balltrack', 'field-speed': 'field-speed', 'team-guess': 'team-guess', 'topview-video': 'topview-video'}[F]);
     await openLayer(); const lab = inp.closest('label');
     out.toggle = {visible: vis(inp), inExp: exp.contains(lab), inMain: main.contains(lab), badge: !!lab.querySelector('.exp-badge'), checked: inp.checked};
     if (E === 'hidden') ok(!out.toggle.visible && !inp.checked, '1 hidden: 켜기 칸 안 보임 ' + JSON.stringify(out.toggle));
