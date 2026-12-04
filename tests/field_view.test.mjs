@@ -99,28 +99,6 @@ test('field: view clipped to the pitch and fan ends from the camera', () => {
   assert.equal(ends.length, 2); assert.notDeepEqual(ends[0], ends[1]);
 });
 
-test('heldObjects: 짧은 끊김만 이어 보여 주고 위치는 그대로(깜빡임, 2026-11-20)', () => {
-  const P = (key, X) => ({k: 'p', key, id: 1, X, Y: 0, s: .5});
-  const F = {};
-  F[10] = {i: 10, o: [P('0:1', 5), {k: 'b', X: 1, Y: 2, conf: 'obs'}]};
-  F[11] = {i: 11, o: []}; F[12] = {i: 12, o: []};
-  F[13] = {i: 13, o: [P('0:1', 7)]};
-  F[20] = {i: 20, o: [P('0:2', 9)]};               // 끝난 추적: 뒤에 안 나옴
-  for (let i = 21; i <= 26; i++) F[i] = {i, o: []};
-  F[30] = {i: 30, o: [{k: 'b', X: 3, Y: 3, conf: 'obs'}]};
-  for (let i = 31; i <= 37; i++) F[i] = {i, o: []};
-  F[38] = {i: 38, o: [{k: 'b', X: 4, Y: 4, conf: 'low'}]};
-  const at = i => F[i] || null;
-  const h11 = V.heldObjects(at, 11, F[11]);
-  assert.deepEqual(h11.find(o => o.k === 'p'), {...P('0:1', 5), held: 'est'});      // 직전 위치 그대로, 추정 표시
-  assert.equal(h11.find(o => o.k === 'b').held, 'sample');                          // 5fps 샘플 사이는 같은 관측
-  assert.equal(V.heldObjects(at, 22, F[22]).filter(o => o.k === 'p').length, 0);    // 다시 안 나오는 추적은 잇지 않음
-  assert.equal(V.heldObjects(at, 35, F[35]).find(o => o.k === 'b').held, 'interp');  // 샘플 하나 빠진 공백은 추정
-  assert.equal(V.heldObjects(at, 35, F[35]).find(o => o.k === 'b').X, 3);
-  assert.equal(V.heldObjects(at, 25, F[25]).filter(o => o.k === 'b').length, 0);     // 뒤에 공이 없으면 잇지 않음(9프레임 안)
-  assert.equal(V.heldObjects(at, 13, F[13]).filter(o => o.k === 'p').length, 0);    // 있는 선수 점은 그대로(덧붙이지 않음)
-});
-
 // ---- 작전판 움직임 P1: motionObjects(표시만) ----
 const mkFrames = (n, fn, {sus = () => 0, missing = () => false} = {}) => {
   const F = new Map();

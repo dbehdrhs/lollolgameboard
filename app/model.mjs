@@ -83,11 +83,6 @@ export function camera(value) {
   const source = value || {};
   return {enabled: source.enabled !== false, x: number(source.x ?? .5, 0, 1, '카메라 가로 위치'), y: number(source.y ?? .5, 0, 1, '카메라 세로 위치'), width: number(source.width ?? .82, .1, 1, '카메라 가로 범위'), height: number(source.height ?? .72, .1, 1, '카메라 세로 범위')};
 }
-export function cameraAt(quarter, time) {
-  const t = stamp(time);
-  const exact = (quarter.cameraFrames || []).find(frame => Math.abs(frame.time - t) < .021);
-  return {kind: exact ? 'recorded' : 'default', time: exact?.time ?? t, ...clone(exact || quarter.camera)};
-}
 function teams(value) {
   const t = freshTeams();
   if (value == null) return t;

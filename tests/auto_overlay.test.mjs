@@ -65,12 +65,7 @@ test('3D view hides the layer with a reason; labels say tracking number, not jer
   assert.match(A.BANNER, /깊이/); assert.match(A.BANNER, /등번호 아님/);
 });
 
-test('camera view rectangle, shading and pan text', () => {
-  const vb = A.viewBoxes([0.2, 0.1, 0.7, 0.8]);
-  assert.deepEqual(vb.frame, {left: 20, top: 10, width: 50, height: 70});
-  assert.equal(vb.shade.top.height, 10); assert.equal(vb.shade.bottom.top, 80); assert.equal(vb.shade.left.width, 20); assert.equal(vb.shade.right.left, 70);
-  assert.deepEqual(A.viewBoxes([-0.2, 0, 1.3, 1]).frame, {left: 0, top: 0, width: 100, height: 100});   // 판 밖은 잘라냄
-  assert.equal(A.viewBoxes(null), null);
+test('camera pan text', () => {
   assert.match(A.panText([0.1, 0.1, 0.6, 0.6], [0.3, 0.1, 0.8, 0.6]), /오른쪽으로 이동/);
   assert.match(A.panText([0.3, 0.1, 0.8, 0.6], [0.1, 0.1, 0.6, 0.6]), /왼쪽으로 이동/);
   assert.match(A.panText([0.1, 0.1, 0.6, 0.6], [0.2, 0.15, 0.45, 0.4]), /배율 2.00배/);

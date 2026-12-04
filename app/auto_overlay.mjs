@@ -72,17 +72,6 @@ export function optionBadge(prefs) {
   return ext.length ? `확장 옵션 사용 중: ${parts.join(', ')} · 사람 판정 전 · 확장 옵션은 기본값 아님` : `${parts.join(', ')} · 사람 판정 전`;
 }
 
-// 시야 사각형(작전판 비율 좌표 → % , 판 밖은 잘라냄)과 음영 4조각.
-export function viewBoxes(v) {
-  if (!v) return null;
-  const c = x => Math.max(0, Math.min(100, x * 100));
-  const l = c(v[0]), t = c(v[1]), r = c(v[2]), b = c(v[3]);
-  return {frame: {left: l, top: t, width: Math.max(0, r - l), height: Math.max(0, b - t)},
-          center: {left: c((v[0] + v[2]) / 2), top: c((v[1] + v[3]) / 2)},
-          shade: {top: {top: 0, left: 0, width: 100, height: t}, bottom: {top: b, left: 0, width: 100, height: 100 - b},
-                  left: {top: t, left: 0, width: l, height: b - t}, right: {top: t, left: r, width: 100 - r, height: b - t}}};
-}
-
 // 시야 이동 방향(구간 기준 화면 대비, 화면 기준 좌/우). 경기장 방위가 아니다.
 export function panText(refV, v) {
   if (!refV || !v) return '';

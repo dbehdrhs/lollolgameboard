@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget,loopLabel} from '../app/ab_loop.mjs';
+import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget} from '../app/ab_loop.mjs';
 const fmt=t=>t.toFixed(2);
 const range=(a,b,on=false)=>({a,b,on});
 
@@ -49,9 +49,4 @@ test('B at the end of the video: ended returns to A',()=>{
 });
 test('invalid times are rejected without changing state',()=>{
  for(const t of [NaN,undefined,null,'']){assert.equal(setA(AB_EMPTY,t).ok,false);assert.equal(setB(AB_EMPTY,t).ok,false);}
-});
-test('label shows range, state and reason',()=>{
- assert.equal(loopLabel(AB_EMPTY,fmt),'A – · B – · 반복 꺼짐 · 시작점 A를 먼저 지정해 주세요.');
- assert.equal(loopLabel(range(150,165,true),fmt),'A 150.00 – B 165.00 · 반복 켜짐');
- assert.equal(loopLabel(range(150,165),fmt),'A 150.00 – B 165.00 · 반복 꺼짐');
 });

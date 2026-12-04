@@ -136,6 +136,3 @@ export function layoutNotes(items, maxLanes = 2) {
 
 // 저장 구간과 겹치는 지시 수(정보 줄 '이 구간 안 지시 N개')
 export const notesInRange = (notes, a, b) => (notes || []).filter(n => n.t0 < b && n.t1 > a).length;
-
-// 지시 이름 기본값과 짧은 설명
-export const noteLabel = (n, format) => `${n.name || '코치 지시'} · ${format(n.t0)}–${format(n.t1)} · ${(n.items || []).filter(i => i.kind === 'move').length ? `이동 ${(n.items || []).filter(i => i.kind === 'move').length}` : '선수 강조'}`;

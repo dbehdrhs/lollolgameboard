@@ -22,12 +22,6 @@ export function groundY(yb, ym, shift = 0) {
   if (a <= hw) return s * (bh + (a - bh) * (to - bh) / (hw - bh));
   return s * (to + (a - hw));
 }
-export function boardY(y, ym, shift = 0) {   // 지면 Y → 판 Y(field_export.by), 시험용
-  if (!ym) return y + shift;
-  const a = Math.abs(y), s = y < 0 ? -1 : 1, bh = ym.box_half, to = ym.touch_obs, hw = ym.touch_board;
-  const m = a <= bh ? a : a <= to ? bh + (a - bh) * (hw - bh) / (to - bh) : hw + (a - to);
-  return s * m + shift;
-}
 
 export const applyH = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w, w]; };
 
@@ -78,6 +72,5 @@ export function frameMapping(frame, hdr, minPts = 6) {
   return {H, n: src.length, resid, sus: !!frame.sus};
 }
 
-// 판 비율(0–1) → 경기장 X·판 Y (field_view.toBoard의 역)
+// 경기장 치수 → 판 배율(field_view.boardScale과 같은 식)
 export function boardScale(d) { return Math.min(0.94 * BOARD_W / d.length, 0.9 * BOARD_H / d.width); }
-export function fromBoard(u, v, d) { const k = boardScale(d); return [d.length / 2 - (u - 0.5) * BOARD_W / k, (v - 0.5) * BOARD_H / k]; }

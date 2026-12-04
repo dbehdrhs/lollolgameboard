@@ -125,33 +125,6 @@ export function fieldStatus({enabled, quarter, frame, doc, f, index = null, load
   return `경기장 좌표(실험) ${doc.quarter}Q 프레임 ${frame}${f?.sus ? ' · 보정 의심 구간(점을 흐리게 표시)' : ''}${f?.gh ? ` · 골 근처 위치 불확실 ${f.gh}명(숨김)` : ''} · ${dimsLabel(doc)} ${doc.dims_assumed.length}×${doc.dims_assumed.width}m`;
 }
 
-// 깜빡임 줄이기(2026-11-20, 표시만 — 자료·위치 값은 그대로): 이 프레임에 없는 점을 앞뒤 프레임에서 잠깐 이어 보여 준다.
-// 선수: 같은 추적 key가 1–4프레임 비었다가 다시 나오면 빈 동안 직전 위치를 '추정'(est)으로.
-// 공: 5fps 샘플 사이(직전 샘플에서 4프레임 안)는 그 샘플을 그대로(같은 관측), 샘플 하나가 빠진 5–9프레임 공백은 앞뒤가 다 있을 때만 직전 위치를 '추정'(interp)으로.
-// frameAt(i) = i번 프레임 자료(없으면 null). 속도·점유 계산은 자료 파일을 쓰므로 영향 없음.
-export function heldObjects(frameAt, frame, f, {personGap = 4, ballSample = 4, ballGap = 9} = {}) {
-  const out = [], here = new Set(f.o.filter(o => o.k === 'p').map(o => o.key));
-  const back = {}, fwd = new Set();
-  for (let j = 1; j <= personGap; j++) {
-    const b = frameAt(frame - j);
-    if (b) for (const o of b.o) if (o.k === 'p' && !here.has(o.key) && !(o.key in back)) back[o.key] = [j, o];
-  }
-  for (let j = 1; j <= personGap; j++) {
-    const a = frameAt(frame + j);
-    if (a) for (const o of a.o) if (o.k === 'p' && o.key in back && back[o.key][0] + j - 1 <= personGap) fwd.add(o.key);
-  }
-  for (const [key, [, o]] of Object.entries(back)) if (fwd.has(key)) out.push({...o, held: 'est'});
-  if (!f.o.some(o => o.k === 'b')) {
-    let prev = null, pj = 0;
-    for (let j = 1; j <= ballGap && !prev; j++) { const b = frameAt(frame - j); const o = b?.o.find(x => x.k === 'b'); if (o) { prev = o; pj = j; } }
-    if (prev && pj <= ballSample) out.push({...prev, held: 'sample'});
-    else if (prev) {
-      for (let j = 1; j + pj - 1 <= ballGap; j++) { const a = frameAt(frame + j); if (a?.o.some(x => x.k === 'b')) { out.push({...prev, held: 'interp'}); break; } }
-    }
-  }
-  return out;
-}
-
 // 작전판 움직임 P1(2026-11-20, 표시만 — 자료·속도·점유 계산은 자료 파일 그대로): docs/research/reference-board-motion.md
 // 표시 위치는 '영상 프레임 → 위치'의 순수 함수다(필터 상태 없음). 그래서 탐색·쿼터 전환 뒤에도 바로 같은 값이 나오고, 재생 속도와 무관하다.
 // 잇는 범위(run): 같은 추적 key, 같은 보정 의심(sus) 상태, 사이 프레임이 모두 자료에 있음(위치 없음·컷·쿼터 경계에서 끊김).

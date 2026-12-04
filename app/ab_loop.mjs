@@ -41,12 +41,3 @@ export function loopTarget(s,t,{tolerance=0,ended=false}={}){
  if(!Number.isFinite(t))return null;
  return t+tolerance>=s.b?s.a:null;
 }
-
-// 재생 제어 영역에 보일 상태 문구
-export function loopLabel(s,format){
- const p=v=>v===null?'–':format(v);
- const c=canLoop(s);
- const tail=s.on?'반복 켜짐':c.ok?'반복 꺼짐':`반복 꺼짐 · ${c.reason}`;
- const sep=s.a!==null&&s.b!==null?' – ':' · ';
- return `A ${p(s.a)}${sep}B ${p(s.b)} · ${tail}`;
-}
