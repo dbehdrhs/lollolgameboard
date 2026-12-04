@@ -202,7 +202,7 @@ export async function roiRun(cfg) {
     const all = finish(raw);
     const kept = core.dropTruncated(all, regions);
     const merged = core.globalNms(kept);
-    frames.push({index: it.index, ptsTicks: f.ptsTicks, aligned: f.aligned, decodeMs: r2(decode), regions, candidates: merged.filter(c => c.raw_class === 'sports_ball')});
+    frames.push({index: it.index, ptsTicks: f.ptsTicks, aligned: f.aligned, decodeMs: r2(decode), regions, candidates: merged.filter(c => (cfg.classes || ['sports_ball']).includes(c.raw_class))});   // #45: cfg.classes(기본 공만)
   }
   report.frames = frames;
   report.finishedIso = new Date().toISOString();

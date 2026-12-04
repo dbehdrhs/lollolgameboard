@@ -450,6 +450,7 @@ def main():
     ap.add_argument('--server-port', type=int, default=SERVER_PORT, help='serve_local 기반 측정 모드의 서버 포트(기본 8765)')
     ap.add_argument('--labels-test', action='store_true', help='appcheck: 서버를 시험 정답 폴더(--out/labels-test, TEST_LABELS 표식)로 띄운다. 채점 점검은 이것 없이 돌지 않는다(#36)')
     ap.add_argument('--app-query', default='', help='appcheck: 앱 주소 뒤에 붙일 질의(예: dev=1 → /?dev=1, #36 개발 모드)')
+    ap.add_argument('--classes', default='sports_ball', help='roidetect: 남길 종류(쉼표, 예 person,sports_ball). #45')
     ap.add_argument('--release', default='', help='appcheck: #47 기능 스위치 설정 live(release.json 그대로) | dev(숨김 기능도 실험으로). 없으면 서버 폴더 설정')
     ap.add_argument('--rel', action='append', default=[], help='appcheck: #47 기능 상태 덮어쓰기 기능=live|experimental|hidden (여러 번)')
     ap.add_argument('--app-port', type=int, default=SERVER_PORT, help='appcheck: 점검용 앱 서버 포트(8765를 사용자 앱이 쓰고 있을 때 다른 포트)')
@@ -546,7 +547,7 @@ def main():
         items = json.loads(Path(a.items).read_text(encoding='utf-8'))
         for it in items:
             check_interval(it['index'] / 25, it['index'] / 25 + .04)
-        cfg = {'video': name, 'quarter': a.quarter, 'provider': a.provider, 'wasmFiles': a.wasm_files, 'minScore': a.min_score, 'items': items}
+        cfg = {'video': name, 'quarter': a.quarter, 'provider': a.provider, 'wasmFiles': a.wasm_files, 'minScore': a.min_score, 'items': items, 'classes': a.classes.split(',')}
         expr = f"(async()=>{{const m=await import('/analysis/browser/detect_run.mjs');return await m.roiRun({json.dumps(cfg, ensure_ascii=False)});}})()"
         value, elapsed = run_eval(expr, WORK, timeout=7200, server_script='analysis_serve.py', port=ANALYSIS_PORT)
         out_dir = Path(a.detect_out).resolve() if a.detect_out else WORK / 'roidetect' / time.strftime('%Y%m%dT%H%M%S')
