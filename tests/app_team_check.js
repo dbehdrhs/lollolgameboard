@@ -28,7 +28,7 @@
   await wait(() => sel.options.length > 1, 'fix options');
   out.fixOptions = sel.options.length - 1;
   sel.value = sel.options[1].value; const key = sel.value;
-  $('auto-team-panel').querySelector('button[data-team="other"]').click(); await sleep(400);
+  sel.closest('[role="group"],div').querySelector('button[data-team="other"]').click(); await sleep(400);   // 추적 번호별 지정 단추는 #36부터 팀 패널이 아니라 개발 패널에 있다
   const store = JSON.parse(localStorage.getItem('lollolfc-local-mvp-v1') || '{}');
   out.manual = {key, saved: Object.entries(store.project?.quarters?.[String(ARG.quarter || 1)]?.teamFix || {}), manualMarkers: persons().filter(m => m.classList.contains('team-manual')).length,
                 optionText: [...sel.options].find(o => o.value === key)?.textContent, notice: $('notice').textContent};
