@@ -463,7 +463,8 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     if (layer.hidden) return null;
     let best = null, bd = radius;
     for (const m of layer.querySelectorAll('.auto-marker.person[data-key]')) {
-      const r = m.getBoundingClientRect(), d = Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy);
+      const r = m.getBoundingClientRect(); if (!r.width) continue;   // #44 2회차: 숨긴 심판·기타 표식은 고르지 않는다
+      const d = Math.hypot(r.left + r.width / 2 - cx, r.top + r.height / 2 - cy);
       if (d <= bd) { bd = d; best = m.dataset.key; }
     }
     return best;

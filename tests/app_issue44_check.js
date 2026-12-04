@@ -1,6 +1,6 @@
 // #44 영상 위 선수 이름표 점검(수락 기준 AC1–AC8, docs/design/player-label-44.md 4절). 실제 앱 기본 상태로 잰다(흉내 없음).
 // 기본 '번호만': 링 + 번호 있을 때만 12px 배지, 전체 캡슐(번호·포지션)은 선택·마우스 올림·키보드 초점 때만. [이름표: 모두]는 #34 동작.
-// __CHECK_ARG__ = {"scenes":[[1,934],[1,189],[1,145],[3,411]],"numScene":[3,411]}  (390은 --mobile)
+// __CHECK_ARG__ = {"scenes":[[1,934],[1,189],[1,145],[3,411]],"numScene":[3,411],"fs":true}  (#44 2회차부터 배지 항목은 fs로 1920에서 잰다)
 (async () => {
   // 키보드 초점은 신뢰된 키 입력이 있어야 :focus-visible이 된다. 프로브의 {__input}(CDP Input)으로 방향키를 보내고 __checkContinue로 이어 간다
   let gate, first; const keyed = new Promise(r => gate = r), firstP = new Promise(r => first = r);
@@ -13,6 +13,8 @@
   const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   const out = {width: innerWidth, cw: document.documentElement.clientWidth, coarse: matchMedia('(pointer: coarse)').matches, scenes: {}};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
+  // #44 2회차: 배지는 영상 너비 1440 이상(글자 9px 이상)에서만 보인다. fs = 영상 칸을 화면 전체로(전체 화면 흉내, 헤드리스는 진짜 전체 화면을 막음)
+  if (ARG.fs) { const w = document.querySelector('.video-wrap'); Object.assign(w.style, {position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', zIndex: '60', background: '#000', margin: '0', maxWidth: 'none'}); v.style.width = '100%'; v.style.height = '100%'; v.style.maxHeight = 'none'; await sleep(500); }
   try { localStorage.removeItem('lollolfc.playerLabels'); } catch {}
   $('layer-panel').open = true; await sleep(100);
   if (!$('player-overlay').checked) $('player-overlay').click();

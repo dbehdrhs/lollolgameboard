@@ -1,6 +1,7 @@
 // #34 영상 위 선수 표시(실험, 기본 꺼짐): 발밑 링·캡슐·선택·필터·궤적·거리·이동 방향, 링 클릭 보정. 설계: docs/design/player-id.md
 // 자료가 없는 신원(이름·번호·포지션)은 만들지 않는다. 시선 자료는 없어 그리지 않는다.
-import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt, trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix} from './player_core.mjs';
+import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt, trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix, labelScale, parseTargets, ballPixel, ballJump} from './player_core.mjs';
+import {ballTrackIndex, trackBallAt} from './field_view.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SEL = '#10B981', LOW = '#F59E0B', DARK = '#0d1a1f';
@@ -8,12 +9,20 @@ const TEAM_COLOR = {team1: '#ff5fa2', team2: '#ffffff', gk: '#ffe14d', other: '#
 const POS_DETAIL = ['', 'LB', 'CB', 'RB', 'DM', 'CM', 'AM', 'LM', 'RM', 'LW', 'RW', 'ST', 'CF'];
 const el = (tag, attrs = {}, ns = null) => { const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 
-export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQuarter, getMode, getTeams, getFixes, addFix, notice, onSelect = null, base = '/app/auto-v5/'}) {
+export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQuarter, getMode, getTeams, getFixes, addFix, notice, onSelect = null, base = '/app/auto-v5/',
+  playersEl = null, ballEl = null, getShowRef = () => true}) {
   let on = false, picker = null, peek = null, labels = 'num', boxes = false, selected = null, popover = null, chooser = null, filt = {pos: 'all', home: true, away: true}, lastKey = '', lastQ = null, ringPts = [];
   const docs = new Map(), hitEls = new Map();   // 누를 자리는 추적 키마다 다시 쓴다(재생 중 프레임마다 새로 만들면 누르는 도중 요소가 바뀌어 클릭이 사라진다)
   // #44 이름표: 'num'(기본, 링 + 번호 있을 때만 작은 배지, 전체 캡슐은 선택·올림·초점 때만) | 'all'(#34 동작). 이 브라우저에만 기억(프로젝트 JSON 아님)
   const LABELS_KEY = 'lollolfc.playerLabels';
   try { if (localStorage.getItem(LABELS_KEY) === 'all') labels = 'all'; } catch { /* 저장소를 못 쓰면 기본 */ }
+  // #44 2회차 표시 대상: 선수(기본 켬)·공(기본 끔), 이 브라우저에 기억. 심판·기타는 getShowRef(작전판과 같은 체크, main)
+  const TARGETS_KEY = 'lollolfc.overlayTargets';
+  let targets = {players: true, ball: false};
+  try { targets = parseTargets(localStorage.getItem(TARGETS_KEY)); } catch { /* 기본 */ }
+  if (playersEl) playersEl.checked = targets.players;
+  if (ballEl) ballEl.checked = targets.ball;
+  const ballDocs = new Map();   // 쿼터 → {ix, ym, shift} | null(불러오는 중) | false(없음)
   if (toggleEl) toggleEl.checked = false;
   if (boxEl) boxEl.checked = false;
   const layer = el('div', {class: 'pl-layer', role: 'group', 'aria-label': '영상 위 선수'}); layer.hidden = true;
@@ -24,6 +33,15 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
   function data(q) {
     if (!docs.has(q)) { docs.set(q, null); fetch(base + `players-q${q}.json`).then(r => r.ok ? r.json() : null).then(d => { if (d) { docs.set(q, indexPlayers(d)); render(true); } }).catch(() => {}); }
     return docs.get(q);
+  }
+  function ballData(q) {   // #22 공 추적 + 판→지면 Y 되돌림(y_map은 field-q*.json 머리, 쿼터 첫 파일에서 읽는다)
+    if (!ballDocs.has(q)) {
+      ballDocs.set(q, null);
+      Promise.all([fetch(base + `balltrack-q${q}.json`).then(r => r.ok ? r.json() : null), fetch(base + `field-q${q}-000000.json`).then(r => r.ok ? r.json() : null)])
+        .then(([t, fd]) => { ballDocs.set(q, t && fd ? {ix: ballTrackIndex(t), ym: fd.y_map || null, shift: +fd.y_shift || 0} : false); render(true); })
+        .catch(() => ballDocs.set(q, false));
+    }
+    return ballDocs.get(q);
   }
   function box() {   // 1280×720 영상 좌표 → 영상 칸 안의 실제 그림 영역(object-fit: contain)
     const r = video.getBoundingClientRect(), w = wrap.getBoundingClientRect();
@@ -58,7 +76,8 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       if (had) { closeChooser(); if (popover) { popover.remove(); popover = null; } selected = null; }
     }
     const ix = data(q), f = frameNow(), B = box();
-    const key = `${q}|${f}|${selected}|${JSON.stringify(filt)}|${boxes}|${labels}|${peek}|${B.w}x${B.h}|${(getFixes(q) || []).length}|${!!ix}`;
+    const showRef = !!getShowRef(), bd = targets.ball ? ballData(q) : null;
+    const key = `${q}|${f}|${selected}|${JSON.stringify(filt)}|${boxes}|${labels}|${peek}|${B.w}x${B.h}|${(getFixes(q) || []).length}|${!!ix}|${targets.players}|${targets.ball}|${showRef}|${!!bd}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     svg.setAttribute('width', B.w); svg.setAttribute('height', B.h); svg.replaceChildren();
@@ -69,11 +88,13 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     const h = hAt(ix, f), sus = susAt(ix, f);
     const P = (x, y) => [B.ox + x * B.k, B.oy + y * B.k];
     const people = playersAt(ix, f).map(p => ({...p, id: identityAt(p.t, f, fixes)}));
-    const shown = people.filter(p => passFilter(p.id, filt, ours, p.t.key === selected));
+    const want = p => p.t.key === selected || (p.id.team === 'other' ? showRef : targets.players);   // #44 2회차: 심판·기타는 체크를 켰을 때만(기본 숨김)
+    const shown = people.filter(p => want(p) && passFilter(p.id, filt, ours, p.t.key === selected));
+    const sc = labelScale(1280 * B.k);
     const sel = shown.find(p => p.t.key === selected) || null;
     if (selected && !people.some(p => p.t.key === selected)) { const t = ix.tracks.find(x => x.key === selected); if (t && f > t.end) { notice(`선택한 선수의 추적이 ${fmt(t.end)}에 끊겼습니다.`); selected = null; } }
     const g = (cls) => { const e = el('g', {class: cls}, NS); svg.append(e); return e; };
-    const gTrail = g('pl-trail'), gDist = g('pl-dist'), gRing = g('pl-rings'), gDir = g('pl-dir');
+    const gTrail = g('pl-trail'), gDist = g('pl-dist'), gRing = g('pl-rings'), gBall = g('pl-ball'), gDir = g('pl-dir');
     // 선택: 3초 궤적·같은 팀 거리·이동 방향. 보정 의심 프레임에서도 그린다(영상 픽셀 발 접점, PM 결정): 거리(m) 글자만 숨긴다
     const foot = s => P((s[1] + s[3]) / 2, s[4]);
     const ground = !!(h && !sus);
@@ -118,7 +139,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     const ordered = [...shown].sort((a, b) => prio(a) - prio(b));
     let capsShown = 0;
     // #44 PM 수정: 번호 배지는 다른 선수의 몸 박스·링·누를 자리와도 겹치지 않는 자리에만 단다(오른쪽 → 아래 → 왼쪽 → 숨김)
-    const obst = ordered.map(p => {
+    const obst = people.map(p => {   // #44 2회차: 숨긴 심판·필터로 뺀 선수의 몸도 가리지 않는다(화면에는 사람이 있다)
       const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]), rg = ringShape(p.s, h, sus);
       let rr; if (rg.kind === 'persp') { const q = rg.pts.map(([x, y]) => P(x, y)); rr = [Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[1])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[1]))]; }
       else { const [cx, cy] = P(rg.cx, rg.cy); rr = [cx - rg.rx * B.k, cy - rg.ry * B.k, cx + rg.rx * B.k, cy + rg.ry * B.k]; }
@@ -130,17 +151,19 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       const isSel = p.t.key === selected, low = isLow(p.s, p.id), dim = selected && !isSel;
       const col = isSel ? SEL : low ? LOW : (colors[p.id.team] || '#c9c9c9');
       const ring = ringShape(p.s, h, sus);
-      const shape = (stroke, sw, dash) => ring.kind === 'persp'
+      const ref = p.id.team === 'other';
+      const diamond = () => { const o = obst.find(x => x.key === p.t.key)?.rects[1], [cx, cy] = P(ring.cx, ring.cy), rx = o ? (o[2] - o[0]) / 2 : ring.rx * B.k, ry = o ? (o[3] - o[1]) / 2 : ring.ry * B.k; return `${cx},${cy - ry * 1.3} ${cx + rx * 1.15},${cy} ${cx},${cy + ry * 1.3} ${cx - rx * 1.15},${cy}`; };
+      const shape = (stroke, sw, dash) => ref ? el('polygon', {points: diamond(), fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})}, NS) : ring.kind === 'persp'
         ? el('polygon', {points: ring.pts.map(([x, y]) => P(x, y).join(',')).join(' '), fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})}, NS)
         : el('ellipse', {cx: P(ring.cx, ring.cy)[0], cy: P(ring.cx, ring.cy)[1], rx: ring.rx * B.k, ry: ring.ry * B.k, fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})}, NS);
-      const gr = el('g', {class: 'pl-ring' + (isSel ? ' sel' : '') + (low ? ' low' : ''), opacity: dim ? 0.2 : 1, 'data-key': p.t.key}, NS);
-      gr.append(shape(DARK, 3.5, null), shape(col, 2, low || p.id.team === 'unknown' ? '4 3' : null));
+      const gr = el('g', {class: 'pl-ring' + (isSel ? ' sel' : '') + (low ? ' low' : '') + (ref ? ' ref' : ''), opacity: dim ? 0.2 : 1, 'data-key': p.t.key}, NS);
+      gr.append(shape(DARK, sc.halo, null), shape(col, sc.ring, low || p.id.team === 'unknown' ? '4 3' : null));   // #44 2회차: 두께도 영상 크기에 비례
       if (isSel) { const o = shape(SEL, 1.5, null); o.setAttribute('transform', `translate(${P(ring.cx, ring.cy)[0]},${P(ring.cx, ring.cy)[1]}) scale(1.35) translate(${-P(ring.cx, ring.cy)[0]},${-P(ring.cx, ring.cy)[1]})`); gr.append(o); }
       if (boxes) { const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]); gr.append(el('rect', {x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', stroke: col, 'stroke-width': 1, opacity: 0.5}, NS)); }
       gRing.append(gr);
       const [fx, fy] = P(ring.cx, ring.cy);
       ringPts.push({key: p.t.key, x: fx, y: fy, p, f});
-      if (low) { const t = el('text', {x: fx, y: P(0, p.s[2])[1] - 4, class: 'pl-low-badge'}, NS); t.textContent = '?'; gr.append(t); }
+      if (low) { const t = el('text', {x: fx, y: P(0, p.s[2])[1] - 4, class: 'pl-low-badge', style: `font-size:${Math.max(10, 16 * sc.s).toFixed(1)}px`}, NS); t.textContent = '?'; gr.append(t); }
       // 누를 자리(초점·Enter·클릭): 링 둘레, 터치 44px
       let hb = hitEls.get(p.t.key);
       if (!hb) { hb = el('button', {type: 'button', class: 'pl-hit', 'data-key': p.t.key}); hitEls.set(p.t.key, hb); hits.append(hb); }
@@ -167,10 +190,10 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       if (capsShown >= cap && !isSel && p.t.key !== peek) continue;
       // #44 '번호만'(기본): 선택·올림·초점 선수만 전체 캡슐, 나머지는 번호가 있을 때만 12px 배지(링 오른쪽 옆 → 링 바로 아래 → 숨김)
       const full = labels === 'all' || isSel || p.t.key === peek;
-      const badge = full ? null : badgeText(p.id);
+      const badge = full || !sc.badgeOn ? null : badgeText(p.id);   // #44 2회차: 배지 글자가 9px보다 작아지는 영상 크기면 배지를 숨긴다(링·선택·올림은 그대로)
       if (!full && !badge) continue;
-      const txt = badge || capsuleText(p.id), hgt = badge ? 16 : 22;
-      const w = !badge ? 12 + txt.length * 10 : narrow ? 4 + txt.replace(/≈/g, '').length * 7.2 + (txt.includes('≈') ? 5 : 0) : 8 + txt.length * 7.5;   // 390: 여백·테두리를 줄이고 ≈는 작게(면적 ≤ 0.75%)
+      const txt = badge || capsuleText(p.id), fs = badge ? sc.badgeFont : sc.capFont, k = fs / (badge ? 12 : 16), hgt = Math.round((badge ? 16 : 22) * k);
+      const w = (!badge ? 12 + txt.length * 10 : narrow ? 4 + txt.replace(/≈/g, '').length * 7.2 + (txt.includes('≈') ? 5 : 0) : 8 + txt.length * 7.5) * k;   // #44 2회차: 글자·여백을 영상 크기에 비례(390은 여백·테두리를 줄이고 ≈는 작게)
       if (narrow && txt === '?' && !isSel) continue;   // #34 N2: 390은 정보 없는 '?' 이름표를 그리지 않는다(링·누르기는 그대로)
       const band = B.oy + 720 * B.k - 44;   // 영상 기본 컨트롤 띠(층이 잘라 내는 곳)
       let spots;
@@ -178,7 +201,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
         const xs = ring.kind === 'persp' ? ring.pts.map(([x, y]) => P(x, y)) : null;
         const rx = xs ? Math.max(...xs.map(q => q[0])) - fx : ring.rx * B.k, ry = xs ? Math.max(...xs.map(q => q[1])) - fy : ring.ry * B.k;
         const lx = xs ? fx - Math.min(...xs.map(q => q[0])) : rx;
-        spots = [[fx + rx + 2, fy - 8], [fx - w / 2, fy + ry + 2], [fx - lx - 2 - w, fy - 8]];   // 둘 다 안 되면 숨긴다(링은 남음). 머리 위는 링에서 멀어 누구 번호인지 흐려지므로 쓰지 않는다
+        spots = [[fx + rx + 2, fy - hgt / 2], [fx - w / 2, fy + ry + 2], [fx - lx - 2 - w, fy - hgt / 2]];   // 둘 다 안 되면 숨긴다(링은 남음). 머리 위는 링에서 멀어 누구 번호인지 흐려지므로 쓰지 않는다
       } else {
         spots = [[fx - w / 2, fy + 4], [fx - w / 2, P(0, p.s[2])[1] - hgt - 4]];
         if (fy + 4 + hgt > band) spots.reverse();
@@ -191,8 +214,21 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       const c = el('span', {class: `pl-cap st-${p.id.status} team-${p.id.team}${isSel ? ' sel' : ''}${badge ? ' pl-badge' : ''}${!badge && !isSel && labels !== 'all' ? ' peek' : ''}`, 'aria-hidden': 'true', 'data-key': p.t.key});
       if (badge && narrow && txt.includes('≈')) { c.classList.add('narrow'); c.append(txt.replace(/≈/g, '')); const a = el('span', {class: 'pl-approx'}); a.textContent = '≈'; c.append(a); }
       else { if (badge && narrow) c.classList.add('narrow'); c.textContent = txt; }
-      Object.assign(c.style, {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1});
+      Object.assign(c.style, {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1, fontSize: `${fs.toFixed(1)}px`, height: `${hgt}px`, lineHeight: `${Math.round(hgt - 2 * k)}px`, padding: `0 ${((badge ? (narrow ? 1 : 3) : 6) * k).toFixed(1)}px`, borderRadius: `${hgt / 2}px`});
       hits.append(c);
+    }
+    // #44 2회차 공(기본 끔): #22 공 추적. 실측 = 실선, 추정 = 점선, 위치 불명 = 그리지 않음. #39 기준 튄 점(앞뒤 40 m/s 넘게 떨어짐)은 흐리게
+    window.__plBall = null;
+    if (targets.ball && bd && h) {
+      const b = trackBallAt(bd.ix, f), px = ballPixel(b, h, bd.ym, bd.shift);
+      if (px) {
+        const [bx, by] = P(px[0], px[1]), r = Math.max(6, 11 * B.k), jump = ballJump(bd.ix, f), est = b.conf === 'est';
+        const op = jump ? 0.35 : b.conf === 'low' ? 0.6 : 1;
+        const gb = el('g', {class: 'pl-ball-mark' + (est ? ' est' : '') + (jump ? ' jump' : ''), opacity: op}, NS);
+        gb.append(el('circle', {cx: bx, cy: by, r, fill: 'none', stroke: DARK, 'stroke-width': sc.halo}, NS), el('circle', {cx: bx, cy: by, r, fill: 'none', stroke: '#00d4ff', 'stroke-width': sc.ring, ...(est ? {'stroke-dasharray': '3 3'} : {})}, NS));
+        gBall.append(gb);
+        window.__plBall = {f, conf: b.conf, jump, x: +px[0].toFixed(1), y: +px[1].toFixed(1)};
+      }
     }
     for (const [k, b] of hitEls) if (!alive.has(k)) { if (document.activeElement === b) b.blur(); b.remove(); hitEls.delete(k); if (peek === k) peek = null; }
     renderPanel(shown, q, f, ours);
@@ -327,6 +363,9 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
   });
   toggleEl?.addEventListener('change', () => { on = toggleEl.checked; if (!on) { closeFix(false); selected = null; peek = null; } render(true); });
   boxEl?.addEventListener('change', () => { boxes = boxEl.checked; render(true); });
+  const saveTargets = () => { try { localStorage.setItem(TARGETS_KEY, JSON.stringify(targets)); } catch { /* 기억 못 해도 이번 화면에는 적용 */ } render(true); };
+  playersEl?.addEventListener('change', () => { targets.players = playersEl.checked; saveTargets(); });
+  ballEl?.addEventListener('change', () => { targets.ball = ballEl.checked; saveTargets(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && on && !popover && !chooser && selected) { selected = null; render(true); } });
   document.addEventListener('pointerdown', e => { if (chooser && !chooser.contains(e.target)) closeChooser(); }, true);
   // #34 2초 측정(설계 4.3): 링을 누른 순간(pointerdown, 키보드는 Enter·F2 keydown)부터 보정 저장까지. 선택지를 거치면 그 시간도 포함한다
@@ -337,7 +376,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
   video.addEventListener('seeked', () => render(true));
   video.addEventListener('timeupdate', () => { if (video.paused) render(); });
   new ResizeObserver(() => render(true)).observe(wrap);
-  return {refresh: () => render(true), select: k => { selected = k; render(true); }, get selected() { return selected; },
+  return {refresh: () => render(true), targets: () => ({...targets, ref: !!getShowRef()}), select: k => { selected = k; render(true); }, get selected() { return selected; },
     // #26 코치 지시: 그리는 동안 링 빌려 쓰기(fn(p, f) 또는 null), 자료·링 중심 공유
     setPicker: fn => { picker = fn; if (fn) { closeFix(false); closeChooser(); } render(true); }, data: q => data(q), ringPoints: () => ringPts, box};
 }

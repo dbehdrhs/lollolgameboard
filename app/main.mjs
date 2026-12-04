@@ -261,7 +261,12 @@ for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.
 fieldView=createFieldView({video,pitch:$('pitch'),warnText:DEV?null:'위치는 영상에서 자동 추정 · 일부 시각은 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
  dimsForm:{render:d=>{const lab=fieldView?.doc()?.dims_label_ko;$('field-assumed').textContent=lab?`${lab}: 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 대략값(오차 안내 참고)`:`가정 치수(추정, 골대 폭 7.32m 기준): 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 실제 치수가 아님`;}}});
 // #34 영상 위 선수 표시(실험, 기본 꺼짐). 보정은 quarters[q].identityFixes(선택 필드)에 실행취소 가능하게 저장한다.
-let playerOverlay=null;try{playerOverlay=window.__playerOverlay=createPlayerOverlay({video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,getTeams:()=>project.teams,getFixes:q=>project.quarters[q]?.identityFixes||[],addFix:(q,fix)=>mutate(()=>{const Q=project.quarters[q];(Q.identityFixes||(Q.identityFixes=[])).push(fix);}),notice,onSelect:()=>fieldView?.refresh()});}catch(error){console.warn('선수 표시를 준비하지 못했습니다',error);}
+// #44 2회차(사용자 12-04): 심판·기타는 기본 숨김(영상 위·작전판·미니맵 모두). [심판·기타] 체크를 켜면 두 곳에 함께 보인다. 이 브라우저에 기억. 기능 스위치 referee-marks가 hidden이면 예전처럼 늘 보인다
+const REF_KEY='lollolfc.showReferee';try{$('show-referee').checked=localStorage.getItem(REF_KEY)==='1';}catch{/* 기본 숨김 */}
+const showRef=()=>!feat.on('referee-marks')||$('show-referee').checked;
+function applyRef(){document.documentElement.classList.toggle('ref-off',!showRef());playerOverlay?.refresh?.();renderBoardSummary();}
+$('show-referee').addEventListener('change',()=>{if(feat.on('referee-marks'))try{localStorage.setItem(REF_KEY,$('show-referee').checked?'1':'0');}catch{/* 이번 화면만 */}applyRef();});
+let playerOverlay=null;try{playerOverlay=window.__playerOverlay=createPlayerOverlay({video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),playersEl:$('pl-show-players'),ballEl:$('pl-show-ball'),getShowRef:showRef,panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,getTeams:()=>project.teams,getFixes:q=>project.quarters[q]?.identityFixes||[],addFix:(q,fix)=>mutate(()=>{const Q=project.quarters[q];(Q.identityFixes||(Q.identityFixes=[])).push(fix);}),notice,onSelect:()=>fieldView?.refresh()});}catch(error){console.warn('선수 표시를 준비하지 못했습니다',error);}
 // #26 코치 지시(영상 위 그리기·체크포인트·의도 vs 실제). 저장은 quarters[q].notes(선택 필드, 하위 호환), 실행취소 가능. 분석 원본은 읽기만 한다.
 function saveNote(n){const q=quarter;mutate(()=>{const Q=qdata();(Q.notes||(Q.notes=[])).push(n);});if((qdata().notes||[]).some(x=>x.id===n.id))noticeUndo(`지시 저장 · ${q}Q ${format(n.t0)}–${format(n.t1)}`,()=>{if(quarter!==q)return;mutate(()=>{qdata().notes=(qdata().notes||[]).filter(x=>x.id!==n.id);});});}
 function updateNote(id,fn){mutate(()=>{const n=(qdata().notes||[]).find(x=>x.id===id);if(n)fn(n);});}
@@ -334,7 +339,8 @@ $('skip-board').onclick=e=>{e.preventDefault();const p=$('pitch');p.focus({preve
 // #32 항목 1: 작전판 자동 표시를 낭독기용 한 줄로(팀별 인원·공). 표식 층이 바뀔 때만 다시 센다.
 const SR_TEAMS=[['team1','롤롤FC'],['team2','상대'],['gk','골키퍼 후보'],['other','심판·기타'],['unknown','팀 불명']];
 let srQueued=false;
-function renderBoardSummary(){srQueued=false;const live=[...$('pitch').querySelectorAll('.field-layer,.auto-layer')].filter(l=>l.offsetParent!==null&&l.querySelector('.auto-marker'));const ms=live.flatMap(l=>[...l.querySelectorAll('.auto-marker.person')]);
+function renderBoardSummary(){srQueued=false;const live=[...$('pitch').querySelectorAll('.field-layer,.auto-layer')].filter(l=>l.offsetParent!==null&&l.querySelector('.auto-marker'));let ms=live.flatMap(l=>[...l.querySelectorAll('.auto-marker.person')]);
+ const refOff=document.documentElement.classList.contains('ref-off');if(refOff)ms=ms.filter(m=>!m.classList.contains('team-other'));   // #44 2회차: 숨긴 심판·기타는 세지 않는다
  const parts=SR_TEAMS.map(([k,n])=>[n,ms.filter(m=>m.classList.contains('team-'+k)).length]).filter(x=>x[1]).map(([n,c])=>`${n} ${c}명`),noTeam=ms.filter(m=>!m.className.includes('team-')).length;if(noTeam)parts.push(`사람 ${noTeam}명`);
  const ball=live.some(l=>l.querySelector('.auto-marker.ball'));const text=ms.length||ball?`자동 표시(추정): ${parts.join(', ')}${ball?(parts.length?', ':'')+'공 있음':''}`:'자동 표시 없음';if($('board-summary').textContent!==text)$('board-summary').textContent=text;}
 new MutationObserver(()=>{if(!srQueued){srQueued=true;requestAnimationFrame(renderBoardSummary);}}).observe($('pitch'),{childList:true,subtree:true});
@@ -346,7 +352,7 @@ function applyFeatures(){
   if(f.kind==='toggle'){const inp=$(f.input),lab=inp?.closest('label');if(!lab)continue;
    if(s==='hidden'){lab.setAttribute('data-feat-off','');if(inp.checked){inp.checked=false;inp.dispatchEvent(new Event('change'));}continue;}
    lab.removeAttribute('data-feat-off');
-   if(s==='live'&&lab.dataset.tier==='exp'){delete lab.dataset.tier;lab.querySelector('.exp-badge')?.remove();lab.dataset.live='1';MAIN_GROUP?.append(lab);}} // live: '실험' 표시 없이 일반 레이어(기본 꺼짐은 그대로)
+   if(s==='live'&&lab.dataset.tier==='exp'){delete lab.dataset.tier;lab.querySelector('.exp-badge')?.remove();lab.dataset.live='1';MAIN_GROUP?.append(lab);if(f.id==='player-overlay')lab.after($('overlay-targets'));}}   // #44: 표시 대상 줄은 선수 표시 칸을 따라간다 // live: '실험' 표시 없이 일반 레이어(기본 꺼짐은 그대로)
   else if(f.kind==='ui'&&s==='experimental'&&!$('feat-'+f.id)&&EXP_GROUP){ // 늘 보이던 기능을 실험으로: 실험 묶음 안의 켜기 칸(기본 꺼짐)
    const lab=document.createElement('label');lab.className='check';lab.dataset.tier='exp';const inp=document.createElement('input');inp.type='checkbox';inp.id='feat-'+f.id;
    inp.onchange=()=>{feat.setOptIn(f.id,inp.checked);applyFeatures();renderAll();};lab.append(inp,f.name+' ',Object.assign(document.createElement('span'),{className:'exp-badge',textContent:'실험'}));EXP_GROUP.append(lab);}}
@@ -355,6 +361,7 @@ function applyFeatures(){
  if(!feat.on('youtube-link')&&ytSel)stopYouTube();
  if(!feat.on('fullscreen-minimap')&&minimap?.active?.())minimap.toggle();
  renderExpNotes();
+ applyRef();
 }
 applyFeatures();
 start();

@@ -140,3 +140,49 @@ export function buildFix({openQuarter, currentQuarter, trackKey, trackEnd, frame
   const r = fixRange({end: trackEnd}, frame, forward);
   return {quarter: openQuarter, fix: {key: KEY_PREFIX + trackKey, ...r, number, position, team, at}};
 }
+
+// #44 2회차: 영상 위 표시 크기는 화면에 보이는 영상 너비에 비례한다(기준: 전체 화면 1920 너비 = 지금 크기, 최대 1.25배).
+// 번호 배지 글자가 LABEL_MIN_PX보다 작아지면 배지는 숨긴다(선택·마우스 올림 때 전체 캡슐만, 캡슐 글자는 LABEL_MIN_PX 아래로 줄이지 않는다).
+export const LABEL_REF_W = 1920, LABEL_MIN_PX = 9;
+export function labelScale(videoW) {
+  const s = Math.max(0, Math.min(1.25, (videoW || 0) / LABEL_REF_W));
+  const badgeFont = 12 * s, capFont = Math.max(LABEL_MIN_PX, 16 * s);
+  return {s, badgeOn: badgeFont >= LABEL_MIN_PX, badgeFont, capFont, ring: Math.max(1, 2 * s), halo: Math.max(1.8, 3.5 * s)};
+}
+// 표시 대상(이 브라우저에 기억): 선수(기본 켬)·공(기본 끔). 심판·기타는 main(작전판과 함께)에서 정한다
+export function parseTargets(raw) {
+  let o = null; try { o = JSON.parse(raw || 'null'); } catch { /* 망가진 값은 기본 */ }
+  return {players: o?.players !== false, ball: o?.ball === true};
+}
+// 판 Y(흰 선 기준 폭 정규화, field-q*.json y_map) → 지면 Y(m). topview_core.groundY와 같은 식
+export function boardToGroundY(yb, ym, shift = 0) {
+  const y = yb - shift;
+  if (!ym) return y;
+  const a = Math.abs(y), sg = y < 0 ? -1 : 1, bh = ym.box_half, to = ym.touch_obs, hw = ym.touch_board;
+  if (a <= bh) return y;
+  if (a <= hw) return sg * (bh + (a - bh) * (to - bh) / (hw - bh));
+  return sg * (to + (a - hw));
+}
+// #22 공 추적 한 점(field_view.trackBallAt 결과, 판 좌표) → 영상 px. 위치 불명·보정 없음이면 null.
+// 공 중심을 지면으로 되돌린 자리라 같은 지면→영상 h로 다시 올리면 검출 중심과 맞는다(공중 공도 검출 자리는 맞음)
+export function ballPixel(b, h, ym, shift = 0) {
+  if (!b || b.k !== 'b' || !h) return null;
+  const p = applyH(h, b.X, boardToGroundY(b.Y, ym, shift));
+  return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? p : null;
+}
+// #39 기준 '튐': 이 프레임에 가장 가까운 공 추적 행이 앞뒤 실측·추정 행(10프레임 안)과 모두 vmax(40 m/s)를 넘게 떨어져 있으면 튄 점으로 본다(흐리게 그림)
+export function ballJump(ix, f, vmax = 40) {
+  if (!ix?.keys?.length) return false;
+  let lo = 0, hi = ix.keys.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (ix.keys[m] < f) lo = m + 1; else hi = m; }
+  const j = lo < ix.keys.length && (lo === 0 || ix.keys[lo] - f <= f - ix.keys[lo - 1]) ? lo : lo - 1;
+  const r = ix.rows.get(ix.keys[j]);
+  if (!r || r[1] === 2) return false;
+  const sp = [];
+  for (const k of [j - 1, j + 1]) {
+    const o = ix.rows.get(ix.keys[k]);
+    if (!o || o[1] === 2 || Math.abs(ix.keys[k] - ix.keys[j]) > 10) continue;
+    sp.push(Math.hypot(o[2] - r[2], o[3] - r[3]) / (Math.abs(ix.keys[k] - ix.keys[j]) / FPS));
+  }
+  return sp.length > 0 && sp.every(v => v > vmax);
+}

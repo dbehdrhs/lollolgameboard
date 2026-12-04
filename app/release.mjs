@@ -19,6 +19,7 @@ export const FEATURES = [
   {id: 'accessibility', issue: 32, name: '재생 상태 표시·건너뛰기·낭독 요약', kind: 'fixed', def: 'live'},
   {id: 'match-timeline', issue: 33, name: '경기 타임라인(막대·장면 핀·보기 단추)', kind: 'fixed', def: 'live'},
   {id: 'player-overlay', issue: 34, name: '영상 위 선수 표시', kind: 'toggle', def: 'experimental', input: 'player-overlay'},
+  {id: 'referee-marks', issue: 44, name: '심판·기타 표시 켜기(영상·작전판, 기본 숨김)', kind: 'toggle', def: 'live', input: 'show-referee'},
   {id: 'service-dev-split', issue: 36, name: '서비스/개발 구분(?dev=1)', kind: 'fixed', def: 'live'},
   {id: 'fullscreen-minimap', issue: 38, name: '영상 전체 화면 + 미니맵', kind: 'ui', def: 'live'},
   {id: 'game-events', issue: 39, name: '경기 이벤트(공 소유·패스·슛 후보)', kind: 'toggle', def: 'experimental', input: 'game-events'},

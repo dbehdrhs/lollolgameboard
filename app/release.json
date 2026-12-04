@@ -46,6 +46,12 @@
       "name": "영상 위 선수 표시",
       "state": "experimental"
     },
+    "referee-marks": {
+      "issue": 44,
+      "name": "심판·기타 표시 켜기(영상·작전판, 기본 숨김)",
+      "state": "live",
+      "note": "hidden이면 칸이 없고 심판·기타는 예전처럼 늘 보인다"
+    },
     "service-dev-split": {
       "issue": 36,
       "name": "서비스/개발 구분(?dev=1)",

@@ -128,3 +128,33 @@ test('#44 badgeText: 번호가 있을 때만 작은 배지(포지션 없음)', (
   assert.equal(P.badgeText({number: null, position: null, status: 'unconfirmed'}), null);
   assert.equal(P.badgeText({number: 0, numberSource: 'ocr', status: 'estimated'}), '0≈');
 });
+
+// #44 2회차: 크기 비례·표시 대상·공 표시
+test('labelScale: 1920 = 지금 크기, 9px 아래면 배지 숨김, 캡슐 글자는 9px 아래로 안 줄임', () => {
+  const a = P.labelScale(1920); assert.equal(a.badgeFont, 12); assert.equal(a.capFont, 16); assert.ok(a.badgeOn);
+  const b = P.labelScale(1440); assert.equal(b.badgeFont, 9); assert.ok(b.badgeOn);
+  const c = P.labelScale(900); assert.ok(!c.badgeOn); assert.equal(c.capFont, 9); assert.equal(c.ring, 1);
+  assert.equal(P.labelScale(4000).s, 1.25);
+});
+test('parseTargets: 기본은 선수만, 망가진 값은 기본', () => {
+  assert.deepEqual(P.parseTargets(null), {players: true, ball: false});
+  assert.deepEqual(P.parseTargets('{"players":false,"ball":true}'), {players: false, ball: true});
+  assert.deepEqual(P.parseTargets('{oops'), {players: true, ball: false});
+});
+test('boardToGroundY: 박스 안 그대로, 판 ±28 → 지면 ±25.2', () => {
+  const ym = {box_half: 20.16, touch_obs: 25.2, touch_board: 28};
+  assert.equal(P.boardToGroundY(10, ym), 10); assert.ok(Math.abs(P.boardToGroundY(-28, ym) + 25.2) < 1e-9); assert.ok(Math.abs(P.boardToGroundY(30, ym) - 27.2) < 1e-9);
+});
+test('ballPixel: 위치 불명·h 없음은 null, 단위 h는 그대로', () => {
+  const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  assert.equal(P.ballPixel({k: 'bu'}, I, null), null); assert.equal(P.ballPixel({k: 'b', X: 1, Y: 2}, null, null), null);
+  assert.deepEqual(P.ballPixel({k: 'b', X: 3, Y: 4}, I, null).slice(0, 2), [3, 4]);
+});
+test('ballJump: 앞뒤 모두 40 m/s 넘게 떨어진 점만 튐', () => {
+  const ix = rows => ({keys: rows.map(r => r[0]), rows: new Map(rows.map(r => [r[0], r]))});
+  const t = ix([[0, 0, 10, 0], [5, 0, 30, 0], [10, 0, 10.5, 0]]);   // 5프레임(0.2초)에 20 m = 100 m/s
+  assert.equal(P.ballJump(t, 5), true); assert.equal(P.ballJump(t, 0), true);   // 0은 뒤 하나뿐이고 그게 튐 쪽
+  const u = ix([[0, 0, 10, 0], [5, 0, 11, 0], [10, 0, 12, 0]]);
+  assert.equal(P.ballJump(u, 5), false);
+  assert.equal(P.ballJump(ix([[0, 2, null, null]]), 0), false);
+});

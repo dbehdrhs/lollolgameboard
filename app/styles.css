@@ -436,3 +436,7 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 .tv-status.warn{color:#FFD166}
 .video-wrap.tv-on .pl-layer,.video-wrap.tv-on .coach-layer,.video-wrap.tv-on .coach-capture{visibility:hidden}
 .video-wrap.tv-on .play-state{z-index:7}   /* #46: 재생 상태(배속)는 영상 좌표 덮개가 아니라 켜 둔다(reviewer 지적) */
+/* #44 2회차: 표시 대상(선수·공·심판·기타), 심판·기타 기본 숨김(영상 위·작전판·미니맵·범례) */
+.check-sub{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-2px 0 2px 24px}
+.check-sub-h{font-size:12px;color:var(--muted)}
+.ref-off #pitch .auto-marker.team-other,.ref-off .lg-ref{display:none}
