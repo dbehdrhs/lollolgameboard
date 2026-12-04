@@ -56,6 +56,43 @@ function ball(cands) {
   return b ? [...core.center(b.bbox_px).map(Math.round), Math.round(b.score * 100) / 100] : null;
 }
 
+// #57 공 추적: 예측 위치 둘레 420 px 칸 1개만 본다. 1초 동안 못 받으면 4칸 전체 검색(docs/research/realtime-ball-57.md 0.1)
+const ROI = 420, GATE_PX = 40, GATE_PX_S = 600, LOST_S = 1.0;
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+
+async function ballStep(tr, t) {
+  const dt = tr.pos ? (t - tr.at) / 1000 : Infinity;
+  let regions, pred = null;
+  if (dt <= LOST_S) {
+    pred = [tr.pos[0] + tr.vel[0] * dt, tr.pos[1] + tr.vel[1] * dt];
+    regions = [{id: 'roi', x: clamp(pred[0] - ROI / 2, 0, W - ROI), y: clamp(pred[1] - ROI / 2, 0, H - ROI), w: ROI, h: ROI}];
+  } else {
+    regions = core.inputRegions('tile2x2');
+  }
+  let raw = [];
+  for (const region of regions) raw = raw.concat(await inferRegion(region, core.MODEL_INPUT));
+  const boxes = raw.map(c => ({...c, bbox_px: core.clipBox(c.bbox_px)})).filter(c => c.bbox_px);
+  const cands = core.globalNms(core.dropTruncated(boxes, regions))
+    .filter(c => c.raw_class === 'sports_ball' && c.score >= BALL_MIN && !core.ignoreRegionOf(c.bbox_px))
+    .map(c => [...core.center(c.bbox_px), c.score]);
+  let pick = null, rejected = 0;
+  if (pred) {
+    const gate = GATE_PX + GATE_PX_S * dt;
+    const near = cands.map(c => [Math.hypot(c[0] - pred[0], c[1] - pred[1]), c]).sort((x, y) => x[0] - y[0]);
+    rejected = near.filter(([d]) => d > gate).length;
+    pick = near.length && near[0][0] <= gate ? near[0][1] : null;
+  } else {
+    pick = cands.sort((x, y) => y[2] - x[2])[0] || null;
+  }
+  if (pick) {
+    const since = tr.pos ? (t - tr.at) / 1000 : 0;
+    tr.vel = tr.pos && pred && since > 0 ? [(pick[0] - tr.pos[0]) / since, (pick[1] - tr.pos[1]) / since] : [0, 0];
+    tr.pos = [pick[0], pick[1]];
+    tr.at = t;
+  }
+  return {mode: pred ? 'roi' : 'search', b: pick ? [Math.round(pick[0]), Math.round(pick[1]), Math.round(pick[2] * 100) / 100] : null, rejected};
+}
+
 // 캡처: 최신 프레임 하나만 들고 있다. 새 프레임이 오면 이전 것은 닫는다(검출이 못 쓴 프레임 = 건너뜀).
 function startReader(track) {
   const reader = new MediaStreamTrackProcessor({track}).readable.getReader();
@@ -119,8 +156,9 @@ async function phase(spec, reader, video) {
   if (out.error) return out;
   const arrivals0 = reader.arrivals.length, t0 = now(), tEnd = t0 + spec.seconds * 1000, vt0 = video.currentTime;
   let k = 0;
+  const tracker = {pos: null, vel: [0, 0], at: 0};
   while (now() < tEnd) {
-    if (!spec.person && !spec.ball) { await sleep(100); continue; }
+    if (!spec.person && !spec.ball && !spec.ballTrack) { await sleep(100); continue; }
     const startAt = now();
     const got = reader.take();
     if (!got) { await sleep(2); continue; }
@@ -134,6 +172,12 @@ async function phase(spec, reader, video) {
       if (spec.ball && k % (spec.ballEvery || 1) === 0) {
         const t2 = now();
         rec.b = ball(await detect(spec.ball, core.MODEL_INPUT));
+        rec.bMs = r1(now() - t2);
+      }
+      if (spec.ballTrack) {
+        const t2 = now();
+        const step = await ballStep(tracker, startAt);
+        rec.b = step.b; rec.bMode = step.mode; rec.bRej = step.rejected;
         rec.bMs = r1(now() - t2);
       }
     } catch (error) {
@@ -150,12 +194,15 @@ async function phase(spec, reader, video) {
   out.videoAdvance = r1(video.currentTime - vt0);
   out.capture = gapStats(reader.arrivals.slice(arrivals0));
   out.detectFps = r1(out.iters.length / (elapsed / 1000));
+  // GPU 사용률: 검출에 쓴 시간 합 ÷ 경과 시간(#57 B3)
+  out.gpuBusy = Math.round(out.iters.reduce((a, i) => a + (i.pMs || 0) + (i.bMs || 0), 0) / elapsed * 1000) / 1000;
+  if (spec.ballTrack) out.ballModes = out.iters.reduce((m, i) => (m[i.bMode] = (m[i.bMode] || 0) + 1, m), {});
   const ms = out.iters.map(i => i.ms).sort((a, b) => a - b);
   if (ms.length) out.msMedian = ms[ms.length >> 1], out.msP90 = ms[Math.floor(ms.length * 0.9)];
   return out;
 }
 
-// cfg = {phases: [{name, seconds, person?: 입력 크기, ball?: 'sq420'|'sq560'|'tile2x2', ballEvery?, targetFps?}]}
+// cfg = {phases: [{name, seconds, person?: 입력 크기, ball?: 'sq420'|'sq560'|'tile2x2', ballEvery?, ballTrack?: true, targetFps?}]}
 export async function run(cfg) {
   const report = {startedIso: new Date().toISOString(), cfg};
   const stream = self.__r1stream, yt = self.__yt, video = document.getElementById('video');

@@ -73,6 +73,55 @@ def pct(xs, p):
     return round(s[min(len(s) - 1, int(p * len(s)))], 3) if s else None
 
 
+def b2t_samples(lo, hi):
+    """오프라인 B2t 공(field-q1-* 공 점, 0.2초 표본) → {프레임: (지면 X, 지면 Y) | None}. 보정 없는 프레임은 넣지 않는다."""
+    from analysis.quality_report import ground_y
+    out = {}
+    for f in sorted(glob.glob(str(ROOT / 'app/auto-v5/field-q1-*.json'))):
+        d = json.loads(Path(f).read_text(encoding='utf-8'))
+        if d['end_frame'] < lo or d['start_frame'] > hi:
+            continue
+        ym, sh = d.get('y_map'), d.get('y_shift', 0.0)
+        for fr in d['frames']:
+            if lo <= fr['i'] <= hi and fr['i'] % 5 == 0:
+                b = next((o for o in fr['o'] if o['k'] == 'b'), None)
+                out[fr['i']] = (b['X'], ground_y(b['Y'], ym, sh)) if b else None
+    return out
+
+
+def ball57(its, delta, b2t, hs, seconds):
+    """#57 B4–B7: 공 결과를 오프라인 B2t와 비교(docs/research/realtime-ball-57.md 0.3)"""
+    att = [it for it in its if 'b' in it]
+    if not att:
+        return None
+    rows, both_m, cap_shown, off_shown = [], [], 0, 0
+    for it in att:
+        f = int(round((it['pt'] + delta) * FPS))
+        s = f - f % 5 if f % 5 < 3 else f - f % 5 + 5
+        if s not in b2t:
+            continue
+        g = None
+        if it['b']:
+            H = hs.get(str(s))
+            if H:
+                g = to_ground(inv3(H), it['b'][0], it['b'][1])
+        rows.append((it['pt'] + delta, g))
+        cap_shown += it['b'] is not None
+        off_shown += b2t[s] is not None
+        if g and b2t[s]:
+            both_m.append(((g[0] - b2t[s][0]) ** 2 + (g[1] - b2t[s][1]) ** 2) ** 0.5)
+    jumps = sum(1 for (ta, ga), (tb, gb) in zip(rows, rows[1:]) if ga and gb and tb > ta
+                and ((ga[0] - gb[0]) ** 2 + (ga[1] - gb[1]) ** 2) ** 0.5 / (tb - ta) > 40)
+    lat = [it['ms'] / 1000 - delta for it in att]
+    n = len(rows)
+    return {'attempts': len(att), 'ball_fps': round(len(att) / seconds, 2), 'compared': n,
+            'capture_shown': round(cap_shown / n, 3) if n else None, 'b2t_shown': round(off_shown / n, 3) if n else None,
+            'shown_diff_pp': round(100 * (cap_shown - off_shown) / n, 1) if n else None,
+            'pos_m_median': med(both_m), 'pos_m_p90': pct(both_m, 0.9), 'both': len(both_m),
+            'jumps_over_40': jumps, 'jumps_per_min': round(jumps / (seconds / 60), 2),
+            'latency_s_median': med(lat), 'latency_s_p90': pct(lat, 0.9)}
+
+
 def main(path):
     r1 = json.loads(json.loads(Path(path).read_text(encoding='utf-8'))['result']['result']['value'])
     iters = [(p['name'], it) for p in r1['phases'] for it in p['iters']]
@@ -84,6 +133,7 @@ def main(path):
         ok = [c for c in cs if c['raw_class'] == 'sports_ball' and c['score'] >= BALL_MIN and not c.get('in_ignore_region')]
         balls[i] = max(ok, key=lambda c: c['score']) if ok else None
     hs = json.loads((ROOT / 'app/auto-v5/players-q1.json').read_text(encoding='utf-8'))['h']
+    b2t = b2t_samples(lo, hi)
     with_p = [(n, it) for n, it in iters if it.get('p') is not None]
 
     def frame(pt, d):
@@ -148,6 +198,10 @@ def main(path):
                           'presence_agree': round(agree / len(bi), 3), 'center_px_median': med(dist),
                           'center_within_10px': round(sum(1 for d in dist if d <= 10) / len(dist), 3) if dist else None,
                           'note': '오프라인 공은 sq420(12칸) 기준. 내용 시각을 가장 가까운 5프레임 표본으로 맞춤(최대 0.08초 차)'}
+        b57 = ball57(its, best, b2t, hs, p.get('seconds') or 30)
+        if b57:
+            ph['ball57'] = {**b57, 'person_fps': round(sum(1 for it in its if it.get('p') is not None) / (p.get('seconds') or 30), 2),
+                            'gpu_busy': p.get('gpuBusy'), 'modes': p.get('ballModes')}
         res['phases'][p['name']] = ph
     out = Path(path).with_name('compare.json')
     out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')

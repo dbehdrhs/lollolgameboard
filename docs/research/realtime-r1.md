@@ -3,7 +3,7 @@
 결론: 사람은 지금 모델(RF-DETR Base 560)로 실시간이 된다. 공이 병목이다.
 - 사람: 처리 53 ms, 최대 18.8 fps, 지연 약 0.09초. 같은 장면의 오프라인 검출과 비교하면 재현율·정밀도 89–98%, 발 위치 차이 중앙값 0.1 m다.
 - 공: 오프라인과 같은 12칸(sq420)은 610 ms(1.6 fps)다. 4칸(tile2x2)은 204 ms다.
-- 화면 공유는 앱 탭이 자기 탭을 받아 YouTube 재생기 iframe만 잘라 1280×720, 30 fps로 받았다. 버린 프레임은 6,605개 중 2개다.
+- 화면 공유는 앱 탭이 자기 탭을 받아 YouTube 재생기 iframe만 잘라 1280×720, 30 fps로 받았다. 버린 프레임은 실행 전체 누계 6,605개 중 2개다.
 - 약관: 화면 캡처를 직접 다룬 조항은 없다. 가장 가까운 조항(Developer Policies III.I 14)에 해당하는지는 모호하다(4절). 판단은 사용자가 한다.
 
 ## 1. 방법
@@ -16,7 +16,8 @@
 | 검출 | 오프라인과 같은 RF-DETR Base ONNX, ORT-web 1.31.1 WebGPU, 같은 후처리(`detect_core`). 사람 점수 ≥ 0.5, 공 ≥ 0.3 |
 | 실행 | 헤드리스 Chrome, 새 임시 프로필(끝나면 삭제), YouTube 재생 도메인만 이름 풀이 허용. GPU를 쓰는 다른 작업은 없었다 |
 | 비교 기준 | 오프라인 1Q 원검출(`analysis/work/full/q1`): 사람 full 매 프레임, 공 sq420 5프레임마다. 같은 모델이다. 정답이 아니다 |
-| 내용 시각 | 캡처 프레임의 내용 = 재생기 시각 + δ. δ는 사람 상자 F1이 가장 큰 값으로 찾았다. 두 실행 모두 **δ = −0.04초**다(재생기 시각보다 0.04초 늦은 화면) |
+| 재생 시각 | 앱 `#video` 시각(링크 재생 맞춤값: YouTube 재생기 시각 + 쿼터 맞춤). 이슈가 말한 `getCurrentTime`을 직접 읽지 않고 이 값을 쓴다(#56 reviewer 지적) |
+| 내용 시각 | 캡처 프레임의 내용 = 재생 시각 + δ. δ는 사람 상자 F1이 가장 큰 값으로 찾았다. 두 실행 모두 **δ = −0.04초**다(재생기 시각보다 0.04초 늦은 화면) |
 | 지연 | 결과가 나온 순간의 재생 시각 − 분석한 화면의 내용 시각 = 처리 시간 − δ |
 
 코드
@@ -43,7 +44,7 @@
 | 공 tile2x2(4칸) | 206, 204 ms | 4.8, 4.9 | 0.25초 | 일치 54.5%, 73.5% / 5.9, 5.7 px |
 | 사람 560 + 공 4칸(3번에 1번) | 56 / 261 ms | 8.2 | 0.095 / 0.30초 | 사람 재현율 94.8%, 97.2% |
 
-- 30초 동안 놓친 프레임(`track.stats`): 6,605프레임 가운데 버림 2. 캡처 간격이 중앙값의 2.5배를 넘은 경우는 0이다.
+- 놓친 프레임(`track.stats`, 30초가 아니라 실행 전체 누계): 6,605프레임 가운데 버림 2. 캡처 간격이 중앙값의 2.5배를 넘은 경우는 0이다.
 - 검출이 쓰지 않은 캡처 프레임은 일부러 건너뛴 것이다(최신 프레임만 처리).
 - 사람 입력 크기는 560만 쓸 수 있다. 줄이면 빨라지지만 검출이 거의 없어진다. 모델이 560으로 학습됐기 때문으로 보인다(미검증).
 - 공 '일치'는 오프라인 sq420 결과와의 일치다. 정답과의 일치가 아니다. 장면마다 크게 흔들린다(4칸 54.5% ↔ 73.5%).
@@ -68,10 +69,10 @@
 
 | 조항 | 원문(요약 인용) | 이 구조에 대해 |
 |---|---|---|
-| 개발자 정책 III.I 14 | "use any technology other than YouTube API Services to access or retrieve API Data ... including to access any portion of any YouTube audiovisual content" | **가장 큰 쟁점, 모호.** API 약관 정의에서 API Data는 audiovisual content를 포함한다. 화면 공유로 받은 프레임이 'API 아닌 기술로 audiovisual content에 접근'인지 문서만으로는 정해지지 않는다 |
-| 개발자 정책 III.E.4(h) | "access or use API Data to create new or derived data or metrics" | 위가 해당한다면 선수·공 위치가 '파생 데이터'인지도 쟁점이다. 모호 |
+| 개발자 정책 III.I 14 | "use any technology other than YouTube API Services to access or retrieve API Data ... including to access any portion of any YouTube audiovisual content" | 뒷부분 "including to access …"는 reviewer가 원문 그대로 확인하지 못했다(미검증). **가장 큰 쟁점, 모호.** API 약관 정의에서 API Data는 audiovisual content를 포함한다. 화면 공유로 받은 프레임이 'API 아닌 기술로 audiovisual content에 접근'인지 문서만으로는 정해지지 않는다 |
+| 개발자 정책 III.E.4 8번 (ii) | "access or use API Data to create new or derived data or metrics" | 위가 해당한다면 선수·공 위치가 '파생 데이터'인지도 쟁점이다. 모호 |
 | 개발자 정책 III.I 7 | "separate, isolate, or modify the audio or video components" | 예시는 다른 오디오 입히기다. 프레임만 쓰는 것이 해당하는지 모호 |
-| 개발자 정책 III.E.1(a) | "download, import, backup, cache, or store copies of YouTube audiovisual content" 금지 | 명확한 금지. 이 구조는 저장하지 않는다(메모리에서 바로 닫음). 메모리 처리가 'cache'인지는 모호 |
+| 개발자 정책 III.E.1 1번 | "download, import, backup, cache, or store copies of YouTube audiovisual content" 금지 | 명확한 금지. 이 구조는 저장하지 않는다(메모리에서 바로 닫음). 메모리 처리가 'cache'인지는 모호 |
 | 이용약관 1·3 | 복제·다운로드·변경 금지, "automated means (such as robots ... scrapers)" 금지 | 사용자가 자기 브라우저에서 재생하고 공유한다. 해당 여부 모호 |
 | RMF Overlays | "must not display overlays ... in front of any part of a YouTube embedded player" | 지금도 지킨다(#40). 실시간 결과도 재생기 옆에만 보인다 |
 | 개발자 정책 III.I 9 | 화면에 안 보이는 background player 금지 | 재생기는 늘 보여야 한다 |
