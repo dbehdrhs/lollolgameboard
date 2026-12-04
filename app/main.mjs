@@ -63,7 +63,7 @@ function loadQuarter(q,time=0){
  posReady=false; // 새 쿼터 영상이 원하는 시각에 도착한 뒤에만 위치를 저장한다
  quarter=Number(q);mode='analysis';tacticId='';selected='';pending=null;arrowStart=null;history.clear();clearSceneForm();ab=AB_EMPTY; // 쿼터를 바꾸면 이전 영상의 반복 구간 해제(#21)
  const item=videos.find(v=>v.quarter===quarter);if(!item)return;
- $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=DEV?`${item.width}×${item.height} · ${item.fps}fps`:`${quarter}Q · ${format(item.duration)}`;$('video-loading').hidden=false;
+ $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=DEV?`${item.width}×${item.height} · ${item.fps}fps`:'';$('video-loading').hidden=false;
  const yl=ytSource(quarter);
  if(yl){$('video-name').textContent=`YouTube ${yl.id} · `+(yl.quarter?`${yl.quarter}Q 분석 자료와 맞춤`:'분석 자료 없음');$('video-info').textContent=`${quarter}Q · YouTube 링크`;ytMedia.useYouTube(yl.id,{offset:yl.offset||0}).then(()=>{ytRetried=false;}).catch(e=>{if(!ytMedia.active()||e.code!==undefined)ytFailed(e);});}
  else{ytMedia?.useFile();video.src='/video/'+encodeURIComponent(item.name);video.load();}
@@ -74,7 +74,7 @@ function addTool(team){if(mode==='tactics'&&!tactic())return;video.pause();const
 function point(event){const rect=$('pitch').getBoundingClientRect();return {x:Math.max(.03,Math.min(.97,(event.clientX-rect.left)/rect.width)),y:Math.max(.04,Math.min(.96,(event.clientY-rect.top)/rect.height))};}
 function moveSelected(dx,dy){if(!selected)return;video.pause();const next=positions(),p=next.find(p=>p.id===selected);if(!p)return;if(p.predicted){notice('예상 위치는 직접 수정할 수 없습니다. 현재 영상 시각의 실제 위치를 먼저 기록해 주세요.',true);return;}p.x=clamp(p.x+dx);p.y=clamp(p.y+dy);setPositions(next);}
 function renderBoard(){
- const current=positions(),observed=mode==='tactics'?false:frame().kind!=='empty',predicted=current.some(position=>position.predicted);const status=mode==='tactics'?`가상 작전 · 기준 ${format(tactic()?.anchor)}`:predicted?`실제 기록 + 예상 보간 · ${format(now())}`:observed?`실제 분석 기록 · ${format(now())}`:'이 시각 기록 없음';
+ const current=positions(),observed=mode==='tactics'?false:frame().kind!=='empty',predicted=current.some(position=>position.predicted);const status=mode==='tactics'?`가상 작전 · 기준 ${format(tactic()?.anchor)}`:predicted?`실제 기록 + 예상 보간 · ${format(now())}`:observed?`실제 분석 기록 · ${format(now())}`:'';
  $('board-status').textContent=status;$('pitch-empty').hidden=!!current.length;$('tokens').replaceChildren();
  for(const p of current){const button=document.createElement('button');const motion=p.team==='ball'?{heading:null,speed:null}:motionFor(p.id,now());const heading=p.heading??motion.heading,gaze=p.gaze??heading;button.className='token '+p.team+(p.predicted?' predicted':'');button.type='button';button.dataset.uid=p.id;button.style.left=p.x*100+'%';button.style.top=p.y*100+'%';button.title=p.predicted?'예상 위치 · 앞뒤 분석 기록으로 보간됨':`실제 분석 기록${motion.speed==null?'':` · 속도 ${motion.speed.toFixed(3)} 필드/초`}`;button.setAttribute('aria-label',`${p.predicted?'예상 위치 ':''}${p.team==='home'?'A팀':p.team==='away'?'B팀':'공'} ${p.team==='ball'?'':p.number+'번'}`);button.setAttribute('aria-pressed',String(p.id===selected));if(p.team!=='ball'&&heading!=null){button.style.setProperty('--heading',`${heading}deg`);button.style.setProperty('--gaze',`${gaze??heading}deg`);const direction=document.createElement('i');direction.className='direction-line';const gazeCone=document.createElement('i');gazeCone.className='gaze-cone';button.append(direction,gazeCone);}const label=document.createElement('span');label.className='token-label';label.textContent=p.predicted?'~'+p.number:p.number;button.append(label);$('tokens').append(button);}
  $('arrow-lines').replaceChildren();if(mode==='tactics')for(const a of tactic()?.arrows||[]){const line=document.createElementNS('http://www.w3.org/2000/svg','line');for(const key of ['x1','y1','x2','y2'])line.setAttribute(key,String(a[key]*100));$('arrow-lines').append(line);}
@@ -247,7 +247,7 @@ async function start(){
   try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);project=validateProject(saved.project,videos);if(saved.project?.teams?.palette!==project.teams.palette){try{localStorage.setItem(KEY,JSON.stringify({...saved,project}));}catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;viewMode=saved.viewMode==='3d'&&feat.on('view-3d')?'3d':'2d';view3d=savedView(saved.view3d);}}catch(error){storageBlocked=true;notice('이 브라우저의 기존 저장자료를 읽지 못했습니다. 원본은 덮어쓰지 않습니다. JSON 백업 자료를 불러와 복구하세요.',true);}
   try{const p=JSON.parse(localStorage.getItem(POS_KEY)||'null');if(p&&[1,2,3,4].includes(p.quarter)&&Number.isFinite(p.time)&&videos.some(v=>v.quarter===p.quarter)){quarter=p.quarter;initialTime=Math.max(0,p.time);}}catch{/* 위치 자료가 없거나 깨짐: 프로젝트 자료 기준 */}
   if(matchMedia('(max-width:480px)').matches)$('board-legend').open=false; // #27 P1-5: 좁은 화면은 범례를 접어 한 줄 요약만
-  loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'로컬 자동 저장 · JSON 백업 권장';
+  loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'자동 저장';
  }catch(error){notice(error.message+' · scripts/serve_local.py로 실행해 주세요.',true);$('video-loading').textContent='로컬 서버/영상 목록 확인 필요';}
 }
 autoOverlay=window.__autoOverlay=createAutoOverlay({video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),enabledEl:$('auto-enabled'),badgeEl:$('auto-badge'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
@@ -355,7 +355,7 @@ function applyFeatures(){
    if(s==='live'&&lab.dataset.tier==='exp'){delete lab.dataset.tier;lab.querySelector('.exp-badge')?.remove();lab.dataset.live='1';MAIN_GROUP?.append(lab);if(f.id==='player-overlay')lab.after($('overlay-targets'));}}   // #44: 표시 대상 줄은 선수 표시 칸을 따라간다 // live: '실험' 표시 없이 일반 레이어(기본 꺼짐은 그대로)
   else if(f.kind==='ui'&&s==='experimental'&&!$('feat-'+f.id)&&EXP_GROUP){ // 늘 보이던 기능을 실험으로: 실험 묶음 안의 켜기 칸(기본 꺼짐)
    const lab=document.createElement('label');lab.className='check';lab.dataset.tier='exp';const inp=document.createElement('input');inp.type='checkbox';inp.id='feat-'+f.id;
-   inp.onchange=()=>{feat.setOptIn(f.id,inp.checked);applyFeatures();renderAll();};lab.append(inp,f.name+' ',Object.assign(document.createElement('span'),{className:'exp-badge',textContent:'실험'}));EXP_GROUP.append(lab);}}
+   inp.onchange=()=>{feat.setOptIn(f.id,inp.checked);applyFeatures();renderAll();};lab.append(inp,f.name);EXP_GROUP.append(lab);}}
  if(!feat.on('ab-repeat')&&(ab.a!==null||ab.b!==null)){ab=AB_EMPTY;$('ab-name-form').hidden=true;}
  if(!feat.on('view-3d')&&viewMode==='3d')viewMode='2d';
  if(!feat.on('youtube-link')&&ytSel)stopYouTube();

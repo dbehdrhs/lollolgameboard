@@ -30,7 +30,7 @@
     if (E === 'experimental') {   // 실험 묶음 안 켜기 칸(기본 꺼짐) → 켜면 보인다 → 끄면 다시 숨는다
       await openLayer(); const box = $('feat-' + F);
       out.exp = {inExpGroup: !!box && exp.contains(box), checked: box?.checked, badge: !!box?.closest('label')?.querySelector('.exp-badge'), visible: vis(box)};
-      ok(out.exp.inExpGroup && out.exp.checked === false && out.exp.badge && out.exp.visible, '2 실험 켜기 칸 ' + JSON.stringify(out.exp));
+      ok(out.exp.inExpGroup && out.exp.checked === false && out.exp.visible, '2 실험 켜기 칸(#48: 실험 표시는 묶음 제목 하나) ' + JSON.stringify(out.exp));
       box.click(); await sleep(200); out.exp.afterOn = feats().filter(e => e.hasAttribute('data-feat-off')).length; ok(out.exp.afterOn === 0 && gate.on(F), '2 켜면 보임');
       box.click(); await sleep(200); out.exp.afterOff = feats().filter(e => e.hasAttribute('data-feat-off')).length; ok(out.exp.afterOff === out.els && !gate.on(F), '2 끄면 숨음');
       layer.open = false; await sleep(100);
@@ -41,7 +41,7 @@
     await openLayer(); const lab = inp.closest('label');
     out.toggle = {visible: vis(inp), inExp: exp.contains(lab), inMain: main.contains(lab), badge: !!lab.querySelector('.exp-badge'), checked: inp.checked};
     if (E === 'hidden') ok(!out.toggle.visible && !inp.checked, '1 hidden: 켜기 칸 안 보임 ' + JSON.stringify(out.toggle));
-    if (E === 'experimental') ok(out.toggle.visible && out.toggle.inExp && out.toggle.badge && !inp.checked, '1 experimental: 실험 묶음·기본 꺼짐 ' + JSON.stringify(out.toggle));
+    if (E === 'experimental') ok(out.toggle.visible && out.toggle.inExp && !inp.checked, '1 experimental: 실험 묶음·기본 꺼짐 ' + JSON.stringify(out.toggle));
     if (E === 'live') ok(out.toggle.visible && out.toggle.inMain && !out.toggle.badge && !inp.checked, '1 live: 일반 레이어·실험 표시 없음·기본 꺼짐 ' + JSON.stringify(out.toggle));
     layer.open = false; await sleep(100);
   }
@@ -70,7 +70,8 @@
     out.ab = {info: vis($('ab-info')), handles: [...document.querySelectorAll('.mtl-handle')].filter(vis).length};
     ok((out.ab.info || out.ab.handles > 0) === (E === 'live'), '3 [ ] 단축키 ' + JSON.stringify(out.ab));
   }
-  if (F === 'fullscreen-minimap') { out.fs = {btn: vis($('fullscreen')), hint: vis(document.querySelector('#transport-shortcuts [data-feature="fullscreen-minimap"]'))}; ok(out.fs.btn === (E === 'live') && out.fs.hint === (E === 'live'), '3 전체 화면 단추·안내 ' + JSON.stringify(out.fs)); }
+  // #48: 단축키 안내는 접힌 '세부 이동' 안이라 보임 대신 기능 스위치로 꺼졌는지 본다
+  if (F === 'fullscreen-minimap') { out.fs = {btn: vis($('fullscreen')), hint: (h => !!h && !h.closest('[data-feat-off]'))(document.querySelector('#transport-shortcuts [data-feature="fullscreen-minimap"]'))}; ok(out.fs.btn === (E === 'live') && out.fs.hint === (E === 'live'), '3 전체 화면 단추·안내 ' + JSON.stringify(out.fs)); }
 
   out.overflowX = document.documentElement.scrollWidth - document.documentElement.clientWidth; ok(out.overflowX <= 0, '4 가로 넘침 ' + out.overflowX);
   out.external = external(); ok(!out.external.length, '4 외부 요청 ' + out.external.join(','));
