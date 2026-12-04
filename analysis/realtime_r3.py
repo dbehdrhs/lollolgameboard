@@ -187,7 +187,7 @@ def run(path):
     minutes = (steps[-1]['ct'] - steps[0]['ct']) / 60
     matched = offl = mine = 0
     dists, last_match, switches, rt_spans, off_spans = [], {}, 0, {}, {}
-    stable, cand, raw_switches = {}, {}, 0
+    stable, cand, raw_switches, sw_alive, sw_gone = {}, {}, 0, 0, 0
     for st in steps:
         O, R = people.get(st['s'], []), st['people']
         offl += len(O)
@@ -211,6 +211,11 @@ def run(path):
                     cand[rid] = (okey, st['ct'])
                 elif st['ct'] - since >= SWITCH_HOLD_S:
                     switches += 1
+                    # 진단(판정에 쓰지 않음): 바뀌기 전 오프라인 추적이 이 표본에 아직 있으면 실시간 쪽 전환, 없으면 오프라인 추적이 끊긴 것
+                    if stable[rid] in {o[0] for o in O}:
+                        sw_alive += 1
+                    else:
+                        sw_gone += 1
                     stable[rid] = okey
                     cand.pop(rid, None)
         for r in R:
@@ -230,6 +235,7 @@ def run(path):
            'T1_match_rate': round(matched / offl, 3) if offl else None, 'precision': round(matched / mine, 3) if mine else None,
            'T2_pos_m_median': C.med(dists), 'pos_m_p90': C.pct(dists, 0.9),
            'T3_id_switch_per_min': round(switches / minutes, 2) if minutes else None, 'raw_switch_per_min_0_4': round(raw_switches / minutes, 2) if minutes else None,
+           'switch_old_offline_alive_per_min': round(sw_alive / minutes, 2) if minutes else None, 'switch_old_offline_gone_per_min': round(sw_gone / minutes, 2) if minutes else None,
            'T4_survive8_ratio': round(s8r / s8o, 3) if s8r is not None and s8o else None, 'survive8_realtime': s8r, 'survive8_offline': s8o,
            'tracks_realtime': len(rt_spans), 'tracks_offline': len(off_spans), 'relinked_ids': pt.next_id - 1 - len(rt_spans) if rt_spans else None,
            'T5_cpu_ms_median': C.med(cpu), 'cpu_ms_p90': C.pct(cpu, 0.9),
