@@ -334,7 +334,7 @@ def evaluate(steps, cpu, people, balls, next_id, keymap=None):
             'ball_pos_m_median': C.med(ball_d)}
 
 
-def run(path):
+def run(path, h_override=None):
     r1 = json.loads(json.loads(Path(path).read_text(encoding='utf-8'))['result']['result']['value'])
     phase = next(p for p in r1['phases'] if p['iters'] and any('p' in it for it in p['iters']))
     its = [it for it in phase['iters'] if 'p' in it]
@@ -342,6 +342,8 @@ def run(path):
     delta = cmp['delta_s']
     lo, hi = int((its[0]['pt'] + delta - 1) * FPS), int((its[-1]['pt'] + delta + 1) * FPS)
     people, hs = offline_people(lo, hi)
+    if h_override:   # #59 P5: 인과 보정으로 만든 h(analysis/realtime_r2.py hfile)로 바꿔 넣는다
+        hs = json.loads(Path(h_override).read_text(encoding='utf-8'))['h']
     import glob
     head = json.loads(Path(sorted(glob.glob(str(ROOT / 'app/auto-v5/field-q1-*.json')))[0]).read_text(encoding='utf-8'))
     ym, sh = head.get('y_map'), head.get('y_shift', 0.0)
@@ -357,10 +359,11 @@ def run(path):
         steps2, cpu2 = track(its, delta, hs, t2)
         res['v2'] = evaluate(steps2, cpu2, people, balls, t2.next_id)
         res['v2_vs_relinked'] = evaluate(steps2, cpu2, people, balls, t2.next_id, keymap)
-    Path(path).with_name('r3.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    res['h_source'] = str(h_override) if h_override else 'players-q1.json(오프라인)'
+    Path(path).with_name('r3-causal-h.json' if h_override else 'r3.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
     print(json.dumps(res, ensure_ascii=False))
     return res
 
 
 if __name__ == '__main__':
-    run(sys.argv[1])
+    run(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
