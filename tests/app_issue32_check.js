@@ -13,9 +13,9 @@
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(1000);
   const out = {width: innerWidth, coarse: matchMedia('(pointer: coarse)').matches};
 
-  // 4. 첫 알림(새 프로필): 자동 작전판 기준
-  out.firstNotice = txt($('notice'));
-  ok(/자동/.test(out.firstNotice) && !/선수 위치는 수동으로 기록하세요/.test(out.firstNotice), '4 첫 알림 문구');
+  // 4. 첫 화면(새 프로필): 자동 작전판 기준. #48부터 성공 알림은 띄우지 않고 작전판 경고 줄이 '자동 위치'를 알린다
+  out.firstNotice = txt($('notice')); out.fieldWarning = txt($('field-warning'));
+  ok((/자동/.test(out.firstNotice) || /자동/.test(out.fieldWarning)) && !/선수 위치는 수동으로 기록하세요/.test(out.firstNotice), '4 첫 화면 자동 작전판 안내');
 
   $('time-input').value = ARG.t; $('seek').click(); await sleep(1200);
 
