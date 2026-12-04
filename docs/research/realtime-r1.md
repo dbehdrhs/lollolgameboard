@@ -24,6 +24,7 @@
 - `analysis/realtime_r1_compare.py`(비교)
 - `scripts/realtime_serve.py`: 앱과 모델을 같은 출처로 내주는 개발 서버. COEP가 없어 YouTube iframe이 열린다.
 - `scripts/tab_capture_spike.py`: `--serve realtime --allow-youtube`를 더했다.
+- `analysis/realtime_r1_steps.py`: 측정 단계 파일을 만든다(재생 진행 확인 뒤 공유, 스크린샷 없음).
 
 결과: `analysis/work/tab-capture/r1-full1`(1Q 20초부터), `r1-full3`(150초부터)의 `r1.json`, `compare.json`. 상자 좌표와 시각만 있다.
 
