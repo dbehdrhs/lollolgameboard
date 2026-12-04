@@ -274,6 +274,7 @@ def evaluate(steps, cpu, people, balls, next_id, keymap=None):
     matched = offl = mine = 0
     dists, last_match, switches, rt_spans, off_spans = [], {}, 0, {}, {}
     stable, cand, raw_switches, sw_alive, sw_gone = {}, {}, 0, 0, 0
+    nogate = []
     for st in steps:
         O = [(km.get(o[0], o[0]), o[1], o[2]) for o in people.get(st['s'], [])]
         R = st['people']
@@ -281,6 +282,9 @@ def evaluate(steps, cpu, people, balls, next_id, keymap=None):
         mine += len(R)
         pairs = hungarian([[math.dist((r[1], r[2]), (o[1], o[2])) if math.dist((r[1], r[2]), (o[1], o[2])) <= MATCH_M else BIG for o in O] for r in R]) if R and O else []
         matched += len(pairs)
+        if R and O:   # #59 2판 P5: 문턱 없는 짝짓기 거리(1 m 짝 문턱 밖 차이까지 본다)
+            free = hungarian([[math.dist((r[1], r[2]), (o[1], o[2])) for o in O] for r in R])
+            nogate += [math.dist((R[i][1], R[i][2]), (O[j][1], O[j][2])) for i, j in free]
         for i, j in pairs:
             dists.append(math.dist((R[i][1], R[i][2]), (O[j][1], O[j][2])))
             rid, okey = R[i][0], O[j][0]
@@ -321,7 +325,7 @@ def evaluate(steps, cpu, people, balls, next_id, keymap=None):
     per = lambda n: round(n / minutes, 2) if minutes else None
     return {'steps': len(steps), 'minutes': round(minutes, 2), 'content_s': [round(steps[0]['ct'], 1), round(steps[-1]['ct'], 1)],
             'T1_match_rate': round(matched / offl, 3) if offl else None, 'precision': round(matched / mine, 3) if mine else None,
-            'T2_pos_m_median': C.med(dists), 'pos_m_p90': C.pct(dists, 0.9),
+            'T2_pos_m_median': C.med(dists), 'pos_m_p90': C.pct(dists, 0.9), 'pos_m_median_nogate': C.med(nogate),
             'T3_id_switch_per_min': per(switches), 'raw_switch_per_min_0_4': per(raw_switches),
             'switch_old_offline_alive_per_min': per(sw_alive), 'switch_old_offline_gone_per_min': per(sw_gone),
             'T4_survive8_ratio': round(s8r / s8o, 3) if s8r is not None and s8o else None, 'survive8_realtime': s8r, 'survive8_offline': s8o,

@@ -110,22 +110,66 @@ def relocalize(q, idx, gray, library):
     return best if best and best[0] >= MIN_INL else None
 
 
-def run(start, n, out_path):
-    anchors = past_anchors(start)
-    library = []
+def score_same_path(cam, T, dt):
+    """2판 3.2절: 변환(기준 카메라 + T)으로 투영한 선 점의 흰 선 거리 변환 중앙값(realign.score와 같은 영역·상한)"""
+    q, ok = img_points(cam, T)
+    ins = ok & (q[:, 0] > 5) & (q[:, 0] < 1275) & (q[:, 1] > 205) & (q[:, 1] < 715)
+    if ins.sum() < 40:
+        return 25.0
+    xi, yi = np.clip(q[ins, 0].round().astype(int), 0, 1279), np.clip(q[ins, 1].round().astype(int), 0, 719)
+    return float(np.median(dt[yi, xi]))
+
+
+BASE_B = {k: FIT['cams']['4475'][k] for k in ('C', 'roll', 'k1')}   # (b) 설치 정보: 카메라 위치·roll만
+
+
+def initial_b(cap):
+    """(b) 쿼터 0–5초(0.2초마다 26장) 흰 선 전역 탐색 → 잔차가 가장 작은 (프레임, 카메라)"""
+    best = None
+    for f in range(0, 130, 5):
+        img = read_at(cap, f)
+        if img is None:
+            continue
+        dt, _ = dt_of(img, boxes_of(Q).get(f, []))
+        cam, qual = realign({**BASE_B, 'pan': -1.5, 'tilt': 0.1, 'f': 1200.0}, P, dt, init=None)
+        if cam is not None and qual['median_px'] is not None and (best is None or qual['median_px'] < best[2]):
+            best = (f, cam, qual['median_px'])
+    return best
+
+
+def run(start, n, out_path, mode='a', refine=False):
     caps = {}
-    for aid, a in anchors.items():
+    library = []
+    if mode == 'b':
+        cap0 = video(Q)
+        t_init = time.perf_counter()
+        f0, cam0, med0 = initial_b(cap0)
+        init_info = {'frame': f0, 'median_px': med0, 'seconds': round(time.perf_counter() - t_init, 1)}
+        anchors = {0: {'frame': f0, 'cam': cam0, 'quarter': Q, 'initial_b': True}}
+        img = read_at(cap0, f0)
+        e = orb_entry(Q, f0, cv2.cvtColor(img, cv2.COLOR_BGR2GRAY))
+        if e:
+            library.append(('anchor0', e[0], e[1], 0, np.eye(3)))
+        first_frame = f0
+    else:
+        anchors = past_anchors(start)
+        init_info = None
+        first_frame = start
+    for aid, a in (anchors.items() if mode == 'a' else []):
         cap = caps.setdefault(a['quarter'], video(a['quarter']))
         img = read_at(cap, a['frame'])
         e = orb_entry(a['quarter'], a['frame'], cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)) if img is not None else None
         if e:
             library.append((f"anchor{aid}", e[0], e[1], aid, np.eye(3)))
     cap = video(Q)
-    cap.set(cv2.CAP_PROP_POS_FRAMES, start)
-    rec, cpu = {}, []
+    cap.set(cv2.CAP_PROP_POS_FRAMES, first_frame)
+    rec, cpu, refines = {}, [], []
     a, T, prev, need, wait = None, None, None, True, 0
+    if mode == 'b':
+        a, T, need = 0, np.eye(3), False
     next_id = max(anchors) + 1 if anchors else 0
-    for idx in range(start, start + n):
+    since_refine, just_reloc = 0, False
+    for idx in range(first_frame, start + n):
         ok, img = cap.read()
         if not ok:
             break
@@ -156,6 +200,7 @@ def run(start, n, out_path):
                     _, a, T, key = r
                     rec[idx] = {'a': a, 'T': T.copy(), 'how': 'reloc', 'key': key}
                     need = False
+                    just_reloc = True
         if not need and a is not None:
             cam_est = from_H(T, anchors[a]['cam'])
             ang = math.degrees(math.acos(max(-1, min(1, direction(cam_est) @ direction(anchors[a]['cam'])))))
@@ -170,23 +215,44 @@ def run(start, n, out_path):
                 anchors[a] = {'frame': idx, 'cam': cam, 'quarter': Q, 'online': True}
                 T = np.eye(3)
                 rec[idx] = {**rec[idx], 'a': a, 'T': T.copy(), 'new_anchor': True}
-            if (idx - start) % LIB_EVERY == 0:
+            # 2판 3.1절: 1초마다·재정렬 직후 흰 선 지역 맞춤, 같은 경로 잔차가 줄면 그 프레임을 새 기준으로
+            since_refine += 1
+            if refine and (since_refine >= 25 or just_reloc):
+                tr0 = time.perf_counter()
+                dt, _ = dt_of(img, boxes_of(Q).get(idx, []))
+                cur = score_same_path(anchors[a]['cam'], T, dt)
+                est = from_H(T, anchors[a]['cam'])
+                cam_r, qual = realign({**est}, P, dt, init=est)
+                new = score_same_path(cam_r, np.eye(3), dt) if cam_r is not None else 99.0
+                if new < cur:
+                    a = next_id
+                    next_id += 1
+                    anchors[a] = {'frame': idx, 'cam': cam_r, 'quarter': Q, 'online': True, 'refine': True}
+                    T = np.eye(3)
+                    rec[idx] = {**rec[idx], 'a': a, 'T': T.copy(), 'refined': True}
+                refines.append({'i': idx, 'before': round(cur, 2), 'after': round(new, 2), 'used': new < cur, 'ms': round((time.perf_counter() - tr0) * 1000, 1)})
+                since_refine, just_reloc = 0, False
+            if (idx - first_frame) % LIB_EVERY == 0:
                 e = orb_entry(Q, idx, gray)
                 if e:
                     library.append((f"key{idx}", e[0], e[1], a, T.copy()))
         cpu.append((time.perf_counter() - t0) * 1000)
         prev = gray
-    first = next((i for i in sorted(rec) if 'T' in rec[i]), None)
-    doc = {'quarter': Q, 'start': start, 'n': n, 'first_ok': first, 'anchors_known': sorted(k for k in anchors if not anchors[k].get('online')),
-           'anchors': {str(k): v for k, v in anchors.items()},
-           'frames': {str(k): ({**v, 'T': np.round(v['T'], 8).tolist()} if 'T' in v else v) for k, v in sorted(rec.items())},
-           'cpu_ms': [round(c, 2) for c in cpu], 'versions': {'opencv': cv2.__version__}}
+    first = next((i for i in sorted(rec) if 'T' in rec[i] and i >= start), None)
+    win = {k: v for k, v in rec.items() if k >= start}   # (b)는 쿼터 0초부터 돌지만 기록은 구간만
+    used = {v['a'] for v in win.values() if 'a' in v and v['a'] is not None}
+    doc = {'quarter': Q, 'start': start, 'n': n, 'mode': mode, 'refine': refine, 'initial_b': init_info, 'first_ok': first,
+           'anchors_known': sorted(k for k in anchors if not anchors[k].get('online')),
+           'anchors': {str(k): v for k, v in anchors.items() if k in used or not v.get('online')},
+           'frames': {str(k): ({**v, 'T': np.round(v['T'], 8).tolist()} if 'T' in v else v) for k, v in sorted(win.items())},
+           'cpu_ms': [round(c, 2) for c in cpu[-len(win):]] if win else [], 'refines': [r for r in refines if r['i'] >= start],
+           'refines_before_window': sum(1 for r in refines if r['i'] < start), 'versions': {'opencv': cv2.__version__}}
     Path(out_path).parent.mkdir(parents=True, exist_ok=True)
     Path(out_path).write_text(json.dumps(doc), encoding='utf-8')
     hows = {}
     for v in rec.values():
         hows[v['how']] = hows.get(v['how'], 0) + 1
-    print(json.dumps({'first_ok': first, 'hows': hows, 'anchors_known': len(doc['anchors_known']), 'cpu_ms_median': float(np.median(cpu)) if cpu else None}))
+    print(json.dumps({'mode': mode, 'refine': refine, 'initial_b': init_info, 'first_ok': first, 'hows': hows, 'anchors_known': len(doc['anchors_known']), 'cpu_ms_median': float(np.median(doc['cpu_ms'])) if doc['cpu_ms'] else None}))
 
 
 def img_points(cam, T):
@@ -199,9 +265,10 @@ def img_points(cam, T):
 
 def evaluate(path):
     doc = json.loads(Path(path).read_text(encoding='utf-8'))
-    start, n = doc['start'], doc['n']
+    start, n = doc['start'], min(doc['n'], 1500)   # P1–P4·W는 60초(2판 3.3절)
+    doc['cpu_ms'] = doc['cpu_ms'][:n]
     ca = {int(k): v['cam'] for k, v in doc['anchors'].items()}
-    cf = {int(k): v for k, v in doc['frames'].items() if 'T' in v}
+    cf = {int(k): v for k, v in doc['frames'].items() if 'T' in v and int(k) < start + n}
     m = offline_map(Q)
     oa = {int(k): v['cam'] for k, v in m['anchors'].items() if 'cam' in v}
     of = {int(k): v for k, v in m['frames'].items() if v.get('a') is not None and int(k) in range(start, start + n)}
@@ -220,7 +287,7 @@ def evaluate(path):
             gc, go = ground(ca[cf[i]['a']], cf[i]['T'], p), ground(oa[of[i]['a']], of[i]['T'], p)
             if gc is not None and go is not None:
                 foot_d.append(math.dist(gc, go))
-    # 진단(판정에 쓰지 않음): 1초마다 두 변환이 그 프레임 실제 흰 선과 얼마나 맞는지(realign.score 중앙값 px, 상한 25)
+    # W(2판 3.2절): 1초마다 같은 경로(변환으로 투영한 선 점)의 흰 선 잔차. 1판 진단(from_H 카메라)은 다른 경로라 뺐다
     cap = video(Q)
     wl_c, wl_o = [], []
     for i in range(start, start + n, 25):
@@ -228,8 +295,8 @@ def evaluate(path):
             continue
         img = read_at(cap, i)
         dt, _ = dt_of(img, boxes_of(Q).get(i, []))
-        wl_c.append(score(from_H(np.asarray(cf[i]['T']), ca[cf[i]['a']]), P, dt)[0])
-        wl_o.append(score(from_H(np.asarray(of[i]['T']), oa[of[i]['a']]), P, dt)[0])
+        wl_c.append(score_same_path(ca[cf[i]['a']], cf[i]['T'], dt))
+        wl_o.append(score_same_path(oa[of[i]['a']], of[i]['T'], dt))
     import glob
     app = set()
     for f in sorted(glob.glob(str(ROOT / f'app/auto-v5/field-q{Q}-*.json'))):
@@ -244,7 +311,11 @@ def evaluate(path):
            'calibrating_s': round(((doc['first_ok'] or (start + n)) - start) / 25, 2),
            'P4_cpu_ms_median': q(cpu, 50), 'cpu_ms_p90': q(cpu, 90),
            'hows': {h: sum(1 for v in doc['frames'].values() if v['how'] == h) for h in ('track', 'reloc', 'lost', 'protected')},
-           'diag_whiteline_px_causal_median': q(wl_c, 50), 'diag_whiteline_px_offline_median': q(wl_o, 50), 'diag_whiteline_seconds': len(wl_c),
+           'W_whiteline_px_causal_median': q(wl_c, 50), 'W_whiteline_px_offline_median': q(wl_o, 50), 'W_seconds': len(wl_c),
+           'P4_cpu_1s_mean_max': round(max(sum(doc['cpu_ms'][k:k + 25]) / len(doc['cpu_ms'][k:k + 25]) for k in range(0, len(doc['cpu_ms']), 25)), 2) if doc['cpu_ms'] else None,
+           'refine_ms_max': max((r['ms'] for r in doc.get('refines', [])), default=None), 'refines': len(doc.get('refines', [])),
+           'refines_used': sum(1 for r in doc.get('refines', []) if r['used']), 'mode': doc.get('mode', 'a'), 'refine_on': doc.get('refine', False),
+           'initial_b': doc.get('initial_b'),
            'new_anchors': sum(1 for v in doc['anchors'].values() if v.get('online')), 'anchors_known': len(doc['anchors_known'])}
     out = Path(path).with_name(Path(path).stem + '-eval.json')
     out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
@@ -277,6 +348,8 @@ if __name__ == '__main__':
     cmd = sys.argv[1]
     if cmd == 'run':
         run(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4])
+    elif cmd == 'run2':   # 2판: 갱신 켬, 출발 a|b
+        run(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], mode=sys.argv[5], refine=True)
     elif cmd == 'eval':
         evaluate(sys.argv[2])
     elif cmd == 'hfile':
