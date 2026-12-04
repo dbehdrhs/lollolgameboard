@@ -141,13 +141,14 @@ export function buildFix({openQuarter, currentQuarter, trackKey, trackEnd, frame
   return {quarter: openQuarter, fix: {key: KEY_PREFIX + trackKey, ...r, number, position, team, at}};
 }
 
-// #44 2회차: 영상 위 표시 크기는 화면에 보이는 영상 너비에 비례한다(기준: 전체 화면 1920 너비 = 지금 크기, 최대 1.25배).
-// 번호 배지 글자가 LABEL_MIN_PX보다 작아지면 배지는 숨긴다(선택·마우스 올림 때 전체 캡슐만, 캡슐 글자는 LABEL_MIN_PX 아래로 줄이지 않는다).
-export const LABEL_REF_W = 1920, LABEL_MIN_PX = 9;
+// #44 영상 위 표시 크기는 화면에 보이는 영상 너비에 비례한다(기준: 전체 화면 1920 너비 = 지금 크기, 최대 1.25배).
+// 번호 배지는 영상 너비 LABEL_BADGE_MIN_W 이상에서만 보인다(노트북 전체 화면은 보이고 휴대폰은 숨김, PM 결정 '다').
+// 글자는 LABEL_MIN_PX 아래로 줄이지 않는다(읽을 수 있는 최소).
+export const LABEL_REF_W = 1920, LABEL_MIN_PX = 9, LABEL_BADGE_MIN_W = 900;
 export function labelScale(videoW) {
   const s = Math.max(0, Math.min(1.25, (videoW || 0) / LABEL_REF_W));
-  const badgeFont = 12 * s, capFont = Math.max(LABEL_MIN_PX, 16 * s);
-  return {s, badgeOn: badgeFont >= LABEL_MIN_PX, badgeFont, capFont, ring: Math.max(1, 2 * s), halo: Math.max(1.8, 3.5 * s)};
+  const badgeFont = Math.max(LABEL_MIN_PX, 12 * s), capFont = Math.max(LABEL_MIN_PX, 16 * s);
+  return {s, badgeOn: (videoW || 0) >= LABEL_BADGE_MIN_W, badgeFont, capFont, ring: Math.max(1, 2 * s), halo: Math.max(1.8, 3.5 * s)};
 }
 // 표시 대상(이 브라우저에 기억): 선수(기본 켬)·공(기본 끔). 심판·기타는 main(작전판과 함께)에서 정한다
 export function parseTargets(raw) {

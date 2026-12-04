@@ -13,7 +13,7 @@
   const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   const out = {width: innerWidth, cw: document.documentElement.clientWidth, coarse: matchMedia('(pointer: coarse)').matches, scenes: {}};
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
-  // #44 2회차: 배지는 영상 너비 1440 이상(글자 9px 이상)에서만 보인다. fs = 영상 칸을 화면 전체로(전체 화면 흉내, 헤드리스는 진짜 전체 화면을 막음)
+  // #44 배지는 영상 너비 900 px 이상에서만 보인다(글자 최소 9px). fs = 영상 칸을 화면 전체로(전체 화면 흉내, 헤드리스는 진짜 전체 화면을 막음)
   if (ARG.fs) { const w = document.querySelector('.video-wrap'); Object.assign(w.style, {position: 'fixed', left: '0', top: '0', width: '100vw', height: '100vh', zIndex: '60', background: '#000', margin: '0', maxWidth: 'none'}); v.style.width = '100%'; v.style.height = '100%'; v.style.maxHeight = 'none'; await sleep(500); }
   try { localStorage.removeItem('lollolfc.playerLabels'); } catch {}
   $('layer-panel').open = true; await sleep(100);
@@ -67,13 +67,15 @@
     const vr = v.getBoundingClientRect(), k = Math.min(vr.width / 1280, vr.height / 720), band = vr.top + (vr.height - 720 * k) / 2 + 720 * k - 44;
     out.ac3inBand = !!ringR && ringR.top + ringR.height / 2 + 8 > band;
     ok(out.ac3.length >= 1 || out.ac3inBand, 'AC3 번호 배지 보임');
-    for (const b of out.ac3) { ok(b.font >= 12 && b.contrast >= 4.5, `AC3 배지 ${b.text} 글자 ${b.font}px 대비 ${b.contrast}`); ok(b.dist != null && b.dist <= b.limit, `AC3 배지 ${b.text} 링에서 ${b.dist} > ${b.limit}`); } }
-  // AC4: 선택하면 그 선수만 전체 캡슐(16px), 풀면 사라짐
+    // 글자 크기 기대값은 지금 영상 너비의 labelScale(1920 전체 화면 = 12px, 900–1440 = 9px)
+    const sc = (await import('/app/player_core.mjs')).labelScale(vr.width); out.ac3expect = +sc.badgeFont.toFixed(2);
+    for (const b of out.ac3) { ok(Math.abs(b.font - sc.badgeFont) < 0.05 && b.contrast >= 4.5, `AC3 배지 ${b.text} 글자 ${b.font}px 대비 ${b.contrast}`); ok(b.dist != null && b.dist <= b.limit, `AC3 배지 ${b.text} 링에서 ${b.dist} > ${b.limit}`); } }
+  // AC4: 선택하면 그 선수만 전체 캡슐(글자 = labelScale capFont, 1920 전체 화면 16px), 풀면 사라짐
   { const [q, t] = ARG.scenes[0]; await setQ(q); await seek(t);
     const rows = [...document.querySelectorAll('.pl-row')], row = rows.find(r => / [A-Z]{2}/.test(r.textContent)) || rows[0];
     row.click(); await sleep(250);
     const f1 = full(); out.ac4 = {selKey: row.dataset.key, full: f1.map(c => [c.dataset.key, c.textContent, getComputedStyle(c).fontSize])};
-    ok(f1.length === 1 && f1[0].dataset.key === row.dataset.key && parseFloat(getComputedStyle(f1[0]).fontSize) === 16, 'AC4 선택한 선수만 전체 캡슐 ' + JSON.stringify(out.ac4.full));
+    ok(f1.length === 1 && f1[0].dataset.key === row.dataset.key && Math.abs(parseFloat(getComputedStyle(f1[0]).fontSize) - (await import('/app/player_core.mjs')).labelScale(v.getBoundingClientRect().width).capFont) < 0.05, 'AC4 선택한 선수만 전체 캡슐 ' + JSON.stringify(out.ac4.full));
     // AC5: 마우스 올림(다른 선수) → 100ms 안에 그 선수 전체 캡슐, 동시 최대 2개, 벗어나면 사라짐
     const infoKey = rows.find(r => r !== row && / [A-Z]{2}|\d/.test(r.textContent.split('·')[0]))?.dataset.key;   // 390은 정보 없는 '?' 캡슐을 그리지 않으므로 번호·포지션이 있는 선수
     const other = document.querySelector(`.pl-hit[data-key="${infoKey}"]`) || [...document.querySelectorAll('.pl-hit')].find(h => h.dataset.key !== row.dataset.key);

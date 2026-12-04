@@ -190,7 +190,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       if (capsShown >= cap && !isSel && p.t.key !== peek) continue;
       // #44 '번호만'(기본): 선택·올림·초점 선수만 전체 캡슐, 나머지는 번호가 있을 때만 12px 배지(링 오른쪽 옆 → 링 바로 아래 → 숨김)
       const full = labels === 'all' || isSel || p.t.key === peek;
-      const badge = full || !sc.badgeOn ? null : badgeText(p.id);   // #44 2회차: 배지 글자가 9px보다 작아지는 영상 크기면 배지를 숨긴다(링·선택·올림은 그대로)
+      const badge = full || !sc.badgeOn ? null : badgeText(p.id);   // #44 영상 너비 900 px 미만이면 배지를 숨긴다(링·선택·올림은 그대로)
       if (!full && !badge) continue;
       const txt = badge || capsuleText(p.id), fs = badge ? sc.badgeFont : sc.capFont, k = fs / (badge ? 12 : 16), hgt = Math.round((badge ? 16 : 22) * k);
       const w = (!badge ? 12 + txt.length * 10 : narrow ? 4 + txt.replace(/≈/g, '').length * 7.2 + (txt.includes('≈') ? 5 : 0) : 8 + txt.length * 7.5) * k;   // #44 2회차: 글자·여백을 영상 크기에 비례(390은 여백·테두리를 줄이고 ≈는 작게)

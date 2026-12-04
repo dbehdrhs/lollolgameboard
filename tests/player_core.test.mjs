@@ -130,10 +130,11 @@ test('#44 badgeText: 번호가 있을 때만 작은 배지(포지션 없음)', (
 });
 
 // #44 2회차: 크기 비례·표시 대상·공 표시
-test('labelScale: 1920 = 지금 크기, 9px 아래면 배지 숨김, 캡슐 글자는 9px 아래로 안 줄임', () => {
+test('labelScale: 1920 = 지금 크기, 영상 너비 900 미만이면 배지 숨김, 글자는 9px 아래로 안 줄임', () => {
   const a = P.labelScale(1920); assert.equal(a.badgeFont, 12); assert.equal(a.capFont, 16); assert.ok(a.badgeOn);
   const b = P.labelScale(1440); assert.equal(b.badgeFont, 9); assert.ok(b.badgeOn);
-  const c = P.labelScale(900); assert.ok(!c.badgeOn); assert.equal(c.capFont, 9); assert.equal(c.ring, 1);
+  const c = P.labelScale(900); assert.ok(c.badgeOn); assert.equal(c.badgeFont, 9); assert.equal(c.capFont, 9); assert.equal(c.ring, 1);
+  const d = P.labelScale(899); assert.ok(!d.badgeOn);
   assert.equal(P.labelScale(4000).s, 1.25);
 });
 test('parseTargets: 기본은 선수만, 망가진 값은 기본', () => {
