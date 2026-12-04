@@ -173,7 +173,20 @@ $b=[Text.Encoding]::UTF8.GetBytes('{"id":2,"method":"Browser.close"}');try{$bws.
 '''
 
 
-def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_port=CDP_PORT, app_port=SERVER_PORT, mobile=False, height=1000, app_query='', labels_test=False):
+def release_query(release='', rels=()):
+    """#47 기능 스위치 점검: --release live|dev, --rel 기능=상태 → 앱 주소 질의(release=…&rel_기능=상태)"""
+    parts = []
+    if release:
+        if release not in ('live', 'dev'): raise SystemExit('--release는 live 또는 dev')
+        parts.append('release=' + release)
+    for r in rels:
+        m = re.fullmatch(r'([a-z0-9-]{1,40})=(live|experimental|hidden)', r)
+        if not m: raise SystemExit('--rel 형식: 기능=live|experimental|hidden (예 game-events=hidden)')
+        parts.append(f'rel_{m.group(1)}={m.group(2)}')
+    return '&'.join(parts)
+
+
+def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_port=CDP_PORT, app_port=SERVER_PORT, mobile=False, height=1000, app_query='', labels_test=False, release=''):
     """앱(serve_local, 8765)을 폭별로 열어 점검 식을 실행하고 전체 페이지를 캡처한다. 고유 임시 프로필·외부 차단·자기 프로세스만 정리."""
     run_id = time.strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8]
     log = {'run_id': run_id, 'expr': f'appcheck {expr_path.name} {widths}', 'started': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
@@ -184,6 +197,7 @@ def run_app_check(expr_path: Path, out_dir: Path, widths=(1440, 900, 480), cdp_p
     out_dir.mkdir(parents=True, exist_ok=True)
     if app_query and not re.fullmatch(r'[A-Za-z0-9_=&-]{1,60}', app_query):   # #36: 예 dev=1(개발 모드). 따옴표·공백 금지
         raise SystemExit('--app-query 형식 오류')
+    if release: app_query = '&'.join(x for x in (app_query, release) if x)   # #47: release_query()로 검사한 질의
     log['app_query'] = app_query
     server_env = None
     if labels_test:   # #36 후속: 채점 점검은 시험 정답 폴더로만(실제 analysis/work/labels에 쓰지 않음)
@@ -436,6 +450,8 @@ def main():
     ap.add_argument('--server-port', type=int, default=SERVER_PORT, help='serve_local 기반 측정 모드의 서버 포트(기본 8765)')
     ap.add_argument('--labels-test', action='store_true', help='appcheck: 서버를 시험 정답 폴더(--out/labels-test, TEST_LABELS 표식)로 띄운다. 채점 점검은 이것 없이 돌지 않는다(#36)')
     ap.add_argument('--app-query', default='', help='appcheck: 앱 주소 뒤에 붙일 질의(예: dev=1 → /?dev=1, #36 개발 모드)')
+    ap.add_argument('--release', default='', help='appcheck: #47 기능 스위치 설정 live(release.json 그대로) | dev(숨김 기능도 실험으로). 없으면 서버 폴더 설정')
+    ap.add_argument('--rel', action='append', default=[], help='appcheck: #47 기능 상태 덮어쓰기 기능=live|experimental|hidden (여러 번)')
     ap.add_argument('--app-port', type=int, default=SERVER_PORT, help='appcheck: 점검용 앱 서버 포트(8765를 사용자 앱이 쓰고 있을 때 다른 포트)')
     ap.add_argument('--keep-raw', action='store_true', help='detect: NMS 전 공 후보 보존(진단용)')
     ap.add_argument('--frame-step', type=int, default=1, help='detect: 프레임 간격(공 5fps 표본이면 5)')
@@ -460,7 +476,7 @@ def main():
             gen = Path(a.out).resolve() / 'check-expr.js'
             gen.write_text(expr.read_text(encoding='utf-8').replace('__CHECK_ARG__', a.check_arg), encoding='utf-8')
             expr = gen
-        log = run_app_check(expr, Path(a.out).resolve(), widths=tuple(int(w) for w in a.widths.split(',')), cdp_port=a.cdp_port, app_port=a.app_port, mobile=a.mobile, height=a.height, app_query=a.app_query, labels_test=a.labels_test)
+        log = run_app_check(expr, Path(a.out).resolve(), widths=tuple(int(w) for w in a.widths.split(',')), cdp_port=a.cdp_port, app_port=a.app_port, mobile=a.mobile, height=a.height, app_query=a.app_query, labels_test=a.labels_test, release=release_query(a.release, a.rel))
         print(json.dumps(log, ensure_ascii=False))
         for f in sorted(Path(a.out).glob('check-*.json')):
             msg = json.loads(f.read_text(encoding='utf-8'))

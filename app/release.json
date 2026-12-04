@@ -1,0 +1,91 @@
+{
+  "version": 1,
+  "about": "#47 기능 스위치. live = 모두에게 보임, experimental = '실험 기능' 묶음 안·기본 꺼짐, hidden = 개발 모드(?dev=1)에서만. 고정(fixed) 기능은 스위치 없음. 자세한 뜻은 README '라이브와 개발'.",
+  "features": {
+    "ab-repeat": {
+      "issue": 21,
+      "name": "A–B 구간 반복·저장 구간",
+      "state": "live"
+    },
+    "ball-track": {
+      "issue": 22,
+      "name": "공 추적(실측/추정/위치 불명)",
+      "state": "experimental"
+    },
+    "ball-track-ft": {
+      "issue": 25,
+      "name": "공 추적 + 학습 검출기(비교)",
+      "state": "hidden",
+      "note": "개발 패널 항목: hidden만 쓸 수 있음"
+    },
+    "coach-notes": {
+      "issue": 26,
+      "name": "코치 지시(영상 위 그리기·체크포인트)",
+      "state": "live"
+    },
+    "ui-cleanup": {
+      "issue": 27,
+      "name": "화면 정리(파일 메뉴·접은 묶음·모드별 패널)",
+      "state": "live",
+      "fixed": true
+    },
+    "accessibility": {
+      "issue": 32,
+      "name": "재생 상태 표시·건너뛰기·낭독 요약",
+      "state": "live",
+      "fixed": true
+    },
+    "match-timeline": {
+      "issue": 33,
+      "name": "경기 타임라인(막대·장면 핀·보기 단추)",
+      "state": "live",
+      "fixed": true
+    },
+    "player-overlay": {
+      "issue": 34,
+      "name": "영상 위 선수 표시",
+      "state": "experimental"
+    },
+    "service-dev-split": {
+      "issue": 36,
+      "name": "서비스/개발 구분(?dev=1)",
+      "state": "live",
+      "fixed": true
+    },
+    "fullscreen-minimap": {
+      "issue": 38,
+      "name": "영상 전체 화면 + 미니맵",
+      "state": "live"
+    },
+    "game-events": {
+      "issue": 39,
+      "name": "경기 이벤트(공 소유·패스·슛 후보)",
+      "state": "experimental"
+    },
+    "youtube-link": {
+      "issue": 40,
+      "name": "YouTube 링크로 보기",
+      "state": "live"
+    },
+    "video-import-guide": {
+      "issue": 41,
+      "name": "분석용 영상 가져오기 안내",
+      "state": "live"
+    },
+    "field-speed": {
+      "issue": null,
+      "name": "속도·이동거리(근사)",
+      "state": "experimental"
+    },
+    "team-guess": {
+      "issue": null,
+      "name": "팀 불명은 가까운 팀으로(점선)",
+      "state": "experimental"
+    },
+    "view-3d": {
+      "issue": null,
+      "name": "작전판 3D 보기",
+      "state": "live"
+    }
+  }
+}

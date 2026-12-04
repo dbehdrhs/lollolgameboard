@@ -52,3 +52,50 @@ python3 qa/check_http.py
 마지막 HTTP 검사는 앱 서버가 실행 중이어야 한다. 과거 [화면 기획](docs/screen-layout-plan.md)과 [기획 미리보기 검토](docs/screen-layout-verification.md)는 설계 자료이며 현재 구현 결과와 구분한다.
 
 2026-11-14 [유사 서비스와 시장 조사](docs/research/market-research-2026-11-14.md)를 추가했다. 경쟁 서비스 11개 제품군의 기능·공개 가격·입력 조건과 국내 고객 검증 계획을 정리했다.
+
+## 라이브와 개발 (#47, 2026-12-04)
+
+사용자가 평소 쓰는 앱(라이브)과 개발 중인 앱을 나눈다.
+
+### 흐름
+1. **작업:** dev가 `develop`에서 `issue-NN` 브랜치를 만들어 작업한다.
+2. **develop:** 리뷰 통과와 사용자 확인(이슈 닫음)이 끝나면 PM이 `develop`에 올린다. 사용자 확인은 개발 앱(8790)에서 한다.
+3. **라이브 적용:** 사용자가 '라이브 적용'을 지정하면 PM이 `develop`을 통째로 `main`에 옮긴다. 기능을 골라 옮기지 않는다.
+   - 라이브에 무엇이 보일지는 기능 스위치 `app/release.json`이 정한다.
+
+### 두 서버
+| | 폴더 | 주소 | 띄우기 |
+|---|---|---|---|
+| 라이브 | `C:\Users\user\Documents\project\lollolfc-live` (`main`만 담은 git worktree) | http://127.0.0.1:8765 | 그 폴더의 `start-live.cmd` |
+| 개발 | 이 프로젝트 폴더 | http://127.0.0.1:8790 | 이 폴더의 `start-dev.cmd` |
+
+- **두 서버를 동시에 띄울 수 있다.** 같은 포트로 두 번 띄우지는 않는다. 예전 `start-local.cmd`도 8765를 쓰니, 라이브로 바꾼 뒤에는 쓰지 않는다.
+- **라이브 서버는 `--read-only`로 뜬다.** POST(영상 저장·채점 저장)를 거부하므로 라이브 폴더에서는 자료를 쓰지 않는다.
+- **라이브 폴더의 자료는 복사본이 아니다.** `video\`, `app\auto\`, `app\auto-v5\`는 이 프로젝트 폴더를 가리키는 Windows 디렉터리 연결(junction)이다. 영상과 분석 자료가 양쪽에서 같다.
+  - serve_local은 `/app/auto*/` 요청을 그 연결 폴더 기준으로 확인한다.
+- **브라우저 저장(localStorage)은 주소마다 따로다.** 8765(라이브)의 기록은 8790(개발)에 보이지 않고, 반대도 같다. 옮길 때는 파일 › JSON 내보내기/불러오기를 쓴다.
+
+**라이브 폴더 갱신** (`main`이 바뀐 뒤, PM)
+
+```sh
+cd /mnt/c/Users/user/Documents/project/lollolfc-live
+git fetch origin && git checkout --detach origin/main
+```
+
+- 라이브 폴더를 처음 만드는 방법은 `docs/design/release-47.md`에 있다. 연결은 `New-Item -ItemType Junction`으로 만든다.
+
+### 기능 스위치 `app/release.json`
+| 상태 | 라이브 화면 |
+|---|---|
+| `live` | 모두에게 보인다. 켜고 끄는 칸이 있는 기능은 '실험' 표시 없이 '표시 레이어' 일반 칸에 둔다. 기본 꺼짐은 그대로다. |
+| `experimental` | '실험 기능' 묶음 안에 있고 기본 꺼짐이다. 늘 보이던 화면 기능(A–B, 코치 지시, 링크 재생 등)은 묶음 안의 켜기 칸을 켜야 보인다. |
+| `hidden` | 개발 모드(`?dev=1`)에서만 보인다. 화면 요소, 단축키, 자료 받기가 모두 꺼진다. |
+
+- `fixed: true` 항목(#27·#32·#33·#36)은 화면 구조라 스위치가 없다. 늘 `live`다.
+- **파일이 없거나 깨지면** 모든 기능이 지금 화면(각 기능의 기본값)으로 돌아간다. 틀린 항목만 기본값으로 돌아가고, 개발자 콘솔에 `[#47 release]`로 알린다.
+- **개발 설정:** 개발 폴더에만 있는 `app/release.local.json`(`{"apply": false}`, git에 올리지 않음)이 있으면 `hidden` 기능도 실험 묶음에 보여 시험할 수 있다.
+  - 라이브 설정 그대로 보려면 주소에 `?release=live`를 붙인다.
+- **점검:** `python3 scripts/analysis_probe.py appcheck … --release live|dev [--rel 기능=상태 …]`
+  - 리뷰는 개발 설정(`--release dev`)과 라이브 설정(`--release live`) 둘 다로 한다.
+  - 기능 스위치 점검은 `tests/app_issue47_check.js`다.
+- **새 기능을 만들 때:** `app/release.mjs`의 `FEATURES`와 `app/release.json`에 항목을 더한다. 화면 요소에는 `data-feature="기능"`을 단다. 단축키와 자료 받기는 `feat.on('기능')`으로 막는다.

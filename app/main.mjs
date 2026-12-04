@@ -11,12 +11,16 @@ import {notesInRange} from './coach_core.mjs';
 import {createYouTubeMedia} from './yt_media.mjs';
 import {parseYouTubeId,parseStart,linkFor,linkForQuarter} from './yt_core.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
+import {loadRelease,createFeatureGate} from './release.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #40 YouTube 링크 재생: video 요소를 YouTube 재생기 덮개로(다른 모듈보다 먼저, 화면 갱신 콜백을 옮길 수 있게)
 let ytMedia=null,ytSel=null;try{ytMedia=window.__yt=createYouTubeMedia(video,{notice:(m,e)=>notice(m,e),onFail:e=>ytFailed(e)});}catch(error){console.warn('YouTube 재생을 준비하지 못했습니다',error);}
 // #36 개발 모드: 주소 ?dev=1일 때만(저장하지 않음). 기본은 서비스 모드 — data-tier=dev 요소는 CSS로 숨기고 효과도 끈다.
 const DEV=new URLSearchParams(location.search).get('dev')==='1';document.documentElement.dataset.mode=DEV?'dev':'service';
 if(!DEV)for(const id of ['player-boxes','field-balltrack-ft']){const el=document.getElementById(id);if(el)el.checked=false;}
+// #47 기능 스위치(app/release.json): live / experimental / hidden. 파일이 없거나 깨지면 지금 화면 그대로. 다른 모듈을 만들기 전에 읽는다
+const feat=window.__features=createFeatureGate(await loadRelease({search:location.search,dev:DEV}));
+if(feat.rel.problems.length)console.info('[#47 release]',feat.rel.problems.join(' · '));
 const KEY='lollolfc-local-mvp-v1';
 const POS_KEY=KEY+':pos'; // #27 P0-2: 마지막 쿼터·시각(프로젝트 자료와 따로, 프로젝트 JSON 형식은 그대로)
 let posReady=false,lastPosSave=0;
@@ -164,8 +168,8 @@ for(const [id,delta] of [['back',-.5],['forward',.5],['back-small',-.04],['forwa
 $('back-10').onclick=()=>seekBy(-10);$('forward-10').onclick=()=>seekBy(10); // #27 P1-4: ±10초 버튼(←/→ 단축키와 같은 동작)
 $('seek').onclick=()=>seek($('time-input').value);
 $('analysis-mode').onclick=()=>setMode('analysis');$('tactics-mode').onclick=()=>setMode('tactics');
-$('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{if(viewMode==='3d'){viewMode='2d';storage();renderAll();return;}viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
-const set3dPreset=(preset,tilt,yaw,zoom)=>{view3d={preset,tilt,yaw,zoom};viewMode='3d';storage();renderAll();};$('view-top').onclick=()=>set3dPreset('top',0,0,.96);$('view-quarter').onclick=()=>set3dPreset('quarter',52,-4,.92);$('view-side').onclick=()=>set3dPreset('side',78,0,.9);
+$('view-2d').onclick=()=>{viewMode='2d';storage();renderAll();};$('view-3d').onclick=()=>{if(!feat.on('view-3d'))return;if(viewMode==='3d'){viewMode='2d';storage();renderAll();return;}viewMode='3d';pending=null;arrowStart=null;storage();renderAll();notice('3D 표시 모드입니다. 좌표 편집은 2D 보기에서 진행하세요.');};
+const set3dPreset=(preset,tilt,yaw,zoom)=>{if(!feat.on('view-3d'))return;view3d={preset,tilt,yaw,zoom};viewMode='3d';storage();renderAll();};$('view-top').onclick=()=>set3dPreset('top',0,0,.96);$('view-quarter').onclick=()=>set3dPreset('quarter',52,-4,.92);$('view-side').onclick=()=>set3dPreset('side',78,0,.9);
 for(const [id,key] of [['view-tilt','tilt'],['view-yaw','yaw'],['view-zoom','zoom']])$(id).oninput=e=>{view3d={...view3d,preset:'custom',[key]:Number(e.target.value)};viewMode='3d';storage();renderAll();};
 $('add-home').onclick=()=>addTool('home');$('add-away').onclick=()=>addTool('away');$('add-ball').onclick=()=>addTool('ball');$('cancel-tool').onclick=()=>{pending=null;arrowStart=null;notice('배치를 취소했습니다.');renderBoard();};
 $('pitch').addEventListener('pointerdown',e=>{
@@ -186,8 +190,8 @@ $('pitch').addEventListener('keydown',e=>{const token=e.target.closest('[data-ui
 function seekBy(delta){const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;seek(seekTarget(video.currentTime||0,delta,duration));}
 function runShortcut(e){const shortcut=shortcutFor(e,{mode});if(!shortcut)return false;if(shortcut.preventDefault)e.preventDefault();
  if(shortcut.action==='toggle')togglePlay();else if(shortcut.action==='seek')seekBy(shortcut.delta);
- else if(shortcut.action==='setA')setAKey();else if(shortcut.action==='setB')setBKey();
- else if(shortcut.action==='fullscreen')minimap?.toggle();else if(shortcut.action==='minimap'){if(minimap?.toggleMap?.())e.preventDefault();}
+ else if(shortcut.action==='setA'||shortcut.action==='setB'){if(feat.on('ab-repeat')){if(shortcut.action==='setA')setAKey();else setBKey();}} // #47: 꺼진 기능의 단축키는 아무 일도 하지 않는다
+ else if(shortcut.action==='fullscreen'){if(feat.on('fullscreen-minimap')||minimap?.active?.())minimap?.toggle();}else if(shortcut.action==='minimap'){if(minimap?.toggleMap?.())e.preventDefault();}
  else if(shortcut.action==='blocked')notice('작전 구상 모드에서는 기준 영상 시각이 고정됩니다. 영상 분석 모드에서 재생·이동하세요.');return true;}
 // 영상(브라우저 기본 컨트롤 포함)에 초점이 있으면 기본 컨트롤도 같은 키를 처리해 두 번 일어난다(Space 재생→정지, 화살표 이중 이동).
 // preventDefault만으로는 막히지 않으므로(#16 실측) capture 단계에서 먼저 처리하고 전파를 끊는다.
@@ -224,7 +228,7 @@ function renderYouTubeUi(){$('yt-stop').hidden=!ytSel;$('yt-video-note').hidden=
 {const fm=$('file-menu'),root=document.documentElement;const sync=()=>{const hide=!!(fm.open&&ytMedia?.active());if(hide&&!video.paused)video.pause();root.classList.toggle('yt-menu-open',hide);};
 fm.addEventListener('toggle',sync);fm.querySelector('summary').addEventListener('click',()=>{if(!fm.open&&ytMedia?.active()){root.classList.add('yt-menu-open');if(!video.paused)video.pause();}});
 const show=()=>{if(fm.open&&ytMedia?.active()){fm.open=false;root.classList.remove('yt-menu-open');}};const play0=video.play;video.play=function(...a){show();return play0.apply(this,a);};video.addEventListener('play',show);video.addEventListener('loadeddata',sync);}
-function playYouTube(){const text=$('yt-link').value,id=parseYouTubeId(text);if(!id){notice('YouTube 링크(또는 영상 ID 11자)를 확인해 주세요.',true);return;}
+function playYouTube(){if(!feat.on('youtube-link'))return;const text=$('yt-link').value,id=parseYouTubeId(text);if(!id){notice('YouTube 링크(또는 영상 ID 11자)를 확인해 주세요.',true);return;}
  const choice=$('yt-quarter').value,known=linkFor(project,id);let q=choice==='auto'?(known?.quarter??null):choice==='none'?null:Number(choice);
  if(q!=null&&(!known||known.quarter!==q))mutate(()=>{const links=(project.youtube?.links||[]).filter(l=>l.id!==id&&l.quarter!==q);links.push({id,quarter:q,offset:known?.id===id?known.offset:0});project.youtube={links};});
  ytSel={id,quarter:q,offset:linkFor(project,id)?.offset??0};
@@ -239,7 +243,7 @@ async function start(){
  try{await loadVideos();
   $('quarter').replaceChildren(...videos.map(v=>new Option(`${v.quarter}Q · ${format(v.duration)}`,v.quarter)));
   let initialTime=30;
-  try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);project=validateProject(saved.project,videos);if(saved.project?.teams?.palette!==project.teams.palette){try{localStorage.setItem(KEY,JSON.stringify({...saved,project}));}catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;viewMode=saved.viewMode==='3d'?'3d':'2d';view3d=savedView(saved.view3d);}}catch(error){storageBlocked=true;notice('이 브라우저의 기존 저장자료를 읽지 못했습니다. 원본은 덮어쓰지 않습니다. JSON 백업 자료를 불러와 복구하세요.',true);}
+  try{const raw=localStorage.getItem(KEY);if(raw){const saved=JSON.parse(raw);project=validateProject(saved.project,videos);if(saved.project?.teams?.palette!==project.teams.palette){try{localStorage.setItem(KEY,JSON.stringify({...saved,project}));}catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;viewMode=saved.viewMode==='3d'&&feat.on('view-3d')?'3d':'2d';view3d=savedView(saved.view3d);}}catch(error){storageBlocked=true;notice('이 브라우저의 기존 저장자료를 읽지 못했습니다. 원본은 덮어쓰지 않습니다. JSON 백업 자료를 불러와 복구하세요.',true);}
   try{const p=JSON.parse(localStorage.getItem(POS_KEY)||'null');if(p&&[1,2,3,4].includes(p.quarter)&&Number.isFinite(p.time)&&videos.some(v=>v.quarter===p.quarter)){quarter=p.quarter;initialTime=Math.max(0,p.time);}}catch{/* 위치 자료가 없거나 깨짐: 프로젝트 자료 기준 */}
   if(matchMedia('(max-width:480px)').matches)$('board-legend').open=false; // #27 P1-5: 좁은 화면은 범례를 접어 한 줄 요약만
   loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'로컬 자동 저장 · JSON 백업 권장';
@@ -261,9 +265,9 @@ let playerOverlay=null;try{playerOverlay=window.__playerOverlay=createPlayerOver
 function saveNote(n){const q=quarter;mutate(()=>{const Q=qdata();(Q.notes||(Q.notes=[])).push(n);});if((qdata().notes||[]).some(x=>x.id===n.id))noticeUndo(`지시 저장 · ${q}Q ${format(n.t0)}–${format(n.t1)}`,()=>{if(quarter!==q)return;mutate(()=>{qdata().notes=(qdata().notes||[]).filter(x=>x.id!==n.id);});});}
 function updateNote(id,fn){mutate(()=>{const n=(qdata().notes||[]).find(x=>x.id===id);if(n)fn(n);});}
 function deleteNote(id){const q=quarter,list=qdata().notes||[],i=list.findIndex(x=>x.id===id);if(i<0)return;const copy=clone(list[i]);mutate(()=>{qdata().notes=list.filter(x=>x.id!==id);});noticeUndo(`지시 '${copy.name||'코치 지시'}'을 지웠습니다.`,()=>{if(quarter!==q)return;mutate(()=>{const Q=qdata();Q.notes=Q.notes||[];if(!Q.notes.some(x=>x.id===copy.id))Q.notes.splice(Math.min(i,Q.notes.length),0,copy);});});}
-let coachOverlay=null;try{if(playerOverlay)coachOverlay=window.__coach=createCoachOverlay({video,wrap:video.parentElement,player:playerOverlay,drawBtn:$('coach-draw'),summaryEl:$('coach-summary'),getQuarter:()=>quarter,getMode:()=>mode,getNotes:q=>project.quarters[q]?.notes||[],getFixes:q=>project.quarters[q]?.identityFixes||[],saveNote,updateNote,deleteNote,notice,format});}catch(error){console.warn('코치 지시를 준비하지 못했습니다',error);}
+let coachOverlay=null;try{if(playerOverlay)coachOverlay=window.__coach=createCoachOverlay({video,wrap:video.parentElement,player:playerOverlay,drawBtn:$('coach-draw'),summaryEl:$('coach-summary'),getQuarter:()=>quarter,getMode:()=>mode,getNotes:q=>feat.on('coach-notes')?project.quarters[q]?.notes||[]:[],getFixes:q=>project.quarters[q]?.identityFixes||[],saveNote,updateNote,deleteNote,notice,format});}catch(error){console.warn('코치 지시를 준비하지 못했습니다',error);}
 // #38 영상 전체 화면 + 미니맵(작전판 노드를 옮겨 그대로 씀)
-let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentElement,video,pitch:$('pitch'),fsBtn:$('fullscreen'),notice});}catch(error){console.warn('미니맵을 준비하지 못했습니다',error);}
+let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentElement,video,pitch:$('pitch'),fsBtn:$('fullscreen'),notice,enabled:()=>feat.on('fullscreen-minimap')});}catch(error){console.warn('미니맵을 준비하지 못했습니다',error);}
 // #34 작전판 표식 선택(설계 3.1-3): 영상 위 선수 표시가 켜져 있으면 판의 사람 표식을 눌러 같은 선수를 고른다(다시 누르면 해제).
 // 수동 기록 배치·동선 그리기 중이거나 3D·작전 모드면 기존 판 동작 그대로. 표식이 작아(13px) 가장 가까운 표식을 반경 안에서 고른다.
 $('pitch').addEventListener('pointerdown',e=>{if(!$('player-overlay').checked||!playerOverlay||pending||arrowStart!==null||viewMode==='3d'||mode==='tactics'||e.target.closest('[data-uid]'))return;
@@ -300,10 +304,10 @@ $('team-ours').onchange=e=>mutate(()=>{project.teams.ours=e.target.value||null;}
 for(const k of ['team1','team2','gk','other'])$('team-color-'+k).onchange=e=>mutate(()=>{project.teams.colors[k]=e.target.value;});
 // #33 경기 타임라인(영상 바로 아래). 상태는 여기(project·ab), 그리기와 끌기는 timeline.mjs
 try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
- get:()=>({duration:video.duration>0?video.duration:0,time:video.currentTime||0,quarter,mode,scenes:qdata().scenes,frames:qdata().frames,ranges:qdata().ranges||[],notes:qdata().notes||[],ab,fps:videos.find(v=>v.quarter===quarter)?.fps||25}),
+ get:()=>({duration:video.duration>0?video.duration:0,time:video.currentTime||0,quarter,mode,scenes:qdata().scenes,frames:qdata().frames,ranges:feat.on('ab-repeat')?qdata().ranges||[]:[],notes:feat.on('coach-notes')?qdata().notes||[]:[],ab:feat.on('ab-repeat')?ab:AB_EMPTY,fps:videos.find(v=>v.quarter===quarter)?.fps||25}),
  onSeek:t=>seek(t),
- onRange:(r,{final,keyboard}={})=>{ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
- onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,
+ onRange:(r,{final,keyboard}={})=>{if(!feat.on('ab-repeat'))return;ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
+ onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,canRange:()=>feat.on('ab-repeat'),
  onOpenNote:n=>{seek(n.t0);coachOverlay?.focus(n.id);},onDeleteNote:n=>deleteNote(n.id),onNoteSpan:(n,t1)=>{const d=video.duration||n.t1;if(t1>n.t0+0.5&&t1<=d&&t1-n.t0<=120)updateNote(n.id,x=>{x.t1=t1;});},noteFlag:n=>coachOverlay?.flagOf(n)??null, // #26 체크포인트(누르면 이동, 재생 상태는 그대로: #32 사용자 답 '8 유지')
  ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}],
  gameEvents:{toggle:$('game-events'),statusEl:$('event-status'),names:()=>({...DEFAULT_TEAM_NAMES,...(project.teams?.names||{})}),dev:DEV}});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);} // #39 경기 이벤트(실험, 기본 꺼짐)
@@ -316,7 +320,7 @@ placeAbInfo();narrowMq.addEventListener?.('change',placeAbInfo);
 // #36 실험 기능: 켜면 해당 화면 바로 위에 안내 한 줄(≤60자), 끄면 사라진다
 const EXP_NOTES=[['game-events','video','경기 이벤트(실험): 공을 놓친 구간은 비고, 소유·패스는 틀릴 수 있음'],['field-balltrack','board','공 추적(실험): 공중 공·가림 구간은 틀릴 수 있음'],['field-speed','board','속도·이동거리(실험): 추적이 끊기면 따로 셈 · 근사'],['team-guess','board','팀 추정(실험): 색이 애매한 선수를 가까운 팀으로 칠함(점선)'],['player-overlay','video','선수 표시(실험): 번호·포지션은 자동 추정이라 틀릴 수 있음']];
 // #34 N3: 둘 이상 켜면 이름만 한 줄(설명은 title), 하나면 안내 한 줄 그대로
-function renderExpNotes(){for(const where of ['board','video']){const on=EXP_NOTES.filter(([id,w])=>w===where&&$(id)?.checked).map(x=>x[2]);const el=$('exp-note-'+where);el.textContent=on.length>1?'실험 켜짐: '+on.map(t=>t.split('(실험)')[0]).join(' · '):on.join('');el.title=on.length>1?on.join('\n'):'';el.hidden=!on.length;}}
+function renderExpNotes(){for(const where of ['board','video']){const on=EXP_NOTES.filter(([id,w])=>w===where&&$(id)?.checked&&!$(id).closest('label')?.dataset.live).map(x=>x[2]);const el=$('exp-note-'+where);el.textContent=on.length>1?'실험 켜짐: '+on.map(t=>t.split('(실험)')[0]).join(' · '):on.join('');el.title=on.length>1?on.join('\n'):'';el.hidden=!on.length;}}
 for(const [id] of EXP_NOTES)$(id)?.addEventListener('change',renderExpNotes);renderExpNotes();
 // #32 항목 2: 재생 중이거나 1×가 아니면 영상 위 왼쪽 위에 상태(14px 이상). 버튼·배속 상자와 같은 내용이라 낭독기에는 숨긴다.
 function renderPlayState(){const el=$('play-state'),r=video.playbackRate||1,odd=Math.abs(r-1)>1e-6;el.hidden=video.paused&&!odd;el.textContent=(video.paused?'❚❚ 정지':'▶ 재생')+(odd?` ${r}×`:'');el.classList.toggle('paused',video.paused);}
@@ -330,4 +334,23 @@ function renderBoardSummary(){srQueued=false;const live=[...$('pitch').querySele
  const parts=SR_TEAMS.map(([k,n])=>[n,ms.filter(m=>m.classList.contains('team-'+k)).length]).filter(x=>x[1]).map(([n,c])=>`${n} ${c}명`),noTeam=ms.filter(m=>!m.className.includes('team-')).length;if(noTeam)parts.push(`사람 ${noTeam}명`);
  const ball=live.some(l=>l.querySelector('.auto-marker.ball'));const text=ms.length||ball?`자동 표시(추정): ${parts.join(', ')}${ball?(parts.length?', ':'')+'공 있음':''}`:'자동 표시 없음';if($('board-summary').textContent!==text)$('board-summary').textContent=text;}
 new MutationObserver(()=>{if(!srQueued){srQueued=true;requestAnimationFrame(renderBoardSummary);}}).observe($('pitch'),{childList:true,subtree:true});
+// #47 기능 스위치 적용: 꺼진 기능은 화면 요소를 숨기고(단축키·자료 받기는 위 각 자리에서 feat.on으로 막음), 켜고 끄는 칸은 상태에 따라 옮기거나 숨긴다
+const EXP_GROUP=document.querySelector('#layer-panel .exp-group'),MAIN_GROUP=document.querySelector('#layer-panel .auto-tools');
+function applyFeatures(){
+ for(const el of document.querySelectorAll('[data-feature]'))el.toggleAttribute('data-feat-off',!feat.on(el.dataset.feature));
+ for(const f of feat.features){const s=feat.state(f.id);
+  if(f.kind==='toggle'){const inp=$(f.input),lab=inp?.closest('label');if(!lab)continue;
+   if(s==='hidden'){lab.setAttribute('data-feat-off','');if(inp.checked){inp.checked=false;inp.dispatchEvent(new Event('change'));}continue;}
+   lab.removeAttribute('data-feat-off');
+   if(s==='live'&&lab.dataset.tier==='exp'){delete lab.dataset.tier;lab.querySelector('.exp-badge')?.remove();lab.dataset.live='1';MAIN_GROUP?.append(lab);}} // live: '실험' 표시 없이 일반 레이어(기본 꺼짐은 그대로)
+  else if(f.kind==='ui'&&s==='experimental'&&!$('feat-'+f.id)&&EXP_GROUP){ // 늘 보이던 기능을 실험으로: 실험 묶음 안의 켜기 칸(기본 꺼짐)
+   const lab=document.createElement('label');lab.className='check';lab.dataset.tier='exp';const inp=document.createElement('input');inp.type='checkbox';inp.id='feat-'+f.id;
+   inp.onchange=()=>{feat.setOptIn(f.id,inp.checked);applyFeatures();renderAll();};lab.append(inp,f.name+' ',Object.assign(document.createElement('span'),{className:'exp-badge',textContent:'실험'}));EXP_GROUP.append(lab);}}
+ if(!feat.on('ab-repeat')&&(ab.a!==null||ab.b!==null)){ab=AB_EMPTY;$('ab-name-form').hidden=true;}
+ if(!feat.on('view-3d')&&viewMode==='3d')viewMode='2d';
+ if(!feat.on('youtube-link')&&ytSel)stopYouTube();
+ if(!feat.on('fullscreen-minimap')&&minimap?.active?.())minimap.toggle();
+ renderExpNotes();
+}
+applyFeatures();
 start();

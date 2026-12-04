@@ -134,6 +134,8 @@ class Handler(BaseHTTPRequestHandler):
             candidate=APP/'index.html'; base=APP
         elif path.startswith('/app/'):
             candidate=APP/path[5:];base=APP
+            for d in ('auto','auto-v5'):   # #47 라이브 폴더: 생성 자료는 프로젝트 폴더 연결(junction)이라 그 연결 폴더 안인지 본다
+                if path.startswith(f'/app/{d}/'):base=APP/d
         elif path.startswith('/video/'):
             candidate=VIDEOS/path[7:];base=VIDEOS
             if candidate.suffix.lower()!='.mp4':self.send_error(404);return
@@ -168,6 +170,7 @@ class Handler(BaseHTTPRequestHandler):
     youtube_post=do_POST
 
     def do_POST(self):
+        if READ_ONLY:self.send_error(403,'read-only server');return   # #47 라이브 서버(--read-only): 자료를 쓰지 않는다
         if urlsplit(self.path).path=='/api/labels':return label_api().post(self)
         self.youtube_post()
 
@@ -181,6 +184,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 _label_api=None
+READ_ONLY=False
 def label_api():
     global _label_api
     if _label_api is None:
@@ -193,7 +197,9 @@ def label_api():
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--port',type=int,default=8765)
+    parser.add_argument('--read-only',action='store_true',help='#47 라이브 앱: POST(영상 저장·채점 저장) 거부')
     args=parser.parse_args()
+    global READ_ONLY;READ_ONLY=args.read_only
     server=ThreadingHTTPServer(('127.0.0.1',args.port),Handler)
     print(f'Local: http://127.0.0.1:{args.port}',flush=True)
     try:server.serve_forever()

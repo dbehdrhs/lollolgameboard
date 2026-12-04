@@ -36,7 +36,7 @@ export function readStore(storage) {
   try { const v = JSON.parse(storage?.getItem(STORE_KEY) || 'null'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
 }
 
-export function createMinimap({wrap, video, pitch, fsBtn, notice = () => {}, storage = globalThis.localStorage}) {
+export function createMinimap({wrap, video, pitch, fsBtn, notice = () => {}, storage = globalThis.localStorage, enabled = () => true}) {   // enabled: #47 기능 스위치
   const doc = wrap.ownerDocument;
   const supported = !!(wrap.requestFullscreen || wrap.webkitRequestFullscreen) && doc.fullscreenEnabled !== false;
   const fsEl = () => doc.fullscreenElement || doc.webkitFullscreenElement || null;
@@ -112,7 +112,7 @@ export function createMinimap({wrap, video, pitch, fsBtn, notice = () => {}, sto
   doc.addEventListener('webkitfullscreenchange', onChange);
   new ResizeObserver(() => layout()).observe(wrap);
   fsBtn?.addEventListener('click', toggle);
-  video.addEventListener('dblclick', e => { e.preventDefault(); toggle(); });
+  video.addEventListener('dblclick', e => { if (!enabled() && fsEl() !== wrap) return; e.preventDefault(); toggle(); });
   fsBar.addEventListener('click', e => {
     const act = e.target.closest('button')?.dataset.act;
     if (act === 'exit') exit(); else if (act === 'mm') toggleMap();

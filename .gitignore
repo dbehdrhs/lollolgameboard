@@ -35,3 +35,5 @@ agent-orchestrator/cmd/orchestrator/orchestrator
 *.ckpt
 # orchestrator 운영 설정(로컬)
 agent-orchestrator/config.json
+# 기능 스위치 개발 설정(폴더마다, #47)
+app/release.local.json

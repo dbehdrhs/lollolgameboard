@@ -9,7 +9,7 @@ const el = (tag, cls, attrs = {}) => { const e = document.createElement(tag); if
 
 // opts: root, format, get() → {duration, quarter, mode, scenes, frames, ranges, ab, fps}, onSeek(t), onRange(r, {final, keyboard, create}),
 //       onSave(), onClear(), onPlayRange(r), ballTrackEls: [{el, ft}], base
-export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null, noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/', gameEvents = null}) {
+export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null, noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/', gameEvents = null, canRange = () => true}) {   // canRange: #47 A–B 기능 스위치(꺼지면 막대 끌기로 구간을 만들지 않는다)
   const coarse = () => matchMedia('(pointer:coarse)').matches;
   const q = s => root.querySelector(s);
   const track = q('.mtl-track'), bar = q('#timeline'), head = q('.mtl-head'), sel = q('.mtl-sel'), hA = q('[data-edge=a]'), hB = q('[data-edge=b]'),
@@ -329,6 +329,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     const s = get(), dx = e.clientX - drag.x0;
     if (!drag.moved) {
       if (Math.abs(dx) <= DRAG_PX) return;
+      if (drag.kind === 'bar' && !canRange()) return;   // 끌어도 누른 자리로 이동만(손을 떼면)
       if (drag.kind === 'bar' && drag.pointer === 'touch' && Math.abs(e.clientY - drag.y0) > Math.abs(dx)) { drag = null; return; }   // 세로 스크롤 우선(3.8)
       drag.moved = true; if (drag.kind === 'bar') { try { track.setPointerCapture(e.pointerId); } catch {} }
     }
