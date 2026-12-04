@@ -93,5 +93,44 @@ def main():
     print(json.dumps(res, ensure_ascii=False))
 
 
+
+
+def pick40(seed=4545, n=40):
+    """PM 결정(12-04 03:06Z): 먼 영역 새 사람 검출 40개 사람 확인. 규칙은 문서 1.5(판정 전에 고정).
+    풀 = 1Q 1500–2999에서 합친 검출 가운데 점수 ≥ 0.5, 발이 먼 영역 띠 안, 기존 full 검출(점수 ≥ 0.1)과 IoU 0.5 넘게 겹치지 않는 것.
+    seed 4545로 섞어 1초(25프레임)에 하나씩 n개. 발을 지면으로 되돌려 경기장(터치라인·골라인 밖 2 m) 밖이면 off_pitch 표시."""
+    import random
+    bd = bands(); full = load_full(); tiles, _ = load_tiles()
+    hs = json.loads((ROOT / 'app/auto-v5/players-q1.json').read_text(encoding='utf-8'))['h']
+    def inv(H):
+        a, b, c, d, e, f, g, h, i = H
+        return [e * i - f * h, -(b * i - c * h), b * f - c * e, -(d * i - f * g), a * i - c * g, -(a * f - c * d), d * h - e * g, -(a * h - b * g), a * e - b * d]
+    pool = []
+    for i, f in full.items():
+        base = [c for c in f['dets'] if c['score'] >= 0.1]
+        for c in tiles.get(i, []):
+            b = c['bbox_px']
+            if c['score'] < MIN or not (bd[i][0] <= b[3] <= bd[i][1]) or any(iou(b, o['bbox_px']) > 0.5 for o in base):
+                continue
+            H = next((hs.get(str(i - i % 5 + d)) for d in (0, -5, 5) if hs.get(str(i - i % 5 + d))), None); off = None
+            if H:
+                M = inv(H); x, y = (b[0] + b[2]) / 2, b[3]; w = M[6] * x + M[7] * y + M[8]
+                X, Y = (M[0] * x + M[1] * y + M[2]) / w, (M[3] * x + M[4] * y + M[5]) / w
+                off = not (-27.2 <= Y <= 27.2 and -2 <= X <= 97)
+            pool.append({'frame': i, 'bbox': [round(v, 1) for v in b], 'score': round(c['score'], 3), 'off_pitch': off})
+    rng = random.Random(seed); rng.shuffle(pool)
+    seen, items = set(), []
+    for p in pool:
+        if p['frame'] // 25 in seen:
+            continue
+        seen.add(p['frame'] // 25); items.append(p)
+        if len(items) == n:
+            break
+    items = [{'id': k + 1, 'q': 1, 't': round(p['frame'] / 25, 2), **p} for k, p in enumerate(items)]
+    out = W45 / 'check'; out.mkdir(parents=True, exist_ok=True)
+    (out / 'person-items.json').write_text(json.dumps({'seed': seed, 'pool': len(pool), 'pool_off_pitch': sum(1 for p in pool if p['off_pitch']), 'items': items}, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('pool', len(pool), 'picked', len(items), 'off_pitch picked', sum(1 for p in items if p['off_pitch']))
+
+
 if __name__ == '__main__':
-    main()
+    pick40() if sys.argv[1:] == ['pick40'] else main()

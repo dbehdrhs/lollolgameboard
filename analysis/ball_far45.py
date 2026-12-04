@@ -196,7 +196,7 @@ def pick40(seed=4545, n=40):
     items = [{'id': k + 1, 'q': q, 'frame': i, 't': round(i / 25, 2), 'px': new[q][str(i)]['px'], 'score': new[q][str(i)]['score'], 'size': new[q][str(i)]['size']} for k, (q, i) in enumerate(pool[:n])]
     doc = json.dumps({'schema': 'lollolfc-far-check/1', 'seed': seed, 'pool': len(pool), 'items': items}, ensure_ascii=False, indent=1)
     (W45 / 'pick40.json').write_text(doc, encoding='utf-8')
-    (AUTO / 'far-check-items.json').write_text(doc, encoding='utf-8')   # 확인 페이지 app/dev/far-check.html(생성 자료, 원 자료 md5 대상 아님)
+    # PM 결정(12-04): 공 1판은 채택하지 않아 확인 페이지를 쓰지 않는다. 라이브에 연결된 app/auto-v5에는 쓰지 않는다(쓰지 않는 페이지는 analysis/work/issue45/check/ball-unused/)
     print('pool', len(pool), 'picked', len(items))
 
 
