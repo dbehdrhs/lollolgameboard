@@ -84,10 +84,11 @@ def dir_size(p: Path):
     return sum(f.stat().st_size for f in p.rglob('*') if f.is_file()) if p.exists() else 0
 
 
-SERVERS = {'analysis': ('analysis_serve.py', 8766, '/api/videos'), 'yt-sync': ('yt_sync_serve.py', 8767, '/api/videos')}  # yt-sync: COEP 없는 2번 방식 확인 페이지 서버
+SERVERS = {'analysis': ('analysis_serve.py', 8766, '/api/videos'), 'yt-sync': ('yt_sync_serve.py', 8767, '/api/videos'),   # yt-sync: COEP 없는 2번 방식 확인 페이지 서버
+           'realtime': ('realtime_serve.py', 8768, '/api/videos')}   # #56: 앱 + 검출 모델 같은 출처, COEP 없음
 
 
-def run(steps_path: Path, out_dir: Path, allow_external=False, headed=False, timeout=3600, extra_flags=(), serve='analysis'):
+def run(steps_path: Path, out_dir: Path, allow_external=False, headed=False, timeout=3600, extra_flags=(), serve='analysis', allow_youtube=False):
     run_id = time.strftime('%Y%m%dT%H%M%S') + '-tc-' + uuid.uuid4().hex[:8]
     script, port, ready = SERVERS[serve]
     log = {'run_id': run_id, 'steps': str(steps_path.name), 'serve': serve, 'allow_external': allow_external, 'headed': headed, 'started': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
@@ -114,8 +115,8 @@ def run(steps_path: Path, out_dir: Path, allow_external=False, headed=False, tim
                  '--no-first-run', '--no-default-browser-check', '--mute-audio', '--autoplay-policy=no-user-gesture-required',
                  '--auto-accept-this-tab-capture', '--enable-automation']
         flags += (['--window-position=-3000,0'] if headed else ['--headless=new']) + [f'--window-size={WINDOW[0]},{WINDOW[1]}']   # headed: 화면 밖 위치(사용자 화면을 가리지 않게)
-        if not allow_external:
-            flags.append('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1')
+        if not allow_external:   # --allow-youtube: analysis_probe와 같은 YouTube 재생 도메인만 이름 풀이 허용(#56)
+            flags.append('--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1' + (AP.YT_EXCLUDE if allow_youtube else ''))
         flags += list(extra_flags) + ['about:blank']
         chrome = subprocess.Popen(flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         t0 = time.time()
@@ -159,12 +160,13 @@ def main():
     ap.add_argument('--out', default=str(OUT_ROOT / '_run'))
     ap.add_argument('--allow-external', action='store_true')
     ap.add_argument('--headed', action='store_true')
+    ap.add_argument('--allow-youtube', action='store_true', help='YouTube 재생 도메인만 허용(#56). --allow-external은 모든 외부 허용')
     ap.add_argument('--timeout', type=int, default=3600)
     ap.add_argument('--serve', choices=sorted(SERVERS), default='analysis')
     ap.add_argument('--chrome-flag', action='append', default=[], help='추가 Chrome 실행 옵션(예: --auto-select-tab-capture-source-by-title=TCSRC)')
     a = ap.parse_args()
     OUT_ROOT.mkdir(parents=True, exist_ok=True)
-    run(Path(a.steps), Path(a.out), a.allow_external, a.headed, a.timeout, extra_flags=a.chrome_flag, serve=a.serve)
+    run(Path(a.steps), Path(a.out), a.allow_external, a.headed, a.timeout, extra_flags=a.chrome_flag, serve=a.serve, allow_youtube=a.allow_youtube)
 
 
 if __name__ == '__main__':
