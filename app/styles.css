@@ -442,3 +442,9 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 .check-sub{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:-2px 0 2px 24px}
 .check-sub-h{font-size:12px;color:var(--muted)}
 .ref-off #pitch .auto-marker.team-other,.ref-off .lg-ref{display:none}
+/* #48 P3: 팀 불명은 색 말고 글자로도 '추정'과 가른다(#32 색만으로 구분하지 않기) */
+.auto-marker.team-unknown::before{content:'?';position:absolute;inset:0;display:grid;place-items:center;font:600 8px/1 system-ui,sans-serif;color:#9aa6ab}
+.auto-marker.team-unknown.legend::before{font-size:7px}
+#board-status:empty{display:none}
+.primary:disabled{background:var(--control);color:var(--muted);border-color:var(--line);opacity:1}
+.check-sub{flex-basis:100%}
