@@ -176,6 +176,7 @@ async function phase(spec, reader, video) {
   const arrivals0 = reader.arrivals.length, t0 = now(), tEnd = t0 + spec.seconds * 1000, vt0 = video.currentTime;
   let k = 0;
   const tracker = {pos: null, vel: [0, 0], at: 0};
+  let lastBallAt = -Infinity;
   while (now() < tEnd) {
     if (!spec.person && !spec.ball && !spec.ballTrack) { await sleep(100); continue; }
     const startAt = now();
@@ -188,7 +189,9 @@ async function phase(spec, reader, video) {
     try {
       const t1 = now();
       if (spec.person) { rec.p = persons(await detect('full', spec.person)); rec.pMs = r1(now() - t1); }
-      if (spec.ball && k % (spec.ballEvery || 1) === 0) {
+      const ballDue = spec.ballEveryMs ? startAt - lastBallAt >= spec.ballEveryMs : k % (spec.ballEvery || 1) === 0;
+      if (spec.ball && ballDue) {
+        lastBallAt = startAt;
         const t2 = now();
         rec.b = ball(await detect(spec.ball, core.MODEL_INPUT));
         rec.bMs = r1(now() - t2);
@@ -221,7 +224,7 @@ async function phase(spec, reader, video) {
   return out;
 }
 
-// cfg = {phases: [{name, seconds, person?: 입력 크기, ball?: 'sq420'|'sq560'|'tile2x2', ballEvery?, ballTrack?: true, targetFps?}]}
+// cfg = {phases: [{name, seconds, person?: 입력 크기, ball?: 'sq420'|'sq560'|'tile2x2', ballEvery? | ballEveryMs?, ballTrack?: true | 2, targetFps?}]}
 export async function run(cfg) {
   const report = {startedIso: new Date().toISOString(), cfg};
   const stream = self.__r1stream, yt = self.__yt, video = document.getElementById('video');
