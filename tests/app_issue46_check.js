@@ -1,4 +1,5 @@
-// #46 영상 펴서 보기(탑뷰) 점검. __CHECK_ARG__ = {"scenes":[30,179,934],"susScene":420,"play":4}
+// #46 영상 펴서 보기(탑뷰) 점검. __CHECK_ARG__ = {"scenes":[30,179,934],"susScene":420,"play":4} (--app-query dev=1)
+// PM 결정(12-04): 보정 점검 개발 도구. 칸은 개발 패널(?dev=1)에만. {"service":true}(dev 없이)는 서비스 화면에 칸·층·탑뷰 자료 받기가 0인지만 본다.
 // 1 켜기·끄기, 2 재생·탐색·배속·A–B에 맞춰 바뀜 + 프레임 처리 시간, 3 경기장 선 오차(보정 정상 장면 3곳: 독립 h로 투영한 선 위 점이 펴진 화면에서 몇 m 어긋나는지),
 // 4 보정 의심 장면 안내, 5 링크 재생(YouTube)에서는 쓰지 않음, 6 기본 조작·가로 넘침·외부 요청.
 (async () => { const OUT = {}; try { return await (async () => {
@@ -8,6 +9,13 @@
   const wait = async (p, label, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(30); } throw Error('timeout ' + label); };
   const fails = [], ok = (c, m) => { if (!c) fails.push(m); };
   const out = {width: innerWidth, cw: document.documentElement.clientWidth};
+  if (ARG.service) {   // 서비스 화면: 요소·단축키(없음)·자료 받기 0
+    await sleep(1500); const box = $('topview-video'), lab = box?.closest('label');
+    const r = {toggleVisible: !!box && box.getBoundingClientRect().width > 0 && !box.closest('[data-feat-off]') && getComputedStyle(box.closest('details') || box).display !== 'none', featOff: !!lab?.hasAttribute('data-feat-off'), devPanelShown: getComputedStyle($('dev-panel')).display !== 'none',
+      layers: document.querySelectorAll('.tv-layer,.tv-canvas').length, api: !!window.__topview, state: window.__features?.state('topview-video')};   // 탑뷰를 만들지 않으므로(api 없음) 탑뷰의 자료 받기도 없다
+    r.pass = !r.toggleVisible && !r.devPanelShown && r.layers === 0 && !r.api;   // 라이브 설정은 state hidden·featOff, 개발 설정(8790)은 experimental이지만 개발 모드가 아니라 만들지 않음
+    return r;
+  }
   const T = await import('/app/topview_core.mjs');
   await wait(() => v.readyState >= 2 && v.duration > 0, 'video'); await sleep(800);
   const vis = el => { if (!el || el.closest('[hidden]') || el.closest('[data-feat-off]')) return false; const d = el.closest('details:not([open])'); if (d && !el.closest('summary')) return false; const s = getComputedStyle(el); if (s.display === 'none' || s.visibility === 'hidden') return false; const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
@@ -18,9 +26,9 @@
   const seek = async t => { v.currentTime = t; await wait(() => Math.abs(v.currentTime - t) < .05 && !v.seeking && v.readyState >= 2, 'seek ' + t); await sleep(500); };
   const nonBlank = () => { const c = document.createElement('canvas'); c.width = 64; c.height = 41; const x = c.getContext('2d'); x.drawImage(canvas, 0, 0, 64, 41); const d = x.getImageData(0, 0, 64, 41).data; let n = 0, bg = 0; for (let i = 0; i < d.length; i += 4) { n++; if (Math.abs(d[i] - 13) < 6 && Math.abs(d[i + 1] - 26) < 6 && Math.abs(d[i + 2] - 31) < 6) bg++; } return +(1 - bg / n).toFixed(3); };
   // 1 켜기
-  $('layer-panel').open = true; await sleep(100); const box = $('topview-video'); out.toggleVisible = vis(box); box.click(); $('layer-panel').open = false; await sleep(300);
-  ok(out.toggleVisible && tv.on && !layer.hidden, '1 실험 묶음 칸으로 켜짐');
-  out.expNote = $('exp-note-video').textContent; ok(/펴서 보기/.test(out.expNote), '1 영상 위 안내 한 줄');
+  $('dev-panel').open = true; await sleep(100); const box = $('topview-video'); out.toggleVisible = vis(box); box.click(); $('dev-panel').open = false; await sleep(300);
+  ok(out.toggleVisible && tv.on && !layer.hidden, '1 개발 패널 칸으로 켜짐');
+  out.expNote = $('exp-note-video').textContent; ok(/보정 점검/.test(out.expNote), '1 영상 위 안내 한 줄');
   // 3 선 오차(보정 정상 장면): 지면 선 위 점 G → 독립 h(players-q1.json)로 영상 점 p → 펴진 화면은 p를 Hfit⁻¹(p)에 놓는다 → |Hfit⁻¹(p) − G| (m)
   const hs = (await (await fetch('/app/auto-v5/players-q1.json')).json()).h;
   const inv = H => { const [a, b, c, d, e, f, g, h, i] = H; return [e * i - f * h, -(b * i - c * h), b * f - c * e, -(d * i - f * g), a * i - c * g, -(a * f - c * d), d * h - e * g, -(a * h - b * g), a * e - b * d]; };
@@ -42,7 +50,8 @@
   // 2 재생·배속·A–B·처리 시간
   await seek(ARG.scenes[1]); tv.resetStats(); v.playbackRate = 1; await v.play().catch(() => {}); await sleep(ARG.play * 1000);
   out.play1 = {stats: tv.stats(), follow: Math.abs((window.__topviewLast?.f ?? -99) / 25 - v.currentTime)}; ok(out.play1.stats.n > ARG.play * 10, '2 재생 중 프레임마다 그림 ' + out.play1.stats.n); ok(out.play1.follow < 0.25, '2 재생 따라감 ' + out.play1.follow);
-  v.playbackRate = 2; await sleep(1500); out.play2 = {follow: Math.abs((window.__topviewLast?.f ?? -99) / 25 - v.currentTime)}; ok(out.play2.follow < 0.3, '2 2배속 따라감 ' + out.play2.follow); v.playbackRate = 1;
+  v.playbackRate = 2; await sleep(1500); out.play2 = {follow: Math.abs((window.__topviewLast?.f ?? -99) / 25 - v.currentTime)};
+  { const ps = $('play-state'), cs = getComputedStyle(ps); out.playState = {hidden: ps.hidden, visibility: cs.visibility, z: +cs.zIndex, layerZ: +getComputedStyle(layer).zIndex, text: ps.textContent}; ok(!ps.hidden && cs.visibility === 'visible' && out.playState.z > out.playState.layerZ && /2×/.test(ps.textContent), '2 펴서 보기 중에도 재생 상태(배속) 표시 ' + JSON.stringify(out.playState)); } ok(out.play2.follow < 0.3, '2 2배속 따라감 ' + out.play2.follow); v.playbackRate = 1;
   v.pause(); await sleep(200);
   const t0 = v.currentTime; v.focus(); for (const [k, dt] of [['[', 0], [']', 2]]) { if (dt) { v.currentTime = t0 + dt; await wait(() => !v.seeking, 'ab'); } document.dispatchEvent(new KeyboardEvent('keydown', {key: k, bubbles: true})); await sleep(150); }
   await v.play().catch(() => {}); await sleep(3200); v.pause(); await sleep(300);

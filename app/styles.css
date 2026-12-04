@@ -430,4 +430,5 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 .tv-lines{position:absolute;inset:0;width:100%;height:100%}.tv-lines polyline{fill:none;stroke:#fff;stroke-opacity:.55;stroke-width:1.2;vector-effect:non-scaling-stroke}
 .tv-status{position:absolute;left:8px;bottom:4px;margin:0;padding:2px 8px;border-radius:6px;background:rgba(6,12,16,.78);color:#e8f1f4;font-size:12px;max-width:calc(100% - 16px)}
 .tv-status.warn{color:#FFD166}
-.video-wrap.tv-on .pl-layer,.video-wrap.tv-on .coach-layer,.video-wrap.tv-on .coach-capture,.video-wrap.tv-on .play-state{visibility:hidden}
+.video-wrap.tv-on .pl-layer,.video-wrap.tv-on .coach-layer,.video-wrap.tv-on .coach-capture{visibility:hidden}
+.video-wrap.tv-on .play-state{z-index:7}   /* #46: 재생 상태(배속)는 영상 좌표 덮개가 아니라 켜 둔다(reviewer 지적) */

@@ -270,7 +270,8 @@ let coachOverlay=null;try{if(playerOverlay)coachOverlay=window.__coach=createCoa
 // #38 영상 전체 화면 + 미니맵(작전판 노드를 옮겨 그대로 씀)
 let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentElement,video,pitch:$('pitch'),fsBtn:$('fullscreen'),notice,enabled:()=>feat.on('fullscreen-minimap')});}catch(error){console.warn('미니맵을 준비하지 못했습니다',error);}
 // #46 영상 펴서 보기(탑뷰, 실험·기본 꺼짐). 링크 재생에서는 쓰지 않는다(YouTube 정책)
-let topView=null;try{topView=window.__topview=createTopView({video,wrap:video.parentElement,toggleEl:$('topview-video'),getQuarter:()=>quarter,isYouTube:()=>!!ytMedia?.active(),notice});}catch(error){console.warn('탑뷰를 준비하지 못했습니다',error);}
+// #46 PM 결정(12-04): 탑뷰는 서비스로 쓰지 않고 보정 점검 개발 도구(개발 패널, ?dev=1). 개발 모드가 아니거나 기능이 꺼져 있으면 만들지 않는다(요소·WebGL·자료 받기 0)
+let topView=null;try{if(DEV&&feat.on('topview-video'))topView=window.__topview=createTopView({video,wrap:video.parentElement,toggleEl:$('topview-video'),getQuarter:()=>quarter,isYouTube:()=>!!ytMedia?.active(),notice});}catch(error){console.warn('탑뷰를 준비하지 못했습니다',error);}
 // #34 작전판 표식 선택(설계 3.1-3): 영상 위 선수 표시가 켜져 있으면 판의 사람 표식을 눌러 같은 선수를 고른다(다시 누르면 해제).
 // 수동 기록 배치·동선 그리기 중이거나 3D·작전 모드면 기존 판 동작 그대로. 표식이 작아(13px) 가장 가까운 표식을 반경 안에서 고른다.
 $('pitch').addEventListener('pointerdown',e=>{if(!$('player-overlay').checked||!playerOverlay||pending||arrowStart!==null||viewMode==='3d'||mode==='tactics'||e.target.closest('[data-uid]'))return;
@@ -321,7 +322,7 @@ const narrowMq=matchMedia('(max-width:480px)');
 function placeAbInfo(){const info=$('ab-info'),tl=$('match-timeline'),tr=document.querySelector('.video-panel .transport');if(narrowMq.matches){if(info.parentElement!==tl)tl.append(info);}else if(info.parentElement!==tr)tr.prepend(info);}
 placeAbInfo();narrowMq.addEventListener?.('change',placeAbInfo);
 // #36 실험 기능: 켜면 해당 화면 바로 위에 안내 한 줄(≤60자), 끄면 사라진다
-const EXP_NOTES=[['game-events','video','경기 이벤트(실험): 공을 놓친 구간은 비고, 소유·패스는 틀릴 수 있음'],['field-balltrack','board','공 추적(실험): 공중 공·가림 구간은 틀릴 수 있음'],['field-speed','board','속도·이동거리(실험): 추적이 끊기면 따로 셈 · 근사'],['team-guess','board','팀 추정(실험): 색이 애매한 선수를 가까운 팀으로 칠함(점선)'],['player-overlay','video','선수 표시(실험): 번호·포지션은 자동 추정이라 틀릴 수 있음'],['topview-video','video','펴서 보기(실험): 바닥만 펴짐 · 먼 곳은 흐리고 선수는 늘어짐']];
+const EXP_NOTES=[['game-events','video','경기 이벤트(실험): 공을 놓친 구간은 비고, 소유·패스는 틀릴 수 있음'],['field-balltrack','board','공 추적(실험): 공중 공·가림 구간은 틀릴 수 있음'],['field-speed','board','속도·이동거리(실험): 추적이 끊기면 따로 셈 · 근사'],['team-guess','board','팀 추정(실험): 색이 애매한 선수를 가까운 팀으로 칠함(점선)'],['player-overlay','video','선수 표시(실험): 번호·포지션은 자동 추정이라 틀릴 수 있음'],['topview-video','video','보정 점검(개발): 펴진 화면의 선이 작전판과 맞는지 · 바닥만 펴짐 · 선수는 늘어짐']];
 // #34 N3: 둘 이상 켜면 이름만 한 줄(설명은 title), 하나면 안내 한 줄 그대로
 function renderExpNotes(){for(const where of ['board','video']){const on=EXP_NOTES.filter(([id,w])=>w===where&&$(id)?.checked&&!$(id).closest('label')?.dataset.live).map(x=>x[2]);const el=$('exp-note-'+where);el.textContent=on.length>1?'실험 켜짐: '+on.map(t=>t.split('(실험)')[0]).join(' · '):on.join('');el.title=on.length>1?on.join('\n'):'';el.hidden=!on.length;}}
 for(const [id] of EXP_NOTES)$(id)?.addEventListener('change',renderExpNotes);renderExpNotes();
