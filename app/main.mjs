@@ -57,7 +57,7 @@ function noTacticSourceHint(){return qdata().frames.length?'이 시각에는 수
 function setMode(next){
  mode=next;if(next==='tactics')video.pause();pending=null;arrowStart=null;selected='';renderAll();
  if(next==='tactics'&&!tactic())notice(frame().positions.length?'작전 패널에서 \'현재 배치로 작전 만들기\'를 누르거나 저장된 작전을 골라 주세요.':noTacticSourceHint());
-} // #32 항목 6(사용자 답 '8 유지'): 장면 열기·기록 시각 버튼이 부르는 setMode('analysis')는 재생 상태를 바꾸지 않는다. 작전 구상으로 들어갈 때만 멈춘다(기준 영상 고정).
+} // #32 장면 열기·기록 시각 버튼의 setMode('analysis')는 재생 상태를 바꾸지 않는다. 작전 구상은 기준 영상을 고정하려고 멈춘다.
 function seek(time){if(mode==='tactics'){notice('작전의 기준 영상은 고정됩니다. 영상 분석 모드에서 시각을 바꿔 주세요.');return;}const duration=video.duration||videos.find(v=>v.quarter===quarter)?.duration||0;video.currentTime=Math.max(0,Math.min(duration,Number(time)||0));selected='';pending=null;renderAll();} // #27 P1-4: 이동은 재생/정지 상태를 바꾸지 않는다(버튼·키·타임라인 같은 동작)
 function clearSceneForm(){editingScene=null;$('scene-title').value='';$('scene-note').value='';$('save-scene').textContent='장면 저장';$('scene-anchor').textContent='현재 영상 시각에 저장';}
 function loadQuarter(q,time=0){
@@ -225,7 +225,7 @@ let ytRetried=false,ytFailing=false;
 function ytFailed(e){if(!ytSel||ytFailing)return;ytFailing=true;setTimeout(()=>{ytFailing=false;},0);const t=video.currentTime||0;if(e?.code===5&&!ytRetried){ytRetried=true;ytMedia.reset();notice('YouTube 재생기 오류로 다시 시도합니다.');loadQuarter(ytSel.quarter??quarter,Number.isFinite(t)?t:0);return;}ytRetried=false;stopYouTube((e?.message||'YouTube 재생 오류')+' 로컬 파일로 돌아갑니다.');}
 function ytSource(q){if(!ytSel||!ytMedia)return null;if(ytSel.quarter==null)return ytSel;return linkForQuarter(project,q);}
 function renderYouTubeUi(){$('yt-stop').hidden=!ytSel;$('yt-video-note').hidden=!ytSel;$('yt-status').textContent=ytSel?`YouTube 재생 중 · ${ytSel.quarter?ytSel.quarter+'Q 분석 자료와 맞춤':'분석 자료 없음(작전판 자동 표시 꺼짐)'} · 링크 재생에서는 새 자동 분석을 하지 않습니다`:'';}
-// #41 리뷰·PM(12-03): 링크 재생 중 파일 메뉴를 열면 재생기를 멈추고 감춘다(visibility, 자리 유지). 닫으면 다시 보이고 자동 재생하지 않는다.
+// #41 링크 재생 중 파일 메뉴를 열면 재생기를 멈추고 감춘다(visibility, 자리 유지). 닫으면 다시 보이고 자동 재생하지 않는다.
 // 메뉴가 열린 채 재생을 누르면(단축키 등) 먼저 메뉴를 닫아 재생기를 보인 뒤 재생한다(감춘 재생기는 YouTube가 재생하지 않을 수 있음). 재생기 앞에 메뉴가 그려지는 순간이 없게 한다
 {const fm=$('file-menu'),root=document.documentElement;const sync=()=>{const hide=!!(fm.open&&ytMedia?.active());if(hide&&!video.paused)video.pause();root.classList.toggle('yt-menu-open',hide);};
 fm.addEventListener('toggle',sync);fm.querySelector('summary').addEventListener('click',()=>{if(!fm.open&&ytMedia?.active()){root.classList.add('yt-menu-open');if(!video.paused)video.pause();}});
@@ -235,7 +235,7 @@ function playYouTube(){if(!feat.on('youtube-link'))return;if(topView?.on)topView
  if(q!=null&&(!known||known.quarter!==q))mutate(()=>{const links=(project.youtube?.links||[]).filter(l=>l.id!==id&&l.quarter!==q);links.push({id,quarter:q,offset:known?.id===id?known.offset:0});project.youtube={links};});
  ytSel={id,quarter:q,offset:linkFor(project,id)?.offset??0};
  if(q==null){$('auto-enabled').checked=false;$('auto-enabled').dispatchEvent(new Event('change'));if($('player-overlay').checked)$('player-overlay').click();}
- $('yt-link').closest('details').open=false; // 좁은 화면에서 메뉴가 재생기와 겹치지 않게(reviewer) — 돌아가기는 영상 아래 단추
+ $('yt-link').closest('details').open=false; // 좁은 화면에서 메뉴가 재생기와 겹치지 않게. 돌아가기는 영상 아래 단추
  renderYouTubeUi();loadQuarter(q??quarter,parseStart(text));notice(q?`YouTube 링크를 ${q}Q 분석 자료와 맞춰 재생합니다.`:'YouTube 링크를 재생합니다. 이 영상과 맞는 분석 자료가 없어 작전판 자동 표시를 껐습니다. 쿼터를 고르면 맞춰집니다.');}
 function stopYouTube(error=''){if(!ytSel)return;const t=video.currentTime||0,wasUnlinked=ytSel.quarter==null;ytSel=null;renderYouTubeUi();if(wasUnlinked){$('auto-enabled').checked=true;$('auto-enabled').dispatchEvent(new Event('change'));}loadQuarter(quarter,Number.isFinite(t)?t:0);if(error){notice(error,true);$('yt-status').textContent=error;video.addEventListener('loadeddata',()=>notice(error,true),{once:true});}} // 오류 안내가 '영상 준비 완료'에 덮이지 않게
 $('yt-play').onclick=playYouTube;$('yt-stop').onclick=()=>stopYouTube();$('yt-back').onclick=()=>stopYouTube();$('yt-link').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();playYouTube();}});
@@ -262,7 +262,7 @@ for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.
 fieldView=createFieldView({video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
  dimsForm:{render:d=>{const lab=fieldView?.doc()?.dims_label_ko;$('field-assumed').textContent=lab?`${lab}: 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 대략값(오차 안내 참고)`:`가정 치수(추정, 골대 폭 7.32m 기준): 길이 ${d.length} · 폭 ${d.width} · 박스 ${d.box_depth}×${d.box_width} · 센터서클 반지름 ${d.circle_r} · 실제 치수가 아님`;}}});
 // #34 영상 위 선수 표시(실험, 기본 꺼짐). 보정은 quarters[q].identityFixes(선택 필드)에 실행취소 가능하게 저장한다.
-// #44 2회차(사용자 12-04): 심판·기타는 기본 숨김(영상 위·작전판·미니맵 모두). [심판·기타] 체크를 켜면 두 곳에 함께 보인다. 이 브라우저에 기억. 기능 스위치 referee-marks가 hidden이면 예전처럼 늘 보인다
+// #44 심판·기타는 기본 숨김(영상 위·작전판·미니맵). 체크를 켜면 두 곳에 함께 보이고 이 브라우저에 기억한다. 기능 스위치 referee-marks가 hidden이면 늘 보인다
 const REF_KEY='lollolfc.showReferee';try{$('show-referee').checked=localStorage.getItem(REF_KEY)==='1';}catch{/* 기본 숨김 */}
 const showRef=()=>!feat.on('referee-marks')||$('show-referee').checked;
 function applyRef(){document.documentElement.classList.toggle('ref-off',!showRef());playerOverlay?.refresh?.();renderBoardSummary();}
@@ -276,7 +276,7 @@ let coachOverlay=null;try{if(playerOverlay)coachOverlay=window.__coach=createCoa
 // #38 영상 전체 화면 + 미니맵(작전판 노드를 옮겨 그대로 씀)
 let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentElement,video,pitch:$('pitch'),fsBtn:$('fullscreen'),notice,enabled:()=>feat.on('fullscreen-minimap')});}catch(error){console.warn('미니맵을 준비하지 못했습니다',error);}
 // #46 영상 펴서 보기(탑뷰, 실험·기본 꺼짐). 링크 재생에서는 쓰지 않는다(YouTube 정책)
-// #46 PM 결정(12-04): 탑뷰는 서비스로 쓰지 않고 보정 점검 개발 도구(개발 패널, ?dev=1). 개발 모드가 아니거나 기능이 꺼져 있으면 만들지 않는다(요소·WebGL·자료 받기 0)
+// #46 탑뷰는 보정 점검 개발 도구(개발 패널, ?dev=1). 개발 모드가 아니거나 기능이 꺼져 있으면 만들지 않는다(요소·WebGL·자료 받기 0)
 let topView=null;try{if(DEV&&feat.on('topview-video'))topView=window.__topview=createTopView({video,wrap:video.parentElement,toggleEl:$('topview-video'),getQuarter:()=>quarter,isYouTube:()=>!!ytMedia?.active(),notice});}catch(error){console.warn('탑뷰를 준비하지 못했습니다',error);}
 let realtime=null;try{realtime=window.__rt=createRealtime({video,yt:ytMedia,pitch:$('pitch'),button:$('rt-start'),statusEl:$('rt-status'),getQuarter:()=>quarter,dev:DEV,calOverride:DEV&&new URLSearchParams(location.search).get('rtcal')==='none'?'none':null});for(const id of ['yt-stop','yt-back'])$(id).addEventListener('click',()=>realtime.stop());}catch(error){console.warn('실시간 분석을 준비하지 못했습니다',error);}   // #60 실험: 링크 재생 화면 공유 → 작전판
 // #34 작전판 표식 선택(설계 3.1-3): 영상 위 선수 표시가 켜져 있으면 판의 사람 표식을 눌러 같은 선수를 고른다(다시 누르면 해제).
@@ -319,11 +319,11 @@ try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
  onSeek:t=>seek(t),
  onRange:(r,{final,keyboard}={})=>{if(!feat.on('ab-repeat'))return;ab={a:r.a,b:r.b,on:!!r.on};renderLoop();if(!final)return;if(!keyboard&&r.a!==null)seek(r.a);else timeline.render();watchLoop();},
  onSave:openSaveForm,onClear:clearLoop,onPlayRange:playRange,canRange:()=>feat.on('ab-repeat'),
- onOpenNote:n=>{seek(n.t0);coachOverlay?.focus(n.id);},onDeleteNote:n=>deleteNote(n.id),onNoteSpan:(n,t1)=>{const d=video.duration||n.t1;if(t1>n.t0+0.5&&t1<=d&&t1-n.t0<=120)updateNote(n.id,x=>{x.t1=t1;});},noteFlag:n=>coachOverlay?.flagOf(n)??null, // #26 체크포인트(누르면 이동, 재생 상태는 그대로: #32 사용자 답 '8 유지')
+ onOpenNote:n=>{seek(n.t0);coachOverlay?.focus(n.id);},onDeleteNote:n=>deleteNote(n.id),onNoteSpan:(n,t1)=>{const d=video.duration||n.t1;if(t1>n.t0+0.5&&t1<=d&&t1-n.t0<=120)updateNote(n.id,x=>{x.t1=t1;});},noteFlag:n=>coachOverlay?.flagOf(n)??null, // #26 체크포인트: 누르면 이동, 재생 상태는 그대로(#32)
  ballTrackEls:[{el:$('field-balltrack'),ft:false},{el:$('field-balltrack-ft'),ft:true}],
  gameEvents:{toggle:$('game-events'),statusEl:$('event-status'),names:()=>({...DEFAULT_TEAM_NAMES,...(project.teams?.names||{})}),dev:DEV}});}catch(error){console.warn('타임라인을 준비하지 못했습니다',error);} // #39 경기 이벤트(실험, 기본 꺼짐)
-if(DEV){const n=$('game-events')?.nextSibling;if(n?.nodeType===3)n.textContent=n.textContent.replace('패스·','패스·뺏김(정확도 50%)·');} // #39 사용자 답 '나': 뺏김은 개발 모드만
-// #33 1회차 수정(PM 7330493376): 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
+if(DEV){const n=$('game-events')?.nextSibling;if(n?.nodeType===3)n.textContent=n.textContent.replace('패스·','패스·뺏김(정확도 50%)·');} // #39 뺏김은 정확도 50%라 개발 모드만
+// #33 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
 // 390에서 재생 줄은 작전판 뒤라 막대와 915px 떨어졌다. 1440 배치는 그대로.
 const narrowMq=matchMedia('(max-width:480px)');
 function placeAbInfo(){const info=$('ab-info'),tl=$('match-timeline'),tr=document.querySelector('.video-panel .transport');if(narrowMq.matches){if(info.parentElement!==tl)tl.append(info);}else if(info.parentElement!==tr)tr.prepend(info);}

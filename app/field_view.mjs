@@ -1,4 +1,4 @@
-// 경기장 좌표 작전판(실험, 기본 꺼짐) — 작업 qitem-20261117150642-0e27f12a6ee05c30.
+// 경기장 좌표 작전판: 자동 추적 위치를 경기장 전체 위에 보인다(#29부터 늘 켜짐).
 // 미리 계산한 /app/auto-v5/field-*.json(1Q 150–260초)의 경기장 좌표(미터, 가정 치수)를 영상 시각에 맞춰 그린다.
 // 수동 기록을 바꾸지 않는다. 팀 색·수동 팀 지정은 기존 자동 레이어와 같은 키를 쓴다.
 import {FPS, frameIndexAt, presentedFrame, teamOf} from './auto_overlay.mjs';
@@ -125,7 +125,7 @@ export function fieldStatus({enabled, quarter, frame, doc, f, index = null, load
   return `경기장 좌표(실험) ${doc.quarter}Q 프레임 ${frame}${f?.sus ? ' · 보정 의심 구간(점을 흐리게 표시)' : ''}${f?.gh ? ` · 골 근처 위치 불확실 ${f.gh}명(숨김)` : ''} · ${dimsLabel(doc)} ${doc.dims_assumed.length}×${doc.dims_assumed.width}m`;
 }
 
-// 작전판 움직임 P1(2026-11-20, 표시만 — 자료·속도·점유 계산은 자료 파일 그대로): docs/research/reference-board-motion.md
+// 작전판 움직임 P1(표시만, 자료·속도·점유 계산은 자료 파일 그대로): docs/research/reference-board-motion.md
 // 표시 위치는 '영상 프레임 → 위치'의 순수 함수다(필터 상태 없음). 그래서 탐색·쿼터 전환 뒤에도 바로 같은 값이 나오고, 재생 속도와 무관하다.
 // 잇는 범위(run): 같은 추적 key, 같은 보정 의심(sus) 상태, 사이 프레임이 모두 자료에 있음(위치 없음·컷·쿼터 경계에서 끊김).
 //   추적 key = '좌표 구간:ID'라 다른 ID·다른 좌표 구간(컷·기준 화면 재시작)은 잇지 않는다.
@@ -235,9 +235,9 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
       back.delete(o.key);
       if (frame + j - b[0] - 1 > opt.personGap) continue;
       const [ax, ay] = smoothPerson(frameAt, b[0], b[2], b[1], opt), [bx, by] = smoothPerson(frameAt, frame + j, g, o, opt);
-      // 사람 속도 상한(11-20 reviewer): 앞뒤 표시 위치 거리가 bridgeSpeed(m/s) × 공백 시간 + bridgeSlack(m, 관측 잡음 여유)을 넘으면
+      // 사람 속도 상한: 앞뒤 표시 위치 거리가 bridgeSpeed(m/s) × 공백 시간 + bridgeSlack(m, 관측 잡음 여유)을 넘으면
       // ID 바뀜·좌표 계단으로 보고 잇지 않는다
-      // 상한을 넘으면 미끄러지게 잇지 않고 직전 표시 위치에 '추정'(점선)으로 멈춰 둔다(11-20 PM: 사라짐 0 유지). 공백이 끝나면 새 위치로 넘어간다.
+      // 상한을 넘으면 미끄러지게 잇지 않고 직전 표시 위치에 '추정'(점선)으로 멈춰 둔다(점이 사라지지 않게). 공백이 끝나면 새 위치로 넘어간다.
       if (Math.hypot(bx - ax, by - ay) > opt.bridgeSpeed * (frame + j - b[0]) / FPS + opt.bridgeSlack) { out.push({...b[1], X: ax, Y: ay, held: 'est', stay: true}); continue; }
       const t = (frame - b[0]) / (frame + j - b[0]);
       out.push({...b[1], X: ax + (bx - ax) * t, Y: ay + (by - ay) * t, held: 'est'});
@@ -269,23 +269,23 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
     out.push({...prev, X: prev.X + (next.X - prev.X) * t, Y: prev.Y + (next.Y - prev.Y) * t,
       conf: prev.conf === 'low' || next.conf === 'low' ? 'low' : prev.conf, held: span <= 5 ? 'sample' : 'interp'});
   } else if (pj <= 4) out.push({...prev, held: 'stay'});                 // 잇지 않음(다음 샘플 없음·너무 멂): 직전 위치에 잠깐 머무름
-  else if (next) out.push({...prev, held: 'stay', gap: true});            // 샘플이 빠진 공백 + 잇지 않음: 11-20 방식대로 직전 위치 유지
+  else if (next) out.push({...prev, held: 'stay', gap: true});            // 샘플이 빠진 공백 + 잇지 않음: 직전 위치 유지
   return out;
 }
 
 export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null, getSelected = null}) {
-  // #22 공 추적(실험): 기본 꺼짐(PM 결정). 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
+  // #22 공 추적(실험, 기본 꺼짐): 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
-  // #25 학습 검출기(실험): 기본 꺼짐(PM 결정). 켜면 공 추적을 balltrack-ft-qN.json(예측 영역 안 재탐색 + 영역 밖 새 관측, 4단계)으로 보인다. 표시 규칙은 #22와 같다
+  // #25 학습 검출기(실험, 기본 꺼짐): 켜면 공 추적을 balltrack-ft-qN.json(예측 영역 안 재탐색 + 영역 밖 새 관측, 4단계)으로 보인다. 표시 규칙은 #22와 같다
   let ballTrackFt = false;
   if (ballTrackFtToggleEl) ballTrackFtToggleEl.checked = false;
   let speedOn = false; const speedDocs = new Map();   // 쿼터 → 속도 자료(기본 꺼짐, 켤 때만 불러옴)
   if (speedToggleEl) speedToggleEl.checked = false;
-  // 2026-11-18 사용자 정정(qitem-20261118124139): 작전판 = 경기장 전체 위 위치만. 항상 켠다(켜고 끄는 칸은 숨김, 저장값은 지우지 않음).
+  // 작전판은 경기장 전체 위 위치만 보인다. 늘 켠다(저장값은 지우지 않아 예전 자료와 호환).
   let enabled = true, doc = null, teamsDoc = null, lastKey = '', index = null, staticDrawn = false;
   const docs = new Map(), loading = new Set(), teamsDocs = new Map(), ballTracks = new Map();   // ballTracks: 쿼터 → #22 공 추적 색인(없으면 null)   // 파일 → 자료(현재·다음 파일만, 최근 4개), 쿼터 → 팀 자료
-  // #29: 켜고 끄는 칸(hidden)을 지웠다. 경기장 좌표는 늘 켜짐(2026-11-18 사용자 정정)
+  // #29 경기장 좌표는 늘 켜짐(켜고 끄는 칸 없음)
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.classList.add('field-svg'); svg.setAttribute('aria-hidden', 'true');
   const layer = document.createElement('div'); layer.className = 'field-layer'; layer.setAttribute('aria-hidden', 'true');
@@ -415,7 +415,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
       + `<details class="speed-max"${maxOpen ? ' open' : ''}><summary>최고 속도(1초) 보기 · 참고, 과대 가능</summary><table class="speed-table"><thead><tr><th>추적 ID</th><th>최고(1초 · 참고, 과대 가능)</th></tr></thead><tbody>${sm.ids.map(r => row([r.key, r.max ? `${r.max} km/h` : '—'])).join('')}</tbody></table></details>`;
     speedPanel.querySelector('details.speed-max')?.addEventListener('toggle', e => { maxOpen = e.target.open; });
   }
-  let maxOpen = false;   // 최고 속도 열은 기본 접힘(2026-11-18, qitem-20261118103802)
+  let maxOpen = false;   // 최고 속도 열은 기본 접힘
   function tick(now, meta) { render(false, presentedFrame(meta)); video.requestVideoFrameCallback(tick); }
   speedToggleEl?.addEventListener('change', () => { speedOn = speedToggleEl.checked; render(true); });
   ballTrackToggleEl?.addEventListener('change', () => {

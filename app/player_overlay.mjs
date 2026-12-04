@@ -95,7 +95,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     if (selected && !people.some(p => p.t.key === selected)) { const t = ix.tracks.find(x => x.key === selected); if (t && f > t.end) { notice(`선택한 선수의 추적이 ${fmt(t.end)}에 끊겼습니다.`); selected = null; } }
     const g = (cls) => { const e = el('g', {class: cls}, NS); svg.append(e); return e; };
     const gTrail = g('pl-trail'), gDist = g('pl-dist'), gRing = g('pl-rings'), gBall = g('pl-ball'), gDir = g('pl-dir');
-    // 선택: 3초 궤적·같은 팀 거리·이동 방향. 보정 의심 프레임에서도 그린다(영상 픽셀 발 접점, PM 결정): 거리(m) 글자만 숨긴다
+    // 선택: 3초 궤적·같은 팀 거리·이동 방향. 보정 의심 프레임에서도 그린다(영상 픽셀 발 접점이라 보정과 무관). 거리(m) 글자만 숨긴다
     const foot = s => P((s[1] + s[3]) / 2, s[4]);
     const ground = !!(h && !sus);
     if (sel) {
@@ -138,7 +138,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     const prio = p => (p.t.key === selected ? 0 : p.t.key === peek ? 0.5 : isLow(p.s, p.id) ? 1 : p.id.status === 'corrected' ? 2 : 3) * 1e4 - (p.s[4] - p.s[2]);
     const ordered = [...shown].sort((a, b) => prio(a) - prio(b));
     let capsShown = 0;
-    // #44 PM 수정: 번호 배지는 다른 선수의 몸 박스·링·누를 자리와도 겹치지 않는 자리에만 단다(오른쪽 → 아래 → 왼쪽 → 숨김)
+    // #44 번호 배지는 다른 선수의 몸 박스·링·누를 자리와 겹치지 않는 자리에만 단다(오른쪽 → 아래 → 왼쪽 → 숨김)
     const obst = people.map(p => {   // #44 2회차: 숨긴 심판·필터로 뺀 선수의 몸도 가리지 않는다(화면에는 사람이 있다)
       const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]), rg = ringShape(p.s, h, sus);
       let rr; if (rg.kind === 'persp') { const q = rg.pts.map(([x, y]) => P(x, y)); rr = [Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[1])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[1]))]; }
@@ -315,7 +315,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       <div class="pl-pop-b"><button type="button" name="cancel">취소 (Esc)</button><button type="submit" class="primary">적용 (Enter)</button></div>`;
     const ha = homeAway(cur.team, getTeams()?.ours || null);
     if (ha) pop.querySelector(`input[name=team][value=${ha}]`).checked = true;
-    // #34 reviewer 결함 ①: 관측 추정(≈) 포지션은 미리 고르지 않는다(고르면 그때 사람 보정). 사람 보정 포지션만 미리 고르고, 바꾸지 않으면 다시 적지 않는다.
+    // #34 관측 추정(≈) 포지션은 미리 고르지 않는다(고르면 그때 사람 보정). 사람 보정 포지션만 미리 고르고, 바꾸지 않으면 다시 적지 않는다.
     const estPos = cur.position && cur.positionSource === 'observed';
     if (cur.position && !estPos) { const g = POS_GROUPS[cur.position] || cur.position; const r = pop.querySelector(`input[name=pos][value=${g}]`); if (r) r.checked = true; if (POS_DETAIL.includes(cur.position)) pop.querySelector('select').value = cur.position; }
     if (estPos) { const lg = pop.querySelector('.pl-pos legend'); lg.textContent = `포지션 (${cur.position}≈)`; lg.title = `지금 ${cur.position}≈는 자동 추정입니다. 고르면 사람 보정으로 저장합니다.`; }   // 390 시트(최대 280px)가 길어지지 않게 짧게

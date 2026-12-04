@@ -1,4 +1,4 @@
-// #46 탑뷰 영상(실험, 기본 꺼짐): 영상을 경기장 바닥 기준으로 펴서(원근 보정) 작전판과 같은 모양으로 본다.
+// #46 탑뷰 영상(보정 점검 개발 도구, 개발 패널에서만): 영상을 경기장 바닥 기준으로 펴서(원근 보정) 작전판과 같은 모양으로 본다.
 // WebGL 조각 셰이더가 판의 각 점 → (y_map 되돌림) → 지면 → 프레임별 호모그래피 → 영상 텍스처로 읽는다. 계산은 topview_core.mjs.
 // 바닥만 바르게 펴지므로 서 있는 선수는 길게 늘어진다(발 위치는 맞음). 먼 곳은 커지지만 흐리다(새 정보 없음).
 // 영상 기본 컨트롤(아래 64 px, 시간 표시 줄 포함)은 가리지 않는다. 링크 재생(#40)에서는 YouTube 정책상 쓰지 않는다. 외부 요청 없음.
@@ -47,7 +47,7 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
     }
     return docs.get(key);
   }
-  function fit() {   // 영상 칸(아래 컨트롤 띠 44 px 위) 안에 판 비율 105:68로
+  function fit() {   // 영상 칸(아래 컨트롤 띠 64 px 위) 안에 판 비율 105:68로
     const W = wrap.clientWidth, Hh = Math.max(40, wrap.clientHeight - 64), k = Math.min(W / BOARD_W, Hh / BOARD_H);
     const w = Math.round(BOARD_W * k), h = Math.round(BOARD_H * k);
     Object.assign(box.style, {width: w + 'px', height: h + 'px', left: Math.round((W - w) / 2) + 'px', top: Math.round((Hh - h) / 2) + 'px'});

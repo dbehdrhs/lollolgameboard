@@ -7,7 +7,7 @@ export const clamp = value => Math.max(0, Math.min(1, value));
 // 자동 팀 구분 설정(사용자 지정): 우리 팀이 어느 색 군집인지, 팀 색. teamFix(쿼터별)는 자동 추적 ID 단위 수동 팀 지정.
 export const TEAM_VALUES = ['team1', 'team2', 'gk', 'other', 'unknown'];
 export const TEAM_FIX_KEY = /^[a-z0-9-]{1,30}\|\d{1,4}:\d{1,6}$/;   // '자료 버전|좌표 구간:추적 ID' (예: auto-board-v4|3:17)
-// 팀 색 기본값(2026-11-20 사용자 지시): 롤롤FC(team1) = 분홍, 상대(team2) = 실제 상의색 흰색. palette 2 = 이 기본값으로 이전을 마친 자료.
+// 팀 색 기본값: 롤롤FC(team1) = 분홍, 상대(team2) = 실제 상의색 흰색. palette 2 = 이 기본값으로 이전을 마친 자료.
 export const TEAM_PALETTE = 2;
 export const OLD_TEAM_DEFAULTS = {team1: '#4fc3f7', team2: '#ff7043'};   // palette 1(이전 기본색: 파랑·주황)
 export function freshTeams() { return {ours: null, palette: TEAM_PALETTE, colors: {team1: '#ff5fa2', team2: '#ffffff', gk: '#ffe14d', other: '#c9c9c9'}}; }

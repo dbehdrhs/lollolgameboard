@@ -107,7 +107,7 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
     if (draft) { e.preventDefault(); if (startPt) { startPt = null; hover = null; toolHint(); render(true); } else { endDraw(); notice('지시 그리기를 취소했습니다.'); } }
     else if (attach) { e.preventDefault(); exitAttach(); notice('이어 붙이기를 취소했습니다.'); }
   });
-  // reviewer ②: 그리는 동안 탐색(←/→ ±10초·타임라인·기본 컨트롤 등)은 기준 시각 t0로 되돌린다. 지시는 t0 화면 기준으로 그린다
+  // 지시는 t0 화면 기준으로 그리므로, 그리는 동안 탐색하면 t0로 되돌린다
   video.addEventListener('seeking', () => {
     if (!draft || Math.abs((video.currentTime || 0) - draft.t0) < 0.02) return;
     video.currentTime = draft.t0;
@@ -153,7 +153,7 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
     const t0 = performance.now();
     svg.setAttribute('width', B.w); svg.setAttribute('height', B.h); svg.replaceChildren(); hits.replaceChildren();
     legend.hidden = !items.length || !!draft; layer.hidden = !items.length && !attach;
-    // reviewer ①: 선수 자료(쿼터당 약 7 MB)는 그릴 지시가 있거나 그리는·이어 붙이는 중일 때만 읽는다(#34 기본 꺼짐이면 받지 않음)
+    // 선수 자료가 쿼터당 약 7 MB라 그릴 지시가 있거나 그리는 중일 때만 읽는다
     const ix = items.length || attach ? ixOf(q) : null, h = ix && hAt(ix, f), sus = !!(ix && susAt(ix, f));
     const P = (x, y) => [B.ox + x * B.k, B.oy + y * B.k];
     const G = (X, Y) => h ? P(...applyH(h, X, Y)) : null;

@@ -123,7 +123,7 @@ export function fixRange(t, f, forward) { return {fromFrame: f, toFrame: forward
 
 export function fmt(frame) { const s = frame / FPS; const m = Math.floor(s / 60); return `${String(m).padStart(2, '0')}:${(s - m * 60).toFixed(2).padStart(5, '0')}`; }
 
-// #34 reviewer 결함 ①: 누른 점에서 가장 가까운 링 중심(발 접점). 반경 안 후보가 둘 이상이고 거리 차가 작으면 애매(선택지)
+// #34 누른 점에서 가장 가까운 링 중심(발 접점). 반경 안 후보가 둘 이상이고 거리 차가 작으면 애매(선택지)
 // cands: [{key, x, y}] 화면 px. 반환 {pick: key|null, ambiguous: [key...]}
 export function pickRing(cands, px, py, radius = 40, margin = 10) {
   const near = cands.map(c => ({key: c.key, d: Math.hypot(c.x - px, c.y - py)})).filter(c => c.d <= radius).sort((a, b) => a.d - b.d);
@@ -132,7 +132,7 @@ export function pickRing(cands, px, py, radius = 40, margin = 10) {
   return close.length > 1 ? {pick: null, ambiguous: close.map(c => c.key)} : {pick: near[0].key, ambiguous: []};
 }
 
-// #34 reviewer 결함 ②: 보정은 창을 연 쿼터에만 저장한다. 지금 쿼터와 다르면 저장하지 않는다(키는 쿼터마다 다시 매겨진다).
+// #34 보정은 창을 연 쿼터에만 저장한다. 지금 쿼터와 다르면 저장하지 않는다(키는 쿼터마다 다시 매겨진다).
 export function buildFix({openQuarter, currentQuarter, trackKey, trackEnd, frame, forward, number = null, position = null, team = null, at}) {
   if (openQuarter !== currentQuarter) return {error: 'quarter_changed'};
   if (number != null && !(Number.isInteger(number) && number >= 0 && number <= 99)) return {error: 'bad_number'};
@@ -142,7 +142,7 @@ export function buildFix({openQuarter, currentQuarter, trackKey, trackEnd, frame
 }
 
 // #44 영상 위 표시 크기는 화면에 보이는 영상 너비에 비례한다(기준: 전체 화면 1920 너비 = 지금 크기, 최대 1.25배).
-// 번호 배지는 영상 너비 LABEL_BADGE_MIN_W 이상에서만 보인다(노트북 전체 화면은 보이고 휴대폰은 숨김, PM 결정 '다').
+// 번호 배지는 영상 너비 LABEL_BADGE_MIN_W 이상에서만 보인다(노트북 전체 화면은 보이고 휴대폰은 숨김).
 // 글자는 LABEL_MIN_PX 아래로 줄이지 않는다(읽을 수 있는 최소).
 export const LABEL_REF_W = 1920, LABEL_MIN_PX = 9, LABEL_BADGE_MIN_W = 900;
 export function labelScale(videoW) {

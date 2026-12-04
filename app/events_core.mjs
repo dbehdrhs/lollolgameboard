@@ -1,7 +1,7 @@
 // #39 경기 이벤트 1판(규칙 기반, 실험): events-qN.json(analysis/events.py)을 화면 글로 바꾸는 순수 함수. 규칙은 docs/research/events-39.md
 export const EVENT_KIND = {
   pass: {glyph: '●', name: '패스'},
-  // #39 사용자 결정 '나'(12-03): 정확도 50%(E1 6/12)라 개발 모드(?dev=1)에서만 보인다. 자료에는 그대로 둔다
+  // #39 뺏김은 정확도 50%(E1 6/12)라 개발 모드(?dev=1)에서만 보인다. 자료에는 남긴다
   turnover: {glyph: '✕', name: '공 뺏김', devOnly: true, devNote: '정확도 50%(사용자 확인 6/12), 2판 개선 대상'},
   shot: {glyph: '▲', name: '슛 후보'},
 };

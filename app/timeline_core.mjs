@@ -117,7 +117,7 @@ export function ticks(win) {
   return out;
 }
 
-// 자료 품질 줄(사용자 답 3): balltrack 행 [frame, state(0 obs·1 est·2 unknown), ...]에서 minSec 이상 이어진 불명 구간.
+// 자료 품질 줄: balltrack 행 [frame, state(0 obs·1 est·2 unknown), ...]에서 minSec 이상 이어진 불명 구간.
 // 구간 길이는 표본 행 사이 간격으로 잰 근사값이다(마지막 불명 행 다음 행의 프레임까지).
 export function unknownSpans(doc, fps = 25, minSec = UNKNOWN_MIN) {
   const rows = doc?.rows; if (!Array.isArray(rows)) return [];

@@ -43,7 +43,7 @@ export function frameOf(seg, frame) {
 }
 
 // 표시할 객체. 기본: 관측(det, 기본 B2 공) + 설정에 따라 보간(interp)·추적 예측(est).
-// 공: 기본 ballMode='b2t' 2판(2026-11-18 PM 결정, reviewer 재측정 3 기준: 더한 공 정밀도 80.7%) = 관측·낮은 신뢰(점선)·보간 등급.
+// 공 기본은 B2t 2판(더한 공 정밀도 80.7%가 가장 높았다): 관측·낮은 신뢰(점선)·보간 등급.
 // 'b2' = 비교 보기(점수 ≥0.3 B2와 그 보간).
 // 확장 옵션(판정 전, 기본 아님): trackMode='ext'면 확장 추적 번호(id2)로 표시하고
 // 기본 추적 기준의 보간·추정 사람 점은 숨긴다(번호 체계가 섞이지 않게).
@@ -125,7 +125,7 @@ export function teamOf(o, {doc, seg, teamsDoc, fixes = {}, frame = null, useGues
   if (team === 'unknown' && useGuess && a.guess && a.guess !== 'other') return {team: a.guess, src: 'guess', conf: a.conf ?? null, why: a.why ?? null};
   return {team, src: 'auto', conf: a.conf ?? null, guess: a.guess ?? null, why: a.why ?? null, split};
 }
-// names: 자료의 팀 이름(예: team1 = 롤롤FC(빨강), 사용자 확인). 우리 팀을 지정하면 '우리 팀/상대 팀'이 앞선다.
+// names: 자료의 팀 이름(예: team1 = 롤롤FC). 우리 팀을 지정하면 '우리 팀/상대 팀'이 앞선다.
 export function teamName(team, ours, names = null) {
   if (team === 'team1' || team === 'team2') {
     const base = names?.[team] || (team === 'team1' ? '팀1(색 군집)' : '팀2(색 군집)');
@@ -148,14 +148,14 @@ export function teamTitle(t, ours, names = null) {
   return ` · 팀: ${n(t.team)} (자동 추정${t.conf != null && !t.split ? `, 신뢰도 ${t.conf.toFixed(2)}` : ''}${t.split ? ', 같은 번호 안에서 사람이 바뀌어 시간 구간별 팀' : ''}${why}${t.team === 'unknown' && t.guess ? `, 가장 가까운 색 ${n(t.guess)}` : ''} · 사람 판정 아님)`;
 }
 
-// 팀 색 기본 켬(2026-11-18, PM 결정). 사용자가 팀 색 체크를 직접 바꾼 적(teamColorSet)이 있으면 그 값을 존중한다.
+// 팀 색은 기본 켬. 사용자가 체크를 직접 바꾼 적(teamColorSet)이 있으면 그 값을 따른다.
 // 예전 저장값의 teamColor:false는 다른 설정을 바꿀 때 함께 저장된 기본값일 수 있어 직접 끈 것으로 보지 않는다.
 // #29: 지운 옵션의 고정값(resolvePrefs 기본값과 같다)
 export const FIXED_PREFS = Object.freeze({showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2t', trackMode: 'base'});
 export function resolvePrefs(saved) {
   const d = {enabled: true, showEstimates: false, showInterp: true, showView: true, smooth: true, ballMode: 'b2t', trackMode: 'base', teamColor: true, teamGuess: false};
   const p = {...d, ...(saved || {})};
-  // 공 기본 B2t 2판(2026-11-18 PM 결정, reviewer 재측정 3 기준). 저장된 ballMode는 사용자가 공 선택을 직접 바꾼 적(ballModeSet)이 있을 때만 존중한다.
+  // 기본값이 바뀌어도 예전 저장값이 덮지 않게, 저장된 ballMode는 사용자가 직접 고른 적(ballModeSet)이 있을 때만 쓴다.
   if (!p.ballModeSet) p.ballMode = 'b2t';
   if (!p.teamColorSet) { p.teamColor = true; p.teamDefaultApplied = true; }
   return p;
@@ -247,7 +247,7 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
       if (t) el.title += teamTitle(t, ours, tnames);
       return el;
     }));
-    // 2026-11-18 사용자 정정(qitem-20261118124139): 화면 기준 점(판 가운데 사각형)은 작전판에 그리지 않는다. 경기장 좌표 보기만 그린다.
+    // 화면 기준 점(판 가운데 사각형)은 작전판에 그리지 않는다. 경기장 좌표 보기만 그린다.
     // 이 레이어는 상태줄·팀 패널 계산에만 쓴다.
     layer.hidden = true;
     bannerEl.hidden = true;

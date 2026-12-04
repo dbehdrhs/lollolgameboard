@@ -184,7 +184,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
       if (x0 < -pad()) { x1 += -pad() - x0; x0 = -pad(); } if (x1 > w + pad()) { x0 -= x1 - w - pad(); x1 = w + pad(); }
       return {a: x0 - gap / 2, b: x1 + gap / 2, x0, x1, src: r, index};
     }).filter(Boolean);
-    const lay = layoutLanes(px.map(p => ({a: p.a, b: p.b, p})), matchMedia('(max-width:480px)').matches ? 2 : 3);   // 좁은 화면은 2줄(390 AC3, reviewer r3)
+    const lay = layoutLanes(px.map(p => ({a: p.a, b: p.b, p})), matchMedia('(max-width:480px)').matches ? 2 : 3);   // 좁은 화면은 2줄(390 AC3)
     lanes.style.setProperty('--lanes', lay.lanes);
     for (const it of lay.placed) {
       const p = it.r.p, r = p.src, b = el('button', 'mtl-saved', {type: 'button'});
@@ -356,7 +356,7 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     }
     if (!d.preview) { render(); return; }
     const create = d.kind === 'bar';
-    onRange(create ? {...d.preview, on: true} : d.preview, {final: true, create});   // 사용자 답 2: 끌어서 만들면 반복을 바로 켠다
+    onRange(create ? {...d.preview, on: true} : d.preview, {final: true, create});   // 끌어서 만들면 반복을 바로 켠다
     showTip('', 0); render();
   };
   track.addEventListener('pointerup', e => end(e));
