@@ -117,6 +117,15 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     const prio = p => (p.t.key === selected ? 0 : p.t.key === peek ? 0.5 : isLow(p.s, p.id) ? 1 : p.id.status === 'corrected' ? 2 : 3) * 1e4 - (p.s[4] - p.s[2]);
     const ordered = [...shown].sort((a, b) => prio(a) - prio(b));
     let capsShown = 0;
+    // #44 PM 수정: 번호 배지는 다른 선수의 몸 박스·링·누를 자리와도 겹치지 않는 자리에만 단다(오른쪽 → 아래 → 왼쪽 → 숨김)
+    const obst = ordered.map(p => {
+      const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]), rg = ringShape(p.s, h, sus);
+      let rr; if (rg.kind === 'persp') { const q = rg.pts.map(([x, y]) => P(x, y)); rr = [Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[1])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[1]))]; }
+      else { const [cx, cy] = P(rg.cx, rg.cy); rr = [cx - rg.rx * B.k, cy - rg.ry * B.k, cx + rg.rx * B.k, cy + rg.ry * B.k]; }
+      const [, fy0] = P(rg.cx, rg.cy), hw = Math.max(24, x1 - x0), hh = Math.max(24, fy0 - y0), hx = (x0 + x1) / 2 - hw / 2;
+      return {key: p.t.key, rects: [[x0, y0, x1, y1], rr, [hx, fy0 - hh, hx + hw, fy0 + 6]]};
+    });
+    const hitsOther = (key, r) => obst.some(o => o.key !== key && o.rects.some(b => r[0] < b[2] && b[0] < r[2] && r[1] < b[3] && b[1] < r[3]));
     for (const p of ordered) {
       const isSel = p.t.key === selected, low = isLow(p.s, p.id), dim = selected && !isSel;
       const col = isSel ? SEL : low ? LOW : (colors[p.id.team] || '#c9c9c9');
@@ -160,24 +169,29 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       const full = labels === 'all' || isSel || p.t.key === peek;
       const badge = full ? null : badgeText(p.id);
       if (!full && !badge) continue;
-      const txt = badge || capsuleText(p.id), w = badge ? 8 + txt.length * 7.5 : 12 + txt.length * 10, hgt = badge ? 16 : 22;
+      const txt = badge || capsuleText(p.id), hgt = badge ? 16 : 22;
+      const w = !badge ? 12 + txt.length * 10 : narrow ? 4 + txt.replace(/≈/g, '').length * 7.2 + (txt.includes('≈') ? 5 : 0) : 8 + txt.length * 7.5;   // 390: 여백·테두리를 줄이고 ≈는 작게(면적 ≤ 0.75%)
       if (narrow && txt === '?' && !isSel) continue;   // #34 N2: 390은 정보 없는 '?' 이름표를 그리지 않는다(링·누르기는 그대로)
       const band = B.oy + 720 * B.k - 44;   // 영상 기본 컨트롤 띠(층이 잘라 내는 곳)
       let spots;
       if (badge) {
         const xs = ring.kind === 'persp' ? ring.pts.map(([x, y]) => P(x, y)) : null;
         const rx = xs ? Math.max(...xs.map(q => q[0])) - fx : ring.rx * B.k, ry = xs ? Math.max(...xs.map(q => q[1])) - fy : ring.ry * B.k;
-        spots = [[fx + rx + 2, fy - 8], [fx - w / 2, fy + ry + 2]];   // 둘 다 안 되면 숨긴다(링은 남음). 머리 위는 링에서 멀어 누구 번호인지 흐려지므로 쓰지 않는다
+        const lx = xs ? fx - Math.min(...xs.map(q => q[0])) : rx;
+        spots = [[fx + rx + 2, fy - 8], [fx - w / 2, fy + ry + 2], [fx - lx - 2 - w, fy - 8]];   // 둘 다 안 되면 숨긴다(링은 남음). 머리 위는 링에서 멀어 누구 번호인지 흐려지므로 쓰지 않는다
       } else {
         spots = [[fx - w / 2, fy + 4], [fx - w / 2, P(0, p.s[2])[1] - hgt - 4]];
         if (fy + 4 + hgt > band) spots.reverse();
       }
-      const free = r => r[1] + hgt <= band && placed.every(o => r[0] + w <= o[0] || o[0] + o[2] <= r[0] || r[1] + hgt <= o[1] || o[1] + o[3] <= r[1]);
+      const free = r => r[1] + hgt <= band && placed.every(o => r[0] + w <= o[0] || o[0] + o[2] <= r[0] || r[1] + hgt <= o[1] || o[1] + o[3] <= r[1])
+        && (!badge || (r[0] >= B.ox && r[0] + w <= B.ox + 1280 * B.k && r[1] >= B.oy && !hitsOther(p.t.key, [r[0], r[1], r[0] + w, r[1] + hgt])));
       const at = spots.find(free);
       if (!at) continue;
       placed.push([at[0], at[1], w, hgt]); capsShown++;
       const c = el('span', {class: `pl-cap st-${p.id.status} team-${p.id.team}${isSel ? ' sel' : ''}${badge ? ' pl-badge' : ''}${!badge && !isSel && labels !== 'all' ? ' peek' : ''}`, 'aria-hidden': 'true', 'data-key': p.t.key});
-      c.textContent = txt; Object.assign(c.style, {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1});
+      if (badge && narrow && txt.includes('≈')) { c.classList.add('narrow'); c.append(txt.replace(/≈/g, '')); const a = el('span', {class: 'pl-approx'}); a.textContent = '≈'; c.append(a); }
+      else { if (badge && narrow) c.classList.add('narrow'); c.textContent = txt; }
+      Object.assign(c.style, {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1});
       hits.append(c);
     }
     for (const [k, b] of hitEls) if (!alive.has(k)) { if (document.activeElement === b) b.blur(); b.remove(); hitEls.delete(k); if (peek === k) peek = null; }
