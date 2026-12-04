@@ -60,14 +60,30 @@ function ball(cands) {
 const ROI = 420, GATE_PX = 40, GATE_PX_S = 600, LOST_S = 1.0;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-async function ballStep(tr, t) {
+const roiAt = (id, cx, cy) => ({id, x: clamp(cx - ROI / 2, 0, W - ROI), y: clamp(cy - ROI / 2, 0, H - ROI), w: ROI, h: ROI});
+const SQ420 = core.inputRegions('sq420');
+
+// version 1: 예측 칸 → 잃으면 4칸 전체. version 2(#57 2판, 문서 3.1): 못 찾으면 2칸으로 넓혀 보기 → 잃으면 sq420 3칸씩 돌아가며
+async function ballStep(tr, t, version = 1) {
   const dt = tr.pos ? (t - tr.at) / 1000 : Infinity;
-  let regions, pred = null;
+  let regions, pred = null, mode;
   if (dt <= LOST_S) {
     pred = [tr.pos[0] + tr.vel[0] * dt, tr.pos[1] + tr.vel[1] * dt];
-    regions = [{id: 'roi', x: clamp(pred[0] - ROI / 2, 0, W - ROI), y: clamp(pred[1] - ROI / 2, 0, H - ROI), w: ROI, h: ROI}];
+    if (version === 2 && tr.miss > 0) {
+      regions = [roiAt('w0', pred[0] - ROI / 2, pred[1]), roiAt('w1', pred[0] + ROI / 2, pred[1])];
+      mode = 'wide';
+    } else {
+      regions = [roiAt('roi', pred[0], pred[1])];
+      mode = 'roi';
+    }
+  } else if (version === 2) {
+    const c = tr.cycle || 0;
+    regions = SQ420.slice(3 * c, 3 * c + 3);
+    tr.cycle = (c + 1) % 4;
+    mode = 'search';
   } else {
     regions = core.inputRegions('tile2x2');
+    mode = 'search';
   }
   let raw = [];
   for (const region of regions) raw = raw.concat(await inferRegion(region, core.MODEL_INPUT));
@@ -89,8 +105,11 @@ async function ballStep(tr, t) {
     tr.vel = tr.pos && pred && since > 0 ? [(pick[0] - tr.pos[0]) / since, (pick[1] - tr.pos[1]) / since] : [0, 0];
     tr.pos = [pick[0], pick[1]];
     tr.at = t;
+    tr.miss = 0;
+  } else if (pred) {
+    tr.miss = (tr.miss || 0) + 1;
   }
-  return {mode: pred ? 'roi' : 'search', b: pick ? [Math.round(pick[0]), Math.round(pick[1]), Math.round(pick[2] * 100) / 100] : null, rejected};
+  return {mode, b: pick ? [Math.round(pick[0]), Math.round(pick[1]), Math.round(pick[2] * 100) / 100] : null, rejected};
 }
 
 // 캡처: 최신 프레임 하나만 들고 있다. 새 프레임이 오면 이전 것은 닫는다(검출이 못 쓴 프레임 = 건너뜀).
@@ -176,7 +195,7 @@ async function phase(spec, reader, video) {
       }
       if (spec.ballTrack) {
         const t2 = now();
-        const step = await ballStep(tracker, startAt);
+        const step = await ballStep(tracker, startAt, spec.ballTrack === 2 ? 2 : 1);
         rec.b = step.b; rec.bMode = step.mode; rec.bRej = step.rejected;
         rec.bMs = r1(now() - t2);
       }
