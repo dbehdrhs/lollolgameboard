@@ -10,7 +10,11 @@ export const SEEK_LEAD = 1.0;   // 이벤트를 누르면 1초 앞에서 보여 
 const ARROW = {left: '←', right: '→'};
 
 export const teamName = (team, names = {}) => names[team] || DEFAULT_NAMES[team] || '팀 모름';
-export const mmss = t => { const s = Math.max(0, t); return `${String(Math.floor(s / 60)).padStart(2, '0')}:${(s % 60).toFixed(1).padStart(4, '0')}`; };
+// 0.1초로 먼저 반올림한 뒤 분·초로 나눈다(59.97초가 00:60.0이 되지 않게)
+export const mmss = t => {
+  const tenths = Math.round(Math.max(0, t) * 10);
+  return `${String(Math.floor(tenths / 600)).padStart(2, '0')}:${(tenths % 600 / 10).toFixed(1).padStart(4, '0')}`;
+};
 // 초 + 분·초(이슈 시각 표기)
 export const secText = t => { const m = Math.floor(t / 60), s = +(t - m * 60).toFixed(1); return `${+t.toFixed(1)}초(${m ? `${m}분 ` : ''}${s}초)`; };
 

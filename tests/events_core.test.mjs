@@ -67,3 +67,10 @@ test('#39 사용자 답 나: 공 뺏김은 개발 모드에서만, 원 자료는
   assert.match(E.statusText(dev, 31, {}, {dev: true}), /뺏김.*정확도 50%.*2판 개선 대상/);
   assert.doesNotMatch(E.devDetail(doc.events[0]), /정확도/);
 });
+
+test('mmss: 0.1초로 반올림한 뒤 분·초로 나눈다(60.0초가 나오지 않음)', () => {
+  assert.equal(E.mmss(59.97), '01:00.0');
+  assert.equal(E.mmss(119.96), '02:00.0');
+  assert.equal(E.mmss(12.34), '00:12.3');
+  assert.equal(E.mmss(-1), '00:00.0');
+});
