@@ -448,3 +448,6 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 #board-status:empty{display:none}
 .primary:disabled{background:var(--control);color:var(--muted);border-color:var(--line);opacity:1}
 .check-sub{flex-basis:100%}
+/* #60 실시간 분석: 실행 중에는 분석 자료 점 대신 실시간 점만 보인다 */
+.rt-layer{position:absolute;inset:0;z-index:3;pointer-events:none}
+.rt-on .field-layer{display:none}

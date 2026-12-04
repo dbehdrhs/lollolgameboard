@@ -1,5 +1,9 @@
 # #60 실시간 R5: 앱 '실시간 분석' 모드 (2026-12-05)
 
+결론: 처음부터 끝까지 이어 붙였다. 링크 재생 → 이 탭 화면 공유 → 사람·공 검출 → 팀 → 오프라인 보정 → 작전판 점. 3분 측정에서 R2(처리 fps)만 미달이다.
+- 사람 4.49·공 1.54 fps다(기준 4.8·1.8).
+- 지연 중앙값 0.086초, 오프라인과 위치 차이 0.165 m, 사람 수 차이 0, 화면 끊김 0, 메모리 증가 2.2 MB, 기존 점검 회귀 차이 0이다.
+
 ## 0. 사전 규칙 (측정 전에 고정, 이 절만 먼저 커밋)
 
 ### 0.1 만드는 것
@@ -55,3 +59,51 @@
   - 이 특징을 `app/auto/teams-qN.json`의 `centers`(team1·team2·other2)와 비교해 가장 가까운 군집을 고른다.
   - 1·2위 거리 여유 `(d2 − d1)/(d2 + d1)`가 0.08 미만이면 '팀 불명'이다. 오프라인 `margin_min`과 같은 값이다.
 - 팀 정확도는 채택 기준(0.3절)에 들어 있지 않다. 그래서 0.3절 숫자는 그대로다.
+
+## 1. 결과 (2026-12-05)
+
+- 측정: 헤드리스 Chrome, `realtime_serve`(8768), YouTube 1Q `laD1_TPChw8` 150초부터 180초.
+  - 결과 `analysis/work/tab-capture/r60-150/`(r5.json, r5-eval.json, run.json)이다. 영상 프레임은 저장하지 않았다.
+  - #61 학습이 끝난 뒤 GPU를 혼자 쓸 때 쟀다.
+- 명령
+  - `python3 -m analysis.realtime_r5_steps 150 180 <steps.json>`
+  - `python3 scripts/tab_capture_spike.py steps <steps.json> --serve realtime --allow-youtube --out analysis/work/tab-capture/r60-150`
+  - `python3 -m analysis.realtime_r5_compare analysis/work/tab-capture/r60-150`
+
+| 번호 | 지표 | 기준 | 결과 | 판정 |
+|---|---|---|---|---|
+| R1 | 지연 중앙값 | ≤ 1.0초 | 0.086초(p95 0.307) | 합격 |
+| R2 | 처리 fps 사람 / 공 | ≥ 4.8 / 1.8 | **4.49 / 1.54** | **불합격** |
+| R3 | rAF 간격 p95 | ≤ 50 ms | 8.5 ms(100 ms 넘는 간격 0, 21470프레임) | 합격 |
+| R4 | 메모리 3분째 ≤ 1분째 + 30 MB | | 93.4 → 95.6 MB | 합격 |
+| R5 | 오프라인과 위치 차이 중앙값 | ≤ 1.0 m | 0.165 m(p90 0.742, 짝 10253) | 합격 |
+| R6 | 사람 수 차이 절댓값 중앙값 | ≤ 2 | 0(763회) | 합격 |
+| R7 | YouTube 밖 외부 요청 | 0 | 0(`www.youtube-nocookie.com`, `www.youtube.com`) | 합격 |
+| R8 | 기존 점검 34개 × 서비스·개발·라이브 | 불리언 차이 0 | 0(208회, 기준 main 5f2ea1b), node 174 → 180(새 시험 6개) | 합격 |
+
+- 보정 없음(`?dev=1&rtcal=none`, 30초): 상태 줄은 '위치 보정 없음: 화면 좌표만'이고, 작전판 점은 0개다. 사람 4.52 fps다.
+- 오프라인 보정 실행 809회 가운데 46회는 '보정 없음'이었다. 영상 시각 300–310초(프레임 7499–7746)는 보호 구간이라 오프라인 h가 없다. 상태 줄이 그대로 바뀌었다.
+- 팀(0.4절 방식): team1 5058, team2 4359, 기타 967, 불명 528(사람 점 수). 팀 정확도는 재지 않았다(채택 기준 밖).
+
+### 1.1 R2 미달 읽기
+- 사람 검출과 공 4칸 검출을 한 고리에서 차례로 돈다. 공을 도는 0.5초마다 그 회차가 200 ms를 넘어 사람 회차가 밀린다.
+- 지연(0.086초)과 화면 끊김은 문제가 없다. 처리량만 모자란다.
+- #57 측정(`realtime_r1`)과 달리 이번에는 회차마다 상체 색 읽기(사람 수만큼 `getImageData`)와 작전판 그리기가 더해졌다. 어느 쪽이 얼마를 쓰는지는 재지 않았다(미검증).
+- 제안(다음 회차, 새 사전 규칙):
+  1. 회차별 처리 시간(검출·색·그리기)을 기록해 원인을 가른다.
+  2. 공 검출을 사람 고리와 떼어 따로 일정을 둔다.
+  3. 상체 색은 한 번의 `getImageData`로 읽는다.
+
+### 1.2 바꾼 파일
+- 앱
+  - `app/realtime.mjs`, `app/realtime_core.mjs`(+ `tests/realtime_core.test.mjs`)
+  - `app/index.html`: 단추와 상태 줄
+  - `app/main.mjs`: 연결 한 줄
+  - `app/styles.css`
+  - `app/release.mjs`·`release.json`: `realtime-analysis` experimental
+- 서버: `scripts/serve_local.py`에 모델·모듈 경로를 읽기만으로 열고, `.wasm` 형식을 더했다.
+- 분석
+  - `analysis/browser/realtime_r1.mjs`: 캡처·검출 함수 내보내기
+  - `analysis/realtime_r1_steps.py`: 단계 함수로 나눔(출력 같음)
+  - `analysis/realtime_r5_steps.py`, `analysis/realtime_r5_compare.py`
+

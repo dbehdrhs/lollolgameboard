@@ -14,6 +14,12 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let ort = null, session = null;
 const frameCanvas = new OffscreenCanvas(W, H);
 const frameCtx = frameCanvas.getContext('2d', {willReadFrequently: true});
+// #60 앱 실시간 모드가 같은 캡처·검출을 쓴다: 프레임을 1280×720 판에 그리고, 상자 일부 화소를 읽는다
+export const drawFrame = f => frameCtx.drawImage(f, 0, 0, W, H);
+export function regionPixels(x0, y0, x1, y1) {
+  x0 = Math.max(0, Math.round(x0)); y0 = Math.max(0, Math.round(y0)); x1 = Math.min(W, Math.round(x1)); y1 = Math.min(H, Math.round(y1));
+  return x1 > x0 && y1 > y0 ? frameCtx.getImageData(x0, y0, x1 - x0, y1 - y0).data : null;
+}
 const inputs = new Map();
 
 function inputCtx(size) {
@@ -40,7 +46,7 @@ async function inferRegion(region, size) {
 }
 
 // 오프라인과 같은 후처리: full은 클래스별 NMS, 타일은 잘린 상자 제거 + 전역 NMS
-async function detect(mode, size) {
+export async function detect(mode, size) {
   const regions = core.inputRegions(mode);
   let raw = [];
   for (const region of regions) raw = raw.concat(await inferRegion(region, size));
@@ -48,7 +54,7 @@ async function detect(mode, size) {
   return core.TILED_MODES.has(mode) ? core.globalNms(core.dropTruncated(boxes, regions)) : core.nms(boxes);
 }
 
-const persons = cands => cands.filter(c => c.raw_class === 'person' && c.score >= PERSON_MIN)
+export const persons = cands => cands.filter(c => c.raw_class === 'person' && c.score >= PERSON_MIN)
   .map(c => [...c.bbox_px.map(Math.round), Math.round(c.score * 100) / 100]);
 // #58 2판: 사람 상자 상체(가로 25–75%, 세로 20–50%) 평균 RGB. 숫자 3개만 남긴다
 function torsoColor(b) {
@@ -61,7 +67,7 @@ function torsoColor(b) {
   return sum.map(v => Math.round(v / n));
 }
 
-function ball(cands) {
+export function ball(cands) {
   const b = cands.filter(c => c.raw_class === 'sports_ball' && c.score >= BALL_MIN && !core.ignoreRegionOf(c.bbox_px))
     .sort((a, b2) => b2.score - a.score)[0];
   return b ? [...core.center(b.bbox_px).map(Math.round), Math.round(b.score * 100) / 100] : null;
@@ -124,7 +130,7 @@ async function ballStep(tr, t, version = 1) {
 }
 
 // 캡처: 최신 프레임 하나만 들고 있다. 새 프레임이 오면 이전 것은 닫는다(검출이 못 쓴 프레임 = 건너뜀).
-function startReader(track) {
+export function startReader(track) {
   const reader = new MediaStreamTrackProcessor({track}).readable.getReader();
   const st = {latest: null, arrivedAt: 0, count: 0, arrivals: [], sizes: {}, stopped: false};
   (async () => {

@@ -136,6 +136,8 @@ class Handler(BaseHTTPRequestHandler):
             candidate=APP/path[5:];base=APP
             for d in ('auto','auto-v5'):   # #47 라이브 폴더: 생성 자료는 프로젝트 폴더 연결(junction)이라 그 연결 폴더 안인지 본다
                 if path.startswith(f'/app/{d}/'):base=APP/d
+        elif path.startswith(('/analysis/models/','/analysis/browser/')):   # #60 실시간 분석: 검출 모델·모듈(읽기만)
+            base=ROOT/'analysis'/path.split('/')[2];candidate=ROOT/path[1:]
         elif path.startswith('/video/'):
             candidate=VIDEOS/path[7:];base=VIDEOS
             if candidate.suffix.lower()!='.mp4':self.send_error(404);return
@@ -149,7 +151,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             self.send_response(416);self.send_header('Content-Range',f'bytes */{size}');self.send_header('Content-Length','0');self.end_headers();return
         self.send_response(206 if partial else 200)
-        content_type='text/javascript' if candidate.suffix=='.mjs' else mimetypes.guess_type(candidate.name)[0] or 'application/octet-stream'
+        content_type='text/javascript' if candidate.suffix=='.mjs' else 'application/wasm' if candidate.suffix=='.wasm' else mimetypes.guess_type(candidate.name)[0] or 'application/octet-stream'
         self.send_header('Content-Type',content_type);self.send_header('Accept-Ranges','bytes')
         self.send_header('Content-Length',str(max(0,end-start+1)))
         self.send_header('X-Content-Type-Options','nosniff')

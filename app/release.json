@@ -98,6 +98,11 @@
       "issue": null,
       "name": "작전판 3D 보기",
       "state": "live"
+    },
+    "realtime-analysis": {
+      "issue": 60,
+      "name": "실시간 분석(링크 재생 화면 공유)",
+      "state": "experimental"
     }
   }
 }

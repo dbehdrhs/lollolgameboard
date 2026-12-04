@@ -9,8 +9,7 @@
 """
 import json
 import sys
-phases, start, out = json.loads(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
-open_yt = """(async () => {
+OPEN_YT = """(async () => {
   const $ = id => document.getElementById(id), v = $('video'), sleep = ms => new Promise(r => setTimeout(r, ms));
   const wait = async (p, n = 600) => { for (let i = 0; i < n; i++) { try { if (p()) return true; } catch {} await sleep(50); } return false; };
   await wait(() => v.readyState >= 2 && v.duration > 0);
@@ -25,20 +24,32 @@ open_yt = """(async () => {
   await sleep(1500);
   const r = yt.holder.querySelector('iframe')?.getBoundingClientRect();
   return JSON.stringify({ready, playing, t0, t: v.currentTime, quarter: $('quarter').value, inner: [innerWidth, innerHeight], iframe: r && [r.x, r.y, r.width, r.height], state: yt.player?.getPlayerState?.()});
-})()""" % start
+})()"""
 share = """navigator.mediaDevices.getDisplayMedia({video: {frameRate: 30, width: {ideal: 1280}, height: {ideal: 720}}, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include'})
   .then(s => { self.__r1stream = s; return JSON.stringify(s.getVideoTracks()[0].getSettings()); }, e => 'share failed: ' + e)"""
-start_run = "import('/analysis/browser/realtime_r1.mjs').then(m => { self.__r1p = m.run(%s); return 'started'; }, e => 'import failed: ' + e)" % json.dumps({'phases': phases})
 # 공유 뒤 재생 시각을 구간 시작으로 맞추고 진행을 확인한 다음 잰다(#58: 실행마다 구간이 어긋나지 않게)
-align = """(async () => {
+ALIGN = """(async () => {
   const v = document.getElementById('video'), sleep = ms => new Promise(r => setTimeout(r, ms));
   v.currentTime = %d; for (let i = 0; i < 200 && v.seeking; i++) await sleep(50);
   try { await v.play(); } catch {}
   const t0 = v.currentTime; for (let i = 0; i < 200 && v.currentTime < t0 + 0.5; i++) await sleep(50);
   return JSON.stringify({t: v.currentTime});
-})()""" % start
+})()"""
 finish = "self.__r1p.then(r => JSON.stringify(r), e => 'run failed: ' + (e && e.stack || e))"
-steps = [{'nav': 'http://127.0.0.1:8768/?dev=1'}, {'eval': open_yt, 'out': 'open.json'}, {'sleep': 10000},
-         {'eval': share, 'out': 'share.json', 'gesture': True}, {'eval': align, 'out': 'align.json'}, {'eval': start_run, 'out': 'start.json'},
-         {'eval': finish, 'out': 'r1.json'}]
-json.dump(steps, open(out, 'w', encoding='utf-8'), ensure_ascii=False)
+
+
+def open_yt(start):
+    return OPEN_YT % start
+
+
+def align(start):
+    return ALIGN % start
+
+
+if __name__ == '__main__':
+    phases, start, out = json.loads(sys.argv[1]), int(sys.argv[2]), sys.argv[3]
+    start_run = "import('/analysis/browser/realtime_r1.mjs').then(m => { self.__r1p = m.run(%s); return 'started'; }, e => 'import failed: ' + e)" % json.dumps({'phases': phases})
+    steps = [{'nav': 'http://127.0.0.1:8768/?dev=1'}, {'eval': open_yt(start), 'out': 'open.json'}, {'sleep': 10000},
+             {'eval': share, 'out': 'share.json', 'gesture': True}, {'eval': align(start), 'out': 'align.json'}, {'eval': start_run, 'out': 'start.json'},
+             {'eval': finish, 'out': 'r1.json'}]
+    json.dump(steps, open(out, 'w', encoding='utf-8'), ensure_ascii=False)

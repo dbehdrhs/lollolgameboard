@@ -13,6 +13,7 @@ import {createYouTubeMedia} from './yt_media.mjs';
 import {parseYouTubeId,parseStart,linkFor,linkForQuarter} from './yt_core.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 import {loadRelease,createFeatureGate} from './release.mjs';
+import {createRealtime} from './realtime.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #40 YouTube 링크 재생: video 요소를 YouTube 재생기 덮개로(다른 모듈보다 먼저, 화면 갱신 콜백을 옮길 수 있게)
 let ytMedia=null,ytSel=null;try{ytMedia=window.__yt=createYouTubeMedia(video,{notice:(m,e)=>notice(m,e),onFail:e=>ytFailed(e)});}catch(error){console.warn('YouTube 재생을 준비하지 못했습니다',error);}
@@ -277,6 +278,7 @@ let minimap=null;try{minimap=window.__minimap=createMinimap({wrap:video.parentEl
 // #46 영상 펴서 보기(탑뷰, 실험·기본 꺼짐). 링크 재생에서는 쓰지 않는다(YouTube 정책)
 // #46 PM 결정(12-04): 탑뷰는 서비스로 쓰지 않고 보정 점검 개발 도구(개발 패널, ?dev=1). 개발 모드가 아니거나 기능이 꺼져 있으면 만들지 않는다(요소·WebGL·자료 받기 0)
 let topView=null;try{if(DEV&&feat.on('topview-video'))topView=window.__topview=createTopView({video,wrap:video.parentElement,toggleEl:$('topview-video'),getQuarter:()=>quarter,isYouTube:()=>!!ytMedia?.active(),notice});}catch(error){console.warn('탑뷰를 준비하지 못했습니다',error);}
+let realtime=null;try{realtime=window.__rt=createRealtime({video,yt:ytMedia,pitch:$('pitch'),button:$('rt-start'),statusEl:$('rt-status'),getQuarter:()=>quarter,dev:DEV,calOverride:DEV&&new URLSearchParams(location.search).get('rtcal')==='none'?'none':null});for(const id of ['yt-stop','yt-back'])$(id).addEventListener('click',()=>realtime.stop());}catch(error){console.warn('실시간 분석을 준비하지 못했습니다',error);}   // #60 실험: 링크 재생 화면 공유 → 작전판
 // #34 작전판 표식 선택(설계 3.1-3): 영상 위 선수 표시가 켜져 있으면 판의 사람 표식을 눌러 같은 선수를 고른다(다시 누르면 해제).
 // 수동 기록 배치·동선 그리기 중이거나 3D·작전 모드면 기존 판 동작 그대로. 표식이 작아(13px) 가장 가까운 표식을 반경 안에서 고른다.
 $('pitch').addEventListener('pointerdown',e=>{if(!$('player-overlay').checked||!playerOverlay||pending||arrowStart!==null||viewMode==='3d'||mode==='tactics'||e.target.closest('[data-uid]'))return;

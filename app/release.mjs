@@ -29,6 +29,7 @@ export const FEATURES = [
   {id: 'team-guess', issue: null, name: '팀 불명은 가까운 팀으로(점선)', kind: 'toggle', def: 'experimental', input: 'team-guess'},
   {id: 'topview-video', issue: 46, name: '영상 펴서 보기(탑뷰) · 보정 점검 개발 도구', kind: 'toggle', def: 'hidden', input: 'topview-video', allowed: ['hidden']},   // #46 PM 결정(12-04): 서비스로 쓰지 않음, 개발 패널(?dev=1)에서만
   {id: 'view-3d', issue: null, name: '작전판 3D 보기', kind: 'ui', def: 'live'},
+  {id: 'realtime-analysis', issue: 60, name: '실시간 분석(링크 재생 화면 공유)', kind: 'ui', def: 'experimental'},
 ];
 const BY_ID = new Map(FEATURES.map(f => [f.id, f]));
 const allowedOf = f => f.kind === 'fixed' ? ['live'] : (f.allowed || STATES);
