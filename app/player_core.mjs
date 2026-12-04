@@ -66,6 +66,13 @@ export function capsuleText(id) {
   return (id.number == null && !id.position) ? '?' : n + p;
 }
 
+// #44 기본 표시('번호만')의 작은 배지 글자: 번호가 있을 때만(판독 '28≈', 사람 보정 '✎28'), 없으면 null(링만)
+export function badgeText(id) {
+  if (id.number == null) return null;
+  const nEst = id.numberSource !== 'user' && (id.numberSource === 'ocr' || id.status === 'estimated');
+  return (id.status === 'corrected' ? '✎' : '') + String(id.number) + (nEst ? '≈' : '');
+}
+
 export function homeAway(team, ours) { const home = ours || 'team1'; return team === home ? 'home' : (team === 'team1' || team === 'team2') ? 'away' : null; }
 
 // 필터: 포지션(all/FW/MF/DF/GK) + 팀({home, away}). 포지션 미확정은 'all'에서만 보인다. 선택한 선수는 늘 보인다.

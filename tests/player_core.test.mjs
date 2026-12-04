@@ -120,3 +120,11 @@ test('#34 2판 번호: 번호 ≈는 판독 번호에만, 사람 보정 번호�
   assert.equal(P.capsuleText(P.identityAt(t, 50, [])), '28≈');
   assert.equal(P.capsuleText(P.identityAt(t, 50, [{key: P.KEY_PREFIX + '1:5', fromFrame: 0, toFrame: 100, number: 8, position: null, team: null, at: 1}])), '✎8');
 });
+
+test('#44 badgeText: 번호가 있을 때만 작은 배지(포지션 없음)', () => {
+  assert.equal(P.badgeText({number: 28, numberSource: 'ocr', position: 'DF', positionSource: 'observed', status: 'estimated'}), '28≈');
+  assert.equal(P.badgeText({number: 7, numberSource: 'user', position: 'LW', status: 'corrected'}), '✎7');
+  assert.equal(P.badgeText({number: null, position: 'MF', positionSource: 'observed', status: 'estimated'}), null);
+  assert.equal(P.badgeText({number: null, position: null, status: 'unconfirmed'}), null);
+  assert.equal(P.badgeText({number: 0, numberSource: 'ocr', status: 'estimated'}), '0≈');
+});

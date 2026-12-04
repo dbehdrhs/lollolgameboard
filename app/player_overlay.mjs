@@ -1,6 +1,6 @@
 // #34 영상 위 선수 표시(실험, 기본 꺼짐): 발밑 링·캡슐·선택·필터·궤적·거리·이동 방향, 링 클릭 보정. 설계: docs/design/player-id.md
 // 자료가 없는 신원(이름·번호·포지션)은 만들지 않는다. 시선 자료는 없어 그리지 않는다.
-import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, homeAway, passFilter, applyH, ringShape, hAt, susAt, trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix} from './player_core.mjs';
+import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt, trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix} from './player_core.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SEL = '#10B981', LOW = '#F59E0B', DARK = '#0d1a1f';
@@ -9,8 +9,11 @@ const POS_DETAIL = ['', 'LB', 'CB', 'RB', 'DM', 'CM', 'AM', 'LM', 'RM', 'LW', 'R
 const el = (tag, attrs = {}, ns = null) => { const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 
 export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQuarter, getMode, getTeams, getFixes, addFix, notice, onSelect = null, base = '/app/auto-v5/'}) {
-  let on = false, picker = null, boxes = false, selected = null, popover = null, chooser = null, filt = {pos: 'all', home: true, away: true}, lastKey = '', lastQ = null, ringPts = [];
+  let on = false, picker = null, peek = null, labels = 'num', boxes = false, selected = null, popover = null, chooser = null, filt = {pos: 'all', home: true, away: true}, lastKey = '', lastQ = null, ringPts = [];
   const docs = new Map(), hitEls = new Map();   // 누를 자리는 추적 키마다 다시 쓴다(재생 중 프레임마다 새로 만들면 누르는 도중 요소가 바뀌어 클릭이 사라진다)
+  // #44 이름표: 'num'(기본, 링 + 번호 있을 때만 작은 배지, 전체 캡슐은 선택·올림·초점 때만) | 'all'(#34 동작). 이 브라우저에만 기억(프로젝트 JSON 아님)
+  const LABELS_KEY = 'lollolfc.playerLabels';
+  try { if (localStorage.getItem(LABELS_KEY) === 'all') labels = 'all'; } catch { /* 저장소를 못 쓰면 기본 */ }
   if (toggleEl) toggleEl.checked = false;
   if (boxEl) boxEl.checked = false;
   const layer = el('div', {class: 'pl-layer', role: 'group', 'aria-label': '영상 위 선수'}); layer.hidden = true;
@@ -55,7 +58,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       if (had) { closeChooser(); if (popover) { popover.remove(); popover = null; } selected = null; }
     }
     const ix = data(q), f = frameNow(), B = box();
-    const key = `${q}|${f}|${selected}|${JSON.stringify(filt)}|${boxes}|${B.w}x${B.h}|${(getFixes(q) || []).length}|${!!ix}`;
+    const key = `${q}|${f}|${selected}|${JSON.stringify(filt)}|${boxes}|${labels}|${peek}|${B.w}x${B.h}|${(getFixes(q) || []).length}|${!!ix}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     svg.setAttribute('width', B.w); svg.setAttribute('height', B.h); svg.replaceChildren();
@@ -111,7 +114,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     // 링·누를 자리·캡슐
     const narrow = B.w < 600, placed = [], cap = narrow ? 4 : 22;   // #34 N2: 390 이름표 6 → 4
     ringPts = [];
-    const prio = p => (p.t.key === selected ? 0 : isLow(p.s, p.id) ? 1 : p.id.status === 'corrected' ? 2 : 3) * 1e4 - (p.s[4] - p.s[2]);
+    const prio = p => (p.t.key === selected ? 0 : p.t.key === peek ? 0.5 : isLow(p.s, p.id) ? 1 : p.id.status === 'corrected' ? 2 : 3) * 1e4 - (p.s[4] - p.s[2]);
     const ordered = [...shown].sort((a, b) => prio(a) - prio(b));
     let capsShown = 0;
     for (const p of ordered) {
@@ -137,6 +140,11 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       const hw = Math.max(24, bx1 - bx0), hh = Math.max(24, fy - by0);
       Object.assign(hb.style, {left: `${(bx0 + bx1) / 2 - hw / 2}px`, top: `${fy - hh}px`, width: `${hw}px`, height: `${hh + 6}px`, opacity: dim ? 0.2 : 1});
       hb.onclick = e => { e.stopPropagation(); activate(e, p, f); };
+      // #44: 마우스를 올리거나 키보드 초점이 간 선수는 전체 캡슐(번호·포지션). 터치는 올림이 없어 탭 = 선택
+      hb.onpointerenter = e => { if (e.pointerType === 'mouse') setPeek(p.t.key); };
+      hb.onpointerleave = e => { if (e.pointerType === 'mouse' && peek === p.t.key) setPeek(null); };
+      hb.onfocus = () => { if (hb.matches(':focus-visible')) setPeek(p.t.key); };
+      hb.onblur = () => { if (peek === p.t.key) setPeek(null); };
       hb.onkeydown = e => {
         if (e.key === 'F2' && !picker) { e.preventDefault(); openFix(p, f); return; }
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {   // 선수 층 안에서는 방향키가 선수 초점 이동만 한다(전역 ±10초 아님)
@@ -147,25 +155,37 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
         }
       };
       // 캡슐(발밑 4px, 아래 끝·기본 컨트롤 띠면 머리 위, 겹치면 반대쪽, 그래도 겹치면 숨김)
-      if (capsShown >= cap && !isSel) continue;
-      const txt = capsuleText(p.id), w = 12 + txt.length * 10, hgt = 22;
+      if (capsShown >= cap && !isSel && p.t.key !== peek) continue;
+      // #44 '번호만'(기본): 선택·올림·초점 선수만 전체 캡슐, 나머지는 번호가 있을 때만 12px 배지(링 오른쪽 옆 → 링 바로 아래 → 숨김)
+      const full = labels === 'all' || isSel || p.t.key === peek;
+      const badge = full ? null : badgeText(p.id);
+      if (!full && !badge) continue;
+      const txt = badge || capsuleText(p.id), w = badge ? 8 + txt.length * 7.5 : 12 + txt.length * 10, hgt = badge ? 16 : 22;
       if (narrow && txt === '?' && !isSel) continue;   // #34 N2: 390은 정보 없는 '?' 이름표를 그리지 않는다(링·누르기는 그대로)
-      const spots = [[fx - w / 2, fy + 4], [fx - w / 2, P(0, p.s[2])[1] - hgt - 4]];
       const band = B.oy + 720 * B.k - 44;   // 영상 기본 컨트롤 띠(층이 잘라 내는 곳)
-      if (fy + 4 + hgt > band) spots.reverse();
+      let spots;
+      if (badge) {
+        const xs = ring.kind === 'persp' ? ring.pts.map(([x, y]) => P(x, y)) : null;
+        const rx = xs ? Math.max(...xs.map(q => q[0])) - fx : ring.rx * B.k, ry = xs ? Math.max(...xs.map(q => q[1])) - fy : ring.ry * B.k;
+        spots = [[fx + rx + 2, fy - 8], [fx - w / 2, fy + ry + 2]];   // 둘 다 안 되면 숨긴다(링은 남음). 머리 위는 링에서 멀어 누구 번호인지 흐려지므로 쓰지 않는다
+      } else {
+        spots = [[fx - w / 2, fy + 4], [fx - w / 2, P(0, p.s[2])[1] - hgt - 4]];
+        if (fy + 4 + hgt > band) spots.reverse();
+      }
       const free = r => r[1] + hgt <= band && placed.every(o => r[0] + w <= o[0] || o[0] + o[2] <= r[0] || r[1] + hgt <= o[1] || o[1] + o[3] <= r[1]);
       const at = spots.find(free);
       if (!at) continue;
       placed.push([at[0], at[1], w, hgt]); capsShown++;
-      const c = el('span', {class: `pl-cap st-${p.id.status} team-${p.id.team}${isSel ? ' sel' : ''}`, 'aria-hidden': 'true'});
+      const c = el('span', {class: `pl-cap st-${p.id.status} team-${p.id.team}${isSel ? ' sel' : ''}${badge ? ' pl-badge' : ''}${!badge && !isSel && labels !== 'all' ? ' peek' : ''}`, 'aria-hidden': 'true', 'data-key': p.t.key});
       c.textContent = txt; Object.assign(c.style, {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1});
       hits.append(c);
     }
-    for (const [k, b] of hitEls) if (!alive.has(k)) { if (document.activeElement === b) b.blur(); b.remove(); hitEls.delete(k); }
+    for (const [k, b] of hitEls) if (!alive.has(k)) { if (document.activeElement === b) b.blur(); b.remove(); hitEls.delete(k); if (peek === k) peek = null; }
     renderPanel(shown, q, f, ours);
   }
 
   // #34 결함 ①: 누른 점에서 가장 가까운 링 중심을 고른다. 거리 차가 작은 후보가 여럿이면 작은 선택지를 보인다. 키보드(Enter)는 그 단추의 선수
+  function setPeek(k) { if (peek !== k) { peek = k; render(true); } }
   function activate(e, p, f) {
     closeChooser();
     let target = p;
@@ -211,6 +231,7 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     if (count) count.textContent = String(shown.length);
     for (const b of panelEl.querySelectorAll('[data-pos]')) b.setAttribute('aria-pressed', String(b.dataset.pos === filt.pos));
     for (const b of panelEl.querySelectorAll('[data-side]')) b.setAttribute('aria-pressed', String(!!filt[b.dataset.side]));
+    for (const b of panelEl.querySelectorAll('[data-labels]')) b.setAttribute('aria-pressed', String(b.dataset.labels === labels));
     const rows = [...shown].sort((a, b) => (homeAway(a.id.team, ours) === 'home' ? 0 : 1) - (homeAway(b.id.team, ours) === 'home' ? 0 : 1) || (a.id.number ?? 999) - (b.id.number ?? 999));
     list.replaceChildren(...rows.map(p => {
       const b = el('button', {type: 'button', class: 'pl-row' + (p.t.key === selected ? ' sel' : ''), 'data-key': p.t.key});
@@ -284,12 +305,13 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
 
   // 필터·켜기
   panelEl?.addEventListener('click', e => {
-    const b = e.target.closest('[data-pos],[data-side]'); if (!b) return;
-    if (b.dataset.pos) filt.pos = b.dataset.pos;
+    const b = e.target.closest('[data-pos],[data-side],[data-labels]'); if (!b) return;
+    if (b.dataset.labels) { labels = b.dataset.labels === 'all' ? 'all' : 'num'; try { localStorage.setItem(LABELS_KEY, labels); } catch { /* 기억 못 해도 이번 화면에는 적용 */ } }
+    else if (b.dataset.pos) filt.pos = b.dataset.pos;
     else { const s = b.dataset.side, other = s === 'home' ? 'away' : 'home'; if (filt[s] && !filt[other]) return; filt[s] = !filt[s]; }   // 둘 다 끄지는 못한다
     render(true);
   });
-  toggleEl?.addEventListener('change', () => { on = toggleEl.checked; if (!on) { closeFix(false); selected = null; } render(true); });
+  toggleEl?.addEventListener('change', () => { on = toggleEl.checked; if (!on) { closeFix(false); selected = null; peek = null; } render(true); });
   boxEl?.addEventListener('change', () => { boxes = boxEl.checked; render(true); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && on && !popover && !chooser && selected) { selected = null; render(true); } });
   document.addEventListener('pointerdown', e => { if (chooser && !chooser.contains(e.target)) closeChooser(); }, true);
