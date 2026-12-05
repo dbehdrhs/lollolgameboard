@@ -1,0 +1,254 @@
+"""#53 선수 추적 잇기 (docs/research/track-relink-53.md 0절). players-q*를 읽기만 하고 대응표를 따로 쓴다.
+
+  python3 -m analysis.track_relink export   → analysis/work/issue53/links-q*.json
+  python3 -m analysis.track_relink eval     → K4·K5 (전 구간 / 홀드아웃 제외)
+  python3 -m analysis.track_relink sim      → K1–K3 인공 끊기 S·D
+  python3 -m analysis.track_relink sample   → K6 사람 확인용 40쌍
+"""
+import json
+import math
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from analysis.quality_report import AUTO, FPS, SURVIVE_FRAMES, excluded_frames, load_json  # noqa: E402
+
+OUT = ROOT / 'analysis/work/issue53'
+MAX_GAP = int(3.0 * FPS)
+VEL_WIN = int(1.0 * FPS)
+VMAX = 7.0
+PRED_S = 1.0
+R0, RV = 1.5, 2.0
+H_RATIO = (0.67, 1.5)
+TEAM_CONF = 0.6
+TEAMS = ('team1', 'team2', 'gk', 'other')
+SEED = 53
+SIM_N = 200
+SIM_GAP = (0.2, 3.0)
+SIM_IOU = 0.1
+SIM_MIN_SAMPLES = 5
+
+
+def prep(t, cols):
+    """잇기에 쓰는 값만 뽑는다."""
+    f, y0, y1 = cols.index('frame'), cols.index('y0'), cols.index('y1')
+    gx, gy = cols.index('ground_X_m'), cols.index('ground_Y_m')
+    s = t['s']
+    g = [(r[f], r[gx], r[gy]) for r in s if r[gx] is not None]
+    if not s or not g:
+        return None
+    tail = [p for p in g if p[0] >= g[-1][0] - VEL_WIN]
+    vx = vy = 0.0
+    if len(tail) >= 3:
+        mt = sum(p[0] for p in tail) / len(tail)
+        den = sum((p[0] - mt) ** 2 for p in tail)
+        if den > 0:
+            vx = sum((p[0] - mt) * p[1] for p in tail) / den * FPS
+            vy = sum((p[0] - mt) * p[2] for p in tail) / den * FPS
+            sp = math.hypot(vx, vy)
+            if sp > VMAX:
+                vx, vy = vx * VMAX / sp, vy * VMAX / sp
+    team = t['team'] if t['team'] in TEAMS and (t.get('team_conf') or 0) >= TEAM_CONF else None
+    return {'key': t['key'], 'start': t['start'], 'end': t['end'], 'first': s[0][f], 'last': s[-1][f],
+            'g0': g[0], 'g1': g[-1], 'v': (vx, vy), 'h0': s[0][y1] - s[0][y0], 'h1': s[-1][y1] - s[-1][y0],
+            'team': team, 'number': t.get('number')}
+
+
+def compatible(a, b):
+    """a가 끝나고 b가 시작하는 쌍: 시간·팀·번호·상자. 맞으면 (거리, 허용 반경, 공백 초)."""
+    gap = b['first'] - a['last']
+    if gap <= 0 or gap > MAX_GAP:
+        return None
+    if a['team'] and b['team'] and a['team'] != b['team']:
+        return None
+    if a['number'] is not None and b['number'] is not None and a['number'] != b['number']:
+        return None
+    if a['h1'] <= 0 or not (H_RATIO[0] <= b['h0'] / a['h1'] <= H_RATIO[1]):
+        return None
+    dt = (b['g0'][0] - a['g1'][0]) / FPS
+    k = min(max(dt, 0.0), PRED_S)
+    px, py = a['g1'][1] + a['v'][0] * k, a['g1'][2] + a['v'][1] * k
+    return math.dist((px, py), b['g0'][1:]), R0 + RV * max(dt, 0.0), gap / FPS
+
+
+def clear(d, others):
+    """다음 후보가 max(2d, d + 2 m)보다 가까우면 애매하다."""
+    return all(o >= max(2 * d, d + 2.0) for o in others)
+
+
+def relink(tracks):
+    """tracks: prep 결과 목록 → 이은 쌍 목록."""
+    by_first = sorted(tracks, key=lambda x: x['first'])
+    firsts = [x['first'] for x in by_first]
+    succ, pred = {}, {}
+    import bisect
+    for a in tracks:
+        i = bisect.bisect_right(firsts, a['last'])
+        while i < len(by_first) and by_first[i]['first'] - a['last'] <= MAX_GAP:
+            b = by_first[i]
+            c = compatible(a, b)
+            if c:
+                succ.setdefault(a['key'], []).append((c[0], b['key'], c))
+                pred.setdefault(b['key'], []).append((c[0], a['key'], c))
+            i += 1
+    links = []
+    for ak, cands in succ.items():
+        cands.sort()
+        d, bk, (dist, r, gap) = cands[0]
+        if d > r or not clear(d, [x[0] for x in cands[1:]]):
+            continue
+        back = sorted(pred[bk])
+        if back[0][1] != ak or not clear(d, [x[0] for x in back[1:]]):
+            continue
+        links.append({'from': ak, 'to': bk, 'gap_s': round(gap, 2), 'd_m': round(d, 2), 'r_m': round(r, 2),
+                      'next_from_m': round(cands[1][0], 2) if len(cands) > 1 else None,
+                      'next_to_m': round(back[1][0], 2) if len(back) > 1 else None})
+    return links
+
+
+def groups(keys, links):
+    """키 → 묶음 키(사슬 첫 추적)."""
+    prev = {l['to']: l['from'] for l in links}
+    out = {}
+    for k in keys:
+        r = k
+        while r in prev:
+            r = prev[r]
+        out[k] = r
+    return out
+
+
+def load(q):
+    p = load_json(AUTO / f'players-q{q}.json')
+    return p, [x for x in (prep(t, p['columns']) for t in p['tracks']) if x]
+
+
+def export():
+    OUT.mkdir(parents=True, exist_ok=True)
+    for q in (1, 2, 3, 4):
+        p, tr = load(q)
+        links = relink(tr)
+        doc = {'schema': 'lollolfc-relink/1', 'quarter': q, 'issue': 'GitHub #53',
+               'note': 'EXPERIMENT: links between player tracks of players-q{q}.json (rule: docs/research/track-relink-53.md section 0). Original keys unchanged; group = first key of the chain.'.format(q=q),
+               'links': links, 'groups': {k: g for k, g in groups([t['key'] for t in p['tracks']], links).items() if k != g}}
+        (OUT / f'links-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding='utf-8')
+        print(q, 'tracks', len(p['tracks']), 'links', len(links))
+
+
+def track_metrics(tracks, grp, skip):
+    """묶음 기준 추적 수·8초 생존율·번호 충돌(#51 정의)."""
+    span, num, team = {}, {}, {}
+    for t in tracks:
+        g = grp.get(t['key'], t['key'])
+        a, b = span.get(g, (t['start'], t['end']))
+        span[g] = (min(a, t['start']), max(b, t['end']))
+        if t.get('number') is not None:
+            num.setdefault(g, set()).add(t['number'])
+            team[g] = t['team']
+    keep = [g for g, (a, _) in span.items() if not skip(a)]
+    surv = sum(1 for g in keep if span[g][1] - span[g][0] >= SURVIVE_FRAMES)
+    numbered = [g for g in keep if g in num]
+    clashes = sum(1 for i, a in enumerate(numbered) for b in numbered[i + 1:]
+                  if team[a] == team[b] and num[a] & num[b] and span[a][0] <= span[b][1] and span[b][0] <= span[a][1])
+    multi = sum(1 for g in numbered if len(num[g]) > 1)
+    return {'tracks': len(keep), 'survive_8s': round(surv / len(keep), 4) if keep else None, 'number_clashes': clashes, 'groups_with_two_numbers': multi}
+
+
+def evaluate():
+    res = {}
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        doc = load_json(OUT / f'links-q{q}.json')
+        grp = doc['groups']
+        res[q] = {}
+        for name, hold in (('all', False), ('excl_holdout', True)):
+            skip = excluded_frames(q, hold)
+            res[q][name] = {'before': track_metrics(p['tracks'], {}, skip), 'after': track_metrics(p['tracks'], grp, skip)}
+        res[q]['links'] = len(doc['links'])
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / 'eval.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    for q, r in res.items():
+        a = r['all']
+        print(q, 'links', r['links'], 'survive', a['before']['survive_8s'], '→', a['after']['survive_8s'],
+              'tracks', a['before']['tracks'], '→', a['after']['tracks'], 'clashes', a['after']['number_clashes'],
+              '| excl', r['excl_holdout']['before']['survive_8s'], '→', r['excl_holdout']['after']['survive_8s'])
+
+
+def sim():
+    """K1–K3: 정답을 아는 인공 끊기. S 나눔, D 지움."""
+    rng = random.Random(SEED)
+    out = {'S': {'right': 0, 'wrong': 0, 'missed': 0}, 'D': {'wrong': 0, 'none': 0}, 'per_q': {}, 'trials': []}
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        cols = p['columns']
+        fi, ii = cols.index('frame'), cols.index('max_iou_with_other_person')
+        skip = excluded_frames(q, True)
+        pool = [t for t in p['tracks'] if t['end'] - t['start'] >= SURVIVE_FRAMES and len(t['s']) >= 2 * SIM_MIN_SAMPLES + 15
+                and not any(skip(r[fi]) for r in t['s'])]
+        picks = rng.sample(pool, min(SIM_N, len(pool)))
+        base = {t['key']: t for t in p['tracks']}
+        pq = {'pool': len(pool), 'S': {'right': 0, 'wrong': 0, 'missed': 0}, 'D': {'wrong': 0, 'none': 0}}
+        for t in picks:
+            s = t['s']
+            idx = range(SIM_MIN_SAMPLES - 1, len(s) - SIM_MIN_SAMPLES - 15)
+            occl = [i for i in idx if s[i][ii] > SIM_IOU]
+            cut = rng.choice(occl or list(idx))
+            gap = rng.uniform(*SIM_GAP)
+            f0 = s[cut][fi]
+            t1 = dict(t, key=t['key'] + '#a', s=s[:cut + 1], end=f0)
+            rest = [r for r in s[cut + 1:] if r[fi] > f0 + gap * FPS]
+            t2 = dict(t, key=t['key'] + '#b', s=rest, start=rest[0][fi])
+            lo, hi = f0 - 15 * FPS, f0 + 15 * FPS
+            near = [x for k, x in base.items() if k != t['key'] and x['end'] >= lo and x['start'] <= hi]
+            trial = {'q': q, 'key': t['key'], 'cut': f0, 'gap_s': round(gap, 2), 'occluded': bool(occl)}
+            for mode in ('S', 'D'):
+                tr = [x for x in (prep(x, cols) for x in near + ([t1, t2] if mode == 'S' else [t1])) if x]
+                links = relink(tr)
+                a_out = [l['to'] for l in links if l['from'] == t1['key']]
+                b_in = [l['from'] for l in links if l['to'] == t2['key']]
+                if mode == 'S':
+                    r = 'right' if a_out == [t2['key']] else 'wrong' if (a_out or b_in) else 'missed'
+                else:
+                    r = 'wrong' if a_out else 'none'
+                trial[mode] = r
+                out[mode][r] += 1
+                pq[mode][r] += 1
+            out['trials'].append(trial)
+        out['per_q'][q] = pq
+        print(q, pq)
+    n = sum(out['S'].values())
+    out['K1_S_wrong'] = round(out['S']['wrong'] / n, 4)
+    out['K2_D_wrong'] = round(out['D']['wrong'] / n, 4)
+    out['K3_S_right'] = round(out['S']['right'] / n, 4)
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / 'sim.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('trials', n, 'K1', out['K1_S_wrong'], 'K2', out['K2_D_wrong'], 'K3', out['K3_S_right'])
+
+
+def sample():
+    """K6: 홀드아웃·보호 구간 밖 이은 쌍에서 무작위 40개."""
+    rng = random.Random(SEED)
+    rows = []
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        fi = p['columns'].index('frame')
+        tk = {t['key']: t for t in p['tracks']}
+        skip = excluded_frames(q, True)
+        for l in load_json(OUT / f'links-q{q}.json')['links']:
+            a, b = tk[l['from']], tk[l['to']]
+            fa, fb = a['s'][-1][fi], b['s'][0][fi]
+            if skip(fa) or skip(fb):
+                continue
+            rows.append({'q': q, 'from': l['from'], 'to': l['to'], 'end_frame': fa, 'start_frame': fb,
+                         'end_s': round(fa / FPS, 2), 'start_s': round(fb / FPS, 2), 'gap_s': l['gap_s'], 'd_m': l['d_m']})
+    pick = sorted(rng.sample(rows, min(40, len(rows))), key=lambda r: (r['q'], r['end_frame']))
+    for i, r in enumerate(pick, 1):
+        r['id'] = i
+    (OUT / 'sample40.json').write_text(json.dumps({'pool': len(rows), 'seed': SEED, 'items': pick}, ensure_ascii=False, indent=1), encoding='utf-8')
+    print('pool', len(rows), 'picked', len(pick))
+
+
+if __name__ == '__main__':
+    {'export': export, 'eval': evaluate, 'sim': sim, 'sample': sample}[sys.argv[1]]()
