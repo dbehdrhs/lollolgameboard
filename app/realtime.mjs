@@ -2,10 +2,10 @@
 // 프레임은 메모리에서만 쓰고 바로 닫는다. 추적 번호는 만들지 않는다(#58: 팀·위치 중심). 규칙은 docs/research/realtime-r5-60.md.
 import {indexPlayers, hAt, FPS} from './player_core.mjs';
 import {toBoard} from './field_view.mjs';
-import {invertH, footGround, boardY, torsoHist, teamOf, statusLine, median} from './realtime_core.mjs';
+import {invertH, footGround, boardY, torsoHist, teamOf, statusLine, median, nextTurn, advance} from './realtime_core.mjs';
 
 const ENGINE = '/analysis/browser/realtime_r1.mjs', CORE = '/analysis/browser/detect_core.mjs';
-const PERSON_SIZE = 560, PERSON_MS = 200, BALL_MS = 500;   // #56–#57 결정: 사람 5 fps, 공 4칸 2 fps
+const PERSON_SIZE = 560, PERSON_MS = 200, BALL_MS = 500;   // #56–#57 결정: 사람 5 fps, 공 4칸 2 fps(2판: 마감 기준, docs/research/realtime-r5-60.md 2.1절)
 const now = () => performance.now();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
@@ -47,35 +47,48 @@ export function createRealtime({video, yt, pitch, button, statusEl, getQuarter, 
   }
 
   async function loop(r) {
-    let lastBall = -Infinity, ball = null;
+    let points = [], ball = null, nextP = now(), nextB = now();
     while (!r.stopped) {
-      const t0 = now(), got = r.reader.take();
+      const kind = nextTurn(nextP, nextB), due = kind === 'b' ? nextB : nextP;
+      if (due > now()) { await sleep(due - now()); continue; }
+      const got = r.reader.take();
       if (!got) { await sleep(5); continue; }
-      const vt = video.currentTime, q = getQuarter(), f = Math.round(vt * FPS);
+      const t0 = now();
+      // 프레임 시각: 꺼낸 시각이 아니라 도착 시각에 맞춘다(1판은 약 1프레임 앞섰다, 2.1절)
+      const vt = video.currentTime - (t0 - got.at) / 1000, q = getQuarter(), f = Math.round(vt * FPS);
       engine.drawFrame(got.f);
       got.f.close();
-      const P = engine.persons(await engine.detect('full', PERSON_SIZE));
-      r.personAt.push(now());
-      const ballDue = t0 - lastBall >= BALL_MS;
-      if (ballDue) {
-        lastBall = t0;
-        ball = engine.ball(await engine.detect('tile2x2', core.MODEL_INPUT));
-        r.ballAt.push(now());
-      }
-      if (r.stopped) break;
       const d = await quarterData(q);
       const h = r.cal === 'offline' && d.ix ? hAt(d.ix, f) : null, hInv = h && invertH(h);
-      const points = P.map(b => {
-        const w = b[2] - b[0], hh = b[3] - b[1];
-        const px = engine.regionPixels(b[0] + 0.25 * w, b[1] + 0.18 * hh, b[0] + 0.75 * w, b[1] + 0.48 * hh);
-        return {team: teamOf(px && torsoHist(px), d.centers), g: hInv && d.dims ? footGround(b, hInv) : null};
-      });
-      const bg = ball && hInv && d.dims ? footGround([ball[0], ball[1], ball[0], ball[1]], hInv) : null;
-      draw(points, ball && {g: bg}, d);
-      const lat = (now() - got.at) / 1000;
-      r.log.push({t: Math.round(now() - r.startedAt), bd: ballDue ? 1 : 0, vt: Math.round(vt * 100) / 100, q, f, lat: Math.round(lat * 1000) / 1000, cal: h ? r.cal : 'none', p: points.map(p => [p.team, p.g && p.g.map(x => Math.round(x * 100) / 100)]), b: bg && bg.map(x => Math.round(x * 100) / 100)});
+      const ms = {};
+      if (kind === 'b') {
+        nextB = advance(nextB, BALL_MS, t0);
+        const b = engine.ball(await engine.detect('tile2x2', core.MODEL_INPUT));
+        ms.det = now() - t0;
+        r.ballAt.push(now());
+        ball = b && hInv && d.dims ? {g: footGround([b[0], b[1], b[0], b[1]], hInv)} : null;
+      } else {
+        nextP = advance(nextP, PERSON_MS, t0);
+        const P = engine.persons(await engine.detect('full', PERSON_SIZE));
+        ms.det = now() - t0;
+        r.personAt.push(now());
+        const t1 = now();
+        points = P.map(b => {
+          const w = b[2] - b[0], hh = b[3] - b[1];
+          const px = engine.regionPixels(b[0] + 0.25 * w, b[1] + 0.18 * hh, b[0] + 0.75 * w, b[1] + 0.48 * hh);
+          return {team: teamOf(px && torsoHist(px), d.centers), g: hInv && d.dims ? footGround(b, hInv) : null};
+        });
+        ms.col = now() - t1;
+      }
+      if (r.stopped) break;
+      const t2 = now();
+      draw(points, ball, d);
+      ms.draw = now() - t2;
+      const lat = (now() - got.at) / 1000, r2 = x => Math.round(x * 100) / 100;
+      r.log.push({t: Math.round(now() - r.startedAt), k: kind, vt: r2(vt), q, f, lat: Math.round(lat * 1000) / 1000, cal: h ? r.cal : 'none',
+        ms: Object.fromEntries(Object.entries(ms).map(([k, v]) => [k, Math.round(v * 10) / 10])),
+        p: kind === 'p' ? points.map(p => [p.team, p.g && p.g.map(r2)]) : undefined, b: kind === 'b' ? ball?.g?.map(r2) ?? null : undefined});
       if (r.log.length % 5 === 0) status(r);
-      await sleep(Math.max(0, PERSON_MS - (now() - t0)));
     }
   }
 

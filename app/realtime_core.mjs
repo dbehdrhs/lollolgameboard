@@ -68,3 +68,8 @@ export function median(xs) {
   const s = [...xs].sort((a, b) => a - b);
   return s[s.length >> 1];
 }
+
+// #60 2판 스케줄러: 사람·공 마감 중 이른 쪽(같으면 공). 1판은 공 차례를 회차 시작에만 봐서 공 간격이 660 ms로 늘었다
+export const nextTurn = (personAt, ballAt) => (ballAt <= personAt ? 'b' : 'p');
+// 밀린 마감은 한 주기까지만 따라잡는다(몰아서 돌지 않게)
+export const advance = (deadline, period, t) => Math.max(deadline + period, t - period);

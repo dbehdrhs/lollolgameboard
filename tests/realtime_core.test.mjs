@@ -47,3 +47,12 @@ test('statusLine: 보정 출처와 dev 상세', () => {
   assert.equal(statusLine({cal: 'none'}), '위치 보정 없음: 화면 좌표만');
   assert.ok(statusLine({cal: 'offline', dev: true, detail: 'p95 0.6초'}).endsWith('p95 0.6초'));
 });
+
+test('nextTurn·advance: 이른 마감, 밀림은 한 주기까지', async () => {
+  const {nextTurn, advance} = await import('../app/realtime_core.mjs');
+  assert.equal(nextTurn(100, 100), 'b');
+  assert.equal(nextTurn(100, 120), 'p');
+  assert.equal(nextTurn(300, 250), 'b');
+  assert.equal(advance(1000, 200, 1050), 1200);
+  assert.equal(advance(1000, 200, 2000), 1800);
+});

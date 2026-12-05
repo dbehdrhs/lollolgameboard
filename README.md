@@ -99,3 +99,17 @@ git fetch origin && git checkout --detach origin/main
   - 리뷰는 개발 설정(`--release dev`)과 라이브 설정(`--release live`) 둘 다로 한다.
   - 기능 스위치 점검은 `tests/app_issue47_check.js`다.
 - **새 기능을 만들 때:** `app/release.mjs`의 `FEATURES`와 `app/release.json`에 항목을 더한다. 화면 요소에는 `data-feature="기능"`을 단다. 단축키와 자료 받기는 `feat.on('기능')`으로 막는다.
+
+### 실시간 분석을 라이브에 올릴 때 (#60)
+`realtime-analysis`는 지금 `experimental`이다. 라이브 폴더에서 켜면 '검출 모델을 불러오지 못했습니다'가 뜬다. 모델이 git 밖(`.gitignore`의 `analysis/models/`)이라 라이브 폴더에 없기 때문이다.
+
+| 파일 | git | 라이브 폴더 |
+|---|---|---|
+| `analysis/browser/realtime_r1.mjs`, `detect_core.mjs` | 있음 | `main` 갱신으로 들어온다 |
+| `analysis/models/rfdetr_base-7b18fa8/model.onnx` (103 MB 폴더) | 없음 | 연결이 필요하다 |
+| `analysis/models/onnxruntime-web-1.31.1/` (56 MB, `.wasm` 포함) | 없음 | 연결이 필요하다 |
+
+- 연결은 다른 자료처럼 디렉터리 연결로 한다. 복사하지 않는다(PowerShell, 라이브 폴더에서).
+  `New-Item -ItemType Junction -Path analysis\models -Target C:\Users\user\Documents\project\lollolfcGameBoard(축구 영상 분석)\analysis\models`
+- `serve_local.py`는 `/analysis/models/`·`/analysis/browser/`를 읽기만으로 연다. `--read-only` 라이브 서버에서도 그대로 쓸 수 있다.
+- 연결 뒤 라이브 설정(`?release=live`가 아닌 8765)에서 실시간 분석이 모델을 불러오는지 확인한다. 아직 확인하지 않았다.
