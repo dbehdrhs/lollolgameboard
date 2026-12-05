@@ -1,9 +1,12 @@
 // #39 사용자 확인 페이지(docs/research/events-39.md 3절). 항목은 analysis/events.py check-items가 만든 /app/auto-v5/events-check-items.json.
 // 판정은 이 브라우저에만 저장하고, 결과 문자열(E1:…)을 사용자가 GitHub 댓글로 옮긴다. 외부 요청 없음.
+// #42: ?set=r42면 events-check-items-r42.json(analysis/events42.py), 결과 머리는 항목 파일의 prefix, 재생은 항목의 play 구간(보호 구간을 자름).
 import {claimText, resultString, secText} from '../events_core.mjs';
 
 const $ = id => document.getElementById(id), video = $('video');
-const KEY = 'lollolfc-events-check-e1';
+const SET = new URLSearchParams(location.search).get('set') === 'r42' ? 'r42' : 'e1';
+const KEY = `lollolfc-events-check-${SET}`, FILE = SET === 'r42' ? 'events-check-items-r42.json' : 'events-check-items.json';
+let prefix = 'E1';
 let items = [], marks = [], videos = [], stopAt = null, cur = -1;
 
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch { return null; } };
@@ -12,7 +15,7 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify({n: items.le
 function render() {
   const n = marks.filter(Boolean).length;
   $('progress').textContent = `${n} / ${items.length}`;
-  $('code').value = resultString(marks);
+  $('code').value = resultString(marks, prefix);
   for (const card of document.querySelectorAll('.card')) {
     const i = +card.dataset.k;
     card.classList.toggle('cur', i === cur);
@@ -24,8 +27,8 @@ function play(i) {
   if (!v) { $('err').textContent = `${it.quarter}Q 영상이 없습니다.`; return; }
   cur = i; render();
   const src = '/video/' + encodeURIComponent(v.name);
-  const t0 = it.t == null ? 60 : Math.max(0, it.t - 3);
-  stopAt = it.t == null ? null : it.t + 3;
+  const t0 = it.t == null ? 60 : it.play ? it.play[0] : Math.max(0, it.t - 3);
+  stopAt = it.t == null ? null : it.play ? it.play[1] : it.t + 3;
   const go = () => { video.currentTime = t0; video.play().catch(() => {}); };
   if (!video.src.endsWith(encodeURIComponent(v.name))) { video.src = src; video.addEventListener('loadedmetadata', go, {once: true}); } else go();
   $('now').textContent = `${i + 1}번 · ${it.quarter}Q ${it.t == null ? '쿼터 전체' : secText(it.t)} · ${claimText(it)}`;
@@ -60,10 +63,12 @@ $('copy').onclick = async () => { try {
 (async () => {
   try {
     videos = await (await fetch('/api/videos')).json();
-    const doc = await (await fetch('/app/auto-v5/events-check-items.json', {cache: 'no-store'})).json();
+    const doc = await (await fetch('/app/auto-v5/' + FILE, {cache: 'no-store'})).json();
     items = doc.items;
+    if (doc.prefix) prefix = doc.prefix;
+    if (doc.title) { document.title = doc.title; document.querySelector('h1').firstChild.textContent = doc.title + ' '; $('code-label').textContent = `결과 문자열 (GitHub 댓글에 붙여 넣기, ${prefix}:)`; }
     const saved = load();
     marks = saved && saved.n === items.length ? saved.marks : items.map(() => '');
     build(); render();
-  } catch (e) { $('err').textContent = '항목을 불러오지 못했습니다. python3 -m analysis.events check-items를 먼저 실행하세요. ' + e.message; }
+  } catch (e) { $('err').textContent = `항목을 불러오지 못했습니다. ${SET === 'r42' ? 'python3 -m analysis.events42 check-items' : 'python3 -m analysis.events check-items'}를 먼저 실행하세요. ` + e.message; }
 })();

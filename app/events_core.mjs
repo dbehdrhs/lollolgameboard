@@ -78,10 +78,10 @@ export function claimText(it, names = CHECK_NAMES) {
   if (it.type === 'shot') return `${teamName(it.team, names)}이 골문 쪽으로 슛(또는 강한 크로스)을 한다`;
   return '';
 }
-export const resultString = marks => 'E1:' + marks.map(m => m || '_').join('');
+export const resultString = (marks, prefix = 'E1') => prefix + ':' + marks.map(m => m || '_').join('');
 // 결과 문자열 → 종류별 정밀도(맞음/(맞음+아님))
 export function precision(items, code) {
-  const s = String(code).replace(/^E1:/, '');
+  const s = String(code).replace(/^[A-Z]+\d*:/, '');
   const out = {};
   items.forEach((it, i) => {
     const m = s[i], r = out[it.type] || (out[it.type] = {o: 0, x: 0, q: 0, n: 0});

@@ -50,6 +50,8 @@ test('check page claims, result string and precision per type', () => {
   assert.equal(E.secText(150), '150초(2분 30초)');
   assert.equal(E.secText(46.2), '46.2초(46.2초)');
   assert.equal(E.resultString(['o', '', 'x', '?']), 'E1:o_x?');
+  assert.equal(E.resultString(['o', 'x'], 'R42'), 'R42:ox');   // #42 확인 페이지
+  assert.equal(E.precision([{type: 'shot'}, {type: 'shot'}], 'R42:ox').shot.precision, 0.5);
   const items = [{type: 'pass'}, {type: 'pass'}, {type: 'shot'}, {type: 'pass'}];
   const p = E.precision(items, 'E1:oxo?');
   assert.deepEqual(p.pass, {o: 1, x: 1, q: 1, n: 3, precision: 0.5});
