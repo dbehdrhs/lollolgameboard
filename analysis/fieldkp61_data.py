@@ -3,6 +3,7 @@
 Windows 학습 venv로 돈다(영상 읽기만 한다).
   analysis/train/.venv/Scripts/python.exe -m analysis.fieldkp61_data 1,2,3,4
   analysis/train/.venv/Scripts/python.exe -m analysis.fieldkp61_data 1,2,4 --v3   → labels3-q*.json(3판, 3장 중 2장)
+  analysis/train/.venv/Scripts/python.exe -m analysis.fieldkp61_data 3,2 --v5      → labels5-q3.json(학습, 3장 중 2장), labels5-q2.json(평가, 5프레임마다 sus=0) (5판 8.1절)
 → analysis/work/issue61/img/q{q}-{i}.jpg(640×360), analysis/work/issue61/labels-q{q}.json
 """
 import glob
@@ -56,14 +57,15 @@ def sus_of(q):
     return out
 
 
-def build(q, v3=False):
+def build(q, v3=False, v5=False):
     m = json.loads((FIELD / MAPS[q]).read_text(encoding='utf-8'))
     cams = {int(k): v['cam'] for k, v in m['anchors'].items() if 'cam' in v}
     sus, ho = sus_of(q), holdout_frames()
     frames = {int(k): v for k, v in m['frames'].items() if v.get('a') is not None and v['a'] in cams}
     last = max(frames)
-    step = EVAL_STEP if q == EVAL_Q else TRAIN_STEP
-    keep = (lambda i: i % 3 != 2) if v3 else (lambda i: i % step == 0)   # 3판: 조건 맞는 프레임 3장 중 2장(약 2만 장, PM 12-04 23:40Z)
+    eval_q = 2 if v5 else EVAL_Q   # 5판: 평가 2Q, 학습 1·3·4Q(8.1절)
+    step = EVAL_STEP if q == eval_q else TRAIN_STEP
+    keep = (lambda i: i % 3 != 2) if (v3 or v5) and q != eval_q else (lambda i: i % step == 0)   # 3판: 조건 맞는 프레임 3장 중 2장(약 2만 장, PM 12-04 23:40Z)
     cap = cv2.VideoCapture(glob.glob(str(ROOT / 'video' / f'*{q}Q*.mp4'))[0])
     (OUT / 'img').mkdir(parents=True, exist_ok=True)
     rows, skipped = [], {'no_map': 0, 'sus': 0, 'holdout': 0, 'protected': 0}
@@ -76,7 +78,7 @@ def build(q, v3=False):
         if not keep(i):
             continue
         why = ('protected' if protected(i) else 'holdout' if near_holdout(q, i, ho) else 'no_map' if i not in frames
-               else 'sus' if sus.get(i, 1) and q != EVAL_Q else None)
+               else 'sus' if sus.get(i, 1) and (q != eval_q or v5) else None)   # 5판 평가는 판정 프레임(sus=0)만
         if why:
             skipped[why] += 1
             continue
@@ -87,9 +89,9 @@ def build(q, v3=False):
         vis = okp & (uv[:, 0] >= 0) & (uv[:, 0] < W) & (uv[:, 1] >= 0) & (uv[:, 1] < H)
         # Windows OpenCV는 한글 경로에 imwrite가 조용히 실패한다 → 메모리에서 인코딩 후 numpy로 쓴다
         cv2.imencode('.jpg', cv2.resize(img, (W, H), interpolation=cv2.INTER_AREA), [cv2.IMWRITE_JPEG_QUALITY, 90])[1].tofile(str(OUT / 'img' / f'q{q}-{i}.jpg'))
-        split = 'eval' if q == EVAL_Q else 'val' if q == 4 and i >= 0.8 * last else 'train'
+        split = 'eval' if q == eval_q else 'val' if q == 4 and i >= 0.8 * last else 'train'
         rows.append({'q': q, 'i': i, 'split': split, 'sus': sus.get(i, 1), 'kp': [[round(float(x), 2), round(float(y), 2), int(v)] for (x, y), v in zip(uv, vis)]})
-    (OUT / f"labels{'3' if v3 else ''}-q{q}.json").write_text(json.dumps({'quarter': q, 'w': W, 'h': H, 'kp_world': KP.tolist(), 'rows': rows}), encoding='utf-8')
+    (OUT / f"labels{'5' if v5 else '3' if v3 else ''}-q{q}.json").write_text(json.dumps({'quarter': q, 'w': W, 'h': H, 'kp_world': KP.tolist(), 'rows': rows}), encoding='utf-8')
     vis_n = [sum(k[2] for k in r['kp']) for r in rows]
     print(json.dumps({'q': q, 'rows': len(rows), 'splits': {s: sum(1 for r in rows if r['split'] == s) for s in ('train', 'val', 'eval')},
                       'skipped': skipped, 'visible_median': float(np.median(vis_n)) if vis_n else None, 'visible_min': min(vis_n) if vis_n else None}))
@@ -97,4 +99,4 @@ def build(q, v3=False):
 
 if __name__ == '__main__':
     for q in [int(v) for v in sys.argv[1].split(',')]:
-        build(q, '--v3' in sys.argv)
+        build(q, '--v3' in sys.argv, '--v5' in sys.argv)

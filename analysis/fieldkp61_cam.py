@@ -5,6 +5,13 @@
   python3 -m analysis.fieldkp61_cam params                              # 1·2·4Q로 봉우리 방식·칼만 잡음 정하기(3Q 안 씀)
   python3 -m analysis.fieldkp61_cam diag                                # 3Q 진단(판정 전): 풀이 하한, 3 m 초과 원인 나누기
   python3 -m analysis.fieldkp61_cam eval                                # 3Q 판정
+5판(문서 8절, 평가 2Q):
+  python.exe -u -m analysis.fieldkp61_cam peaks --run run5 --q 4 --split val --labels labels3   # GPU
+  python.exe -u -m analysis.fieldkp61_cam peaks --run run5 --q 2 --split eval --labels labels5  # GPU(판정용)
+  python.exe -u -m analysis.fieldkp61_cam peaks --run run --q 2 --split eval --labels labels5   # GPU(1판 참고)
+  python3 -m analysis.fieldkp61_cam params5    # 문턱·칼만(1·3·4Q, 2Q 안 씀) → cam-params5.json
+  python3 -m analysis.fieldkp61_cam gt2        # 2Q 정답 기준점 '새 값' 비율 G(모델 안 씀) → cam-gt2-q2.json
+  python3 -m analysis.fieldkp61_cam eval5      # 2Q 판정 → cam-eval5-q2.json (+ 1판 참고 cam-ref1-q2.json)
 """
 import json
 import math
@@ -135,20 +142,18 @@ class Kalman:
         return self.x[:4].copy(), True
 
 
-def peaks_cmd(q, split, prefix='labels'):
-    """1판 모델(run) 열지도 → 기준점마다 [값, 가중평균 x, y, 포물선 x, y](1280×720). GPU 한 프로세스"""
+def peaks_cmd(q, split, prefix='labels', run='run'):
+    """모델(run) 열지도 → 기준점마다 [값, 가중평균 x, y, 포물선 x, y](1280×720). GPU 한 프로세스"""
     import cv2
     import torch
-    from analysis.fieldkp61_train import KPNet, gpu_lock
+    from analysis.fieldkp61_train import gpu_lock, load_net
     lab = json.loads((D / f'{prefix}-q{q}.json').read_text(encoding='utf-8'))
     rows = [r for r in lab['rows'] if r['split'] == split]
     gpu_lock()
     dev = torch.device('cuda')
-    ck = torch.load(D / 'run' / 'best.pt', map_location=dev)
+    ck = torch.load(D / run / 'best.pt', map_location=dev)
     S = ck.get('stride', 4)
-    net = KPNet(stride=S).to(dev)
-    net.load_state_dict(ck['state'])
-    net.eval()
+    net = load_net(ck, dev)
     out = {}
     for k in range(0, len(rows), 16):
         batch = rows[k:k + 16]
@@ -158,7 +163,7 @@ def peaks_cmd(q, split, prefix='labels'):
             hms = net(x).float().cpu().numpy()
         for r, hm in zip(batch, hms):
             out[r['i']] = [peak_both(m, S) for m in hm]
-    (D / f'peaks-q{q}-{split}.json').write_text(json.dumps(out), encoding='utf-8')
+    (D / f"peaks-q{q}-{split}{'' if run == 'run' and prefix != 'labels5' else '-' + run}.json").write_text(json.dumps(out), encoding='utf-8')
     print(len(out))
 
 
@@ -184,10 +189,10 @@ def peak_both(m, S):
 PEAK = 0.25
 
 
-def observations(world, pk, method):
+def observations(world, pk, method, thr=PEAK):
     """봉우리 목록 → (세계, 영상, 확신). method 'wm'(가중평균) 또는 'para'(포물선)"""
     j = 1 if method == 'wm' else 3
-    idx = [k for k, p in enumerate(pk) if p[0] >= PEAK]
+    idx = [k for k, p in enumerate(pk) if p[0] >= thr]
     return world[idx], np.array([[pk[k][j], pk[k][j + 1]] for k in idx]).reshape(-1, 2), np.array([pk[k][0] for k in idx])
 
 
@@ -258,23 +263,27 @@ def params_cmd():
 
 def run_q3(source):
     """3Q 판정 프레임 순서대로(5프레임마다) 풀이 + 칼만. source 'model'(1판 봉우리) 또는 'gt'(정답 기준점, 풀이 하한)"""
+    return run_q(3, source, 'labels', 'peaks-q3-eval.json', json.loads((D / 'cam-params.json').read_text(encoding='utf-8')))
+
+
+def run_q(q, source, labels, peaks, prm, thr=PEAK, split='eval'):
+    """쿼터 q의 split 프레임 순서대로 풀이 + 칼만(prm: 잡음·방식, Q_scale 있으면 과정 잡음에 곱함)."""
     from analysis.realtime_r2 import offline_map, img_points, P
     from analysis.board_export import load_chunks
-    prm = json.loads((D / 'cam-params.json').read_text(encoding='utf-8'))
-    lab = json.loads((D / 'labels-q3.json').read_text(encoding='utf-8'))
+    lab = json.loads((D / f'{labels}-q{q}.json').read_text(encoding='utf-8'))
     world = np.array(lab['kp_world'])
-    rows = [r for r in lab['rows'] if r['split'] == 'eval']
-    pk = {int(k): v for k, v in json.loads((D / 'peaks-q3-eval.json').read_text(encoding='utf-8')).items()} if source == 'model' else None
-    m = offline_map(3)
+    rows = [r for r in lab['rows'] if r['split'] == split]
+    pk = {int(k): v for k, v in json.loads((D / peaks).read_text(encoding='utf-8')).items()} if source == 'model' else None
+    m = offline_map(q)
     oa = {int(k): v['cam'] for k, v in m['anchors'].items() if 'cam' in v}
     of = {int(k): v for k, v in m['frames'].items() if v.get('a') is not None and v['a'] in oa}
     persons = {f['index']: [c['bbox_px'] for c in f['modes']['full']['candidates'] if c['raw_class'] == 'person' and c['score'] >= .5]
-               for f in load_chunks(ROOT / 'analysis/work/full/q3/persons')}
-    kf = Kalman(prm['Q_diag'], prm['R_diag'])
+               for f in load_chunks(ROOT / f'analysis/work/full/q{q}/persons')}
+    kf = Kalman(np.asarray(prm['Q_diag']) * prm.get('Q_scale', 1), prm['R_diag'])
     per, prev = [], None
     for r in rows:
         i = r['i']
-        o = observations(world, pk[i], prm['method']) if source == 'model' else gt_obs(world, r['kp'])
+        o = observations(world, pk[i], prm['method'], thr) if source == 'model' else gt_obs(world, r['kp'])
         t0 = time.perf_counter()
         s = solve(*o, x0=prev[1]) if prev and i - prev[0] <= LOST else None
         if s is None or s[2] > REP_MAX:
@@ -307,19 +316,19 @@ def run_q3(source):
                 rec['line'] = round(float(np.median(np.hypot(*(pc[ins] - po[ins]).T))), 2) if ins.any() else None
         if source == 'model':   # 진단: 정답 기준점과 모델 기준점 px 차이(보인 점)
             j = 1 if prm['method'] == 'wm' else 3
-            e = [math.hypot(p[j] - g[0] * X2, p[j + 1] - g[1] * X2) for p, g in zip(pk[i], r['kp']) if p[0] >= PEAK and g[2]]
+            e = [math.hypot(p[j] - g[0] * X2, p[j + 1] - g[1] * X2) for p, g in zip(pk[i], r['kp']) if p[0] >= thr and g[2]]
             rec['kp_px'] = round(float(np.median(e)), 2) if e else None
         per.append(rec)
     return per, set(of)
 
 
-def summary(per, of):
+def summary(per, of, minutes_3q=True):
     judged = [p for p in per if not p['sus'] and p['i'] in of]
     q = lambda v, pc: round(float(np.percentile(v, pc)), 3) if v else None
     fr = [p for p in judged if p['fresh'] and p.get('feet')]
     raw = [p for p in judged if p['ok'] and p.get('feet_raw')]
     minutes = []
-    for mi in range(10):
+    for mi in range(10 if minutes_3q else 0):
         lo, hi = 15500 + mi * 1500, 15500 + (mi + 1) * 1500
         sel = [p for p in judged if lo <= p['i'] < hi]
         minutes.append({'min': mi, 'frames': len(sel), 'fresh': round(sum(p['fresh'] for p in sel) / len(sel), 3) if sel else None,
@@ -337,13 +346,142 @@ def summary(per, of):
             'per_minute_620_1220': minutes}
 
 
+# ---- 5판(문서 8.4–8.5절) ----
+THRS = (0.1, 0.15, 0.2, 0.25, 0.3, 0.4)
+Q_SCALES = (1, 2, 4, 8, 16, 32, 64, 128)
+GT5 = ((1, 'labels3'), (3, 'labels5'), (4, 'labels3'))   # 학습 쪽 쿼터(2Q 안 씀)
+
+
+def gt_solutions(q, labels, world):
+    """정답 기준점 풀이(직전 값 시작, 실패면 격자). 캐시 cam-gt-q{q}.json(4판과 같은 방법, 3Q는 labels5로 새로)."""
+    cache = D / (f'cam-gt-q{q}.json' if labels == 'labels3' else f'cam-gt5-q{q}.json')
+    if cache.exists():
+        return {int(k): np.array(v) for k, v in json.loads(cache.read_text(encoding='utf-8')).items()}
+    rows = {r['i']: r for r in json.loads((D / f'{labels}-q{q}.json').read_text(encoding='utf-8'))['rows']}
+    sol, prev = {}, None
+    for i in sorted(rows):
+        o = gt_obs(world, rows[i]['kp'])
+        s = solve(*o, x0=prev) if prev is not None else None
+        if s is None or s[2] > REP_MAX:
+            s = solve(*o)
+        if s and s[2] <= REP_MAX:
+            sol[i], prev = s[0], s[0]
+    cache.write_text(json.dumps({i: v.tolist() for i, v in sol.items()}), encoding='utf-8')
+    return sol
+
+
+def line_px(x, cam, T):
+    """경기장 선 점을 풀이 카메라 x와 오프라인 변환(cam, T)으로 투영한 화면 안 차이 중앙값(px)"""
+    from analysis.realtime_r2 import img_points, P
+    po, oko = img_points(cam, T)
+    pc, okc = proj(x, P)
+    ins = oko & okc & (po[:, 0] >= 0) & (po[:, 0] < 1280) & (po[:, 1] >= 0) & (po[:, 1] < 720)
+    return float(np.median(np.hypot(*(pc[ins] - po[ins]).T))) if ins.any() else None
+
+
+def params5_cmd():
+    from analysis.realtime_r2 import offline_map
+    world = np.array(json.loads((D / 'labels-q4.json').read_text(encoding='utf-8'))['kp_world'])
+    lab4 = {r['i']: r for r in json.loads((D / 'labels3-q4.json').read_text(encoding='utf-8'))['rows'] if r['split'] == 'val'}
+    pk4 = {int(k): v for k, v in json.loads((D / 'peaks-q4-val-run5.json').read_text(encoding='utf-8')).items()}
+    m = offline_map(4)
+    oa = {int(k): v['cam'] for k, v in m['anchors'].items() if 'cam' in v}
+    of = {int(k): v for k, v in m['frames'].items() if v.get('a') is not None and v['a'] in oa}
+    # 1) 봉우리 문턱: '풀이 성공 + 선 거리 ≤ 10 px' 프레임 수 최대, 같으면 큰 값
+    good, sols = {}, {}
+    for thr in THRS:
+        n, prev, sol = 0, None, {}
+        for i in sorted(pk4):
+            o = observations(world, pk4[i], 'para', thr)
+            s = solve(*o, x0=prev[1]) if prev and i - prev[0] <= LOST else None
+            if s is None or s[2] > REP_MAX:
+                s = solve(*o)
+            if s and s[2] <= REP_MAX:
+                prev, sol[i] = (i, s[0]), s[0]
+                fr = of.get(i)
+                lp = line_px(s[0], oa[fr['a']], fr['T']) if fr else None
+                n += lp is not None and lp <= 10
+        good[thr], sols[thr] = n, sol
+        print('thr', thr, 'good', n, 'solved', len(sol), flush=True)
+    thr = max(THRS, key=lambda t: (good[t], t))
+    rob = lambda a: 1.4826 * np.median(np.abs(a - np.median(a, axis=0)), axis=0)
+    # 2) 과정 잡음 기본값: 1·3·4Q 정답 풀이, 6프레임 간격 2차 차분 → 0.2초
+    acc, gts = [], {}
+    for q, labels in GT5:
+        sol = gts[q] = gt_solutions(q, labels, world)
+        for i in sol:
+            if i + 6 in sol and i + 12 in sol:
+                a, b, c = sol[i], sol[i + 6], sol[i + 12]
+                d = c - 2 * b + a
+                d[0] = wrap(c[0] - b[0]) - wrap(b[0] - a[0])
+                acc.append(d * (5 / 6) ** 2)
+    qd = rob(np.array(acc)) ** 2
+    # 3) 관측 잡음: 4Q 검증, 모델 풀이 − 정답 풀이
+    meas = []
+    for i, x in sols[thr].items():
+        g = solve(*gt_obs(world, lab4[i]['kp']))
+        if g and g[2] <= REP_MAX:
+            d = x - g[0]
+            d[0] = wrap(d[0])
+            meas.append(d)
+    rd = rob(np.array(meas)) ** 2
+    # 4) 과정 잡음 배수: 1·3·4Q 정답 풀이를 5프레임마다 넣어 '성공했는데 버림' ≤ 1%인 가장 작은 배수
+    rej = {}
+    for sc in Q_SCALES:
+        tot = bad = 0
+        for q, labels in GT5:
+            frames = sorted(r['i'] for r in json.loads((D / f'{labels}-q{q}.json').read_text(encoding='utf-8'))['rows'] if r['i'] % STEP == 0)
+            kf, sol = Kalman(qd * sc, rd), gts[q]
+            for i in frames:
+                z = sol.get(i)
+                _, fresh = kf.step(i, z)
+                if z is not None:
+                    tot += 1
+                    bad += not fresh
+        rej[sc] = round(bad / max(1, tot), 4)
+        print('Q_scale', sc, 'rejected', rej[sc], 'of', tot, flush=True)
+    scale = next((sc for sc in Q_SCALES if rej[sc] <= 0.01), None)
+    res = {'peak': thr, 'peak_good_frames': good, 'method': 'para', 'accel_pairs': len(acc), 'Q_diag': qd.tolist(), 'meas_pairs': len(meas),
+           'R_diag': rd.tolist(), 'Q_scale_rejected': rej, 'Q_scale': scale}
+    (D / 'cam-params5.json').write_text(json.dumps(res, indent=1), encoding='utf-8')
+    print(json.dumps(res))
+
+
+def eval5_cmd(kind):
+    """kind 'gt2'(2Q 정답 기준점, G) | 'eval5'(5판 모델, 판정) | 'ref1'(1판 모델, 참고)"""
+    prm = json.loads((D / 'cam-params5.json').read_text(encoding='utf-8'))
+    if prm.get('Q_scale') is None:
+        raise SystemExit('Q_scale 없음: 8.4절 규칙으로 정하지 못했다. PM에게 넘긴다.')
+    src = 'gt' if kind == 'gt2' else 'model'
+    peaks = {'gt2': None, 'eval5': 'peaks-q2-eval-run5.json', 'ref1': 'peaks-q2-eval-run.json'}[kind]
+    thr = prm['peak'] if kind == 'eval5' else PEAK
+    per, of = run_q(2, src, 'labels5', peaks, prm, thr)
+    res = {'source': src, 'kind': kind, 'peak': thr, 'Q_scale': prm['Q_scale'], **summary(per, of, minutes_3q=False)}
+    if src == 'model':
+        judged = [p for p in per if not p['sus'] and p['i'] in of and p['fresh'] and p.get('feet') and p.get('kp_px') is not None]
+        bad = [p['kp_px'] for p in judged if np.median(p['feet']) > 3]
+        good = [p['kp_px'] for p in judged if np.median(p['feet']) <= 3]
+        res['kp_px_median'] = round(float(np.median([p['kp_px'] for p in per if p.get('kp_px') is not None])), 2)
+        res['kp_px_median_over3m'] = round(float(np.median(bad)), 2) if bad else None
+        res['kp_px_median_le3m'] = round(float(np.median(good)), 2) if good else None
+    if kind != 'gt2':
+        G = json.loads((D / 'cam-gt2-q2.json').read_text(encoding='utf-8'))['K2_fresh']
+        res['K2_threshold'] = round(0.9 * G, 4)
+    (D / f"cam-{kind}-q2.json").write_text(json.dumps({**res, 'per_frame': per}), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False))
+
+
 if __name__ == '__main__':
     cmd = sys.argv[1]
     arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d
     if cmd == 'peaks':
-        peaks_cmd(int(arg('--q', 3)), arg('--split', 'eval'), arg('--labels', 'labels'))
+        peaks_cmd(int(arg('--q', 3)), arg('--split', 'eval'), arg('--labels', 'labels'), arg('--run', 'run'))
     elif cmd == 'params':
         params_cmd()
+    elif cmd == 'params5':
+        params5_cmd()
+    elif cmd in ('gt2', 'eval5', 'ref1'):
+        eval5_cmd(cmd)
     elif cmd in ('diag', 'eval'):
         src = 'gt' if cmd == 'diag' else 'model'
         per, of = run_q3(src)

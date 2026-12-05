@@ -1,6 +1,7 @@
 """#61 기준점 열지도 학습(0.2절). GPU 한 프로세스(.gpu.lock).
 
   analysis/train/.venv/Scripts/python.exe -u -m analysis.fieldkp61_train [--epochs 40] [--limit N]
+  analysis/train/.venv/Scripts/python.exe -u -m analysis.fieldkp61_train --v5 --run run5 --epochs 12   (5판, 문서 8.3절)
 → analysis/work/issue61/run/{best.pt, log.jsonl}
 """
 import argparse
@@ -56,6 +57,78 @@ class KPNet(nn.Module):
         return self.head(d2)
 
 
+class FrozenBN(nn.Module):
+    """사전학습 BatchNorm을 곱·더하기로 고정한다. 이 PC의 Windows ROCm에서 MIOpen BatchNorm이 멈춘다(위 block 주석)."""
+    def __init__(self, bn):
+        super().__init__()
+        sc = bn.weight.detach() / torch.sqrt(bn.running_var + bn.eps)
+        self.register_buffer('scale', sc.view(1, -1, 1, 1).clone())
+        self.register_buffer('shift', (bn.bias.detach() - bn.running_mean * sc).view(1, -1, 1, 1).clone())
+
+    def forward(self, x):
+        return x * self.scale + self.shift
+
+
+def freeze_bn(m):
+    for n, c in m.named_children():
+        if isinstance(c, nn.BatchNorm2d):
+            setattr(m, n, FrozenBN(c))
+        else:
+            freeze_bn(c)
+
+
+PRETRAINED = ROOT / 'analysis/models/pretrained/resnet18-f37072fd.pth'   # 8.2절, 사용자 승인 12-05
+
+
+class KPNet5(nn.Module):
+    """5판(8.3절): ResNet18 인코더(사전학습, BN 고정) + U-Net식 디코더, 열지도 1/2(stride 2) 또는 1/4. 입력 0–1 RGB."""
+    def __init__(self, k=K, stride=2, pretrained=False):
+        super().__init__()
+        import torchvision
+        r = torchvision.models.resnet18(weights=None)
+        if pretrained:
+            r.load_state_dict(torch.load(PRETRAINED, map_location='cpu'))
+        freeze_bn(r)
+        self.stride = stride
+        self.enc = nn.ModuleDict({'stem': nn.Sequential(r.conv1, r.bn1, r.relu), 'l1': nn.Sequential(r.maxpool, r.layer1),
+                                  'l2': r.layer2, 'l3': r.layer3, 'l4': r.layer4})
+        self.d3, self.d2, self.d1 = block(512 + 256, 256), block(256 + 128, 128), block(128 + 64, 64)
+        if stride == 2:
+            self.d0 = block(64 + 64, 32)
+        self.head = nn.Conv2d(32 if stride == 2 else 64, k, 1)
+        self.register_buffer('mean', torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1))
+        self.register_buffer('std', torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1))
+
+    def forward(self, x):
+        up = lambda a, b: torch.cat([F.interpolate(a, size=b.shape[2:], mode='bilinear', align_corners=False), b], 1)
+        s0 = self.enc['stem']((x - self.mean) / self.std)
+        e1 = self.enc['l1'](s0)
+        e2 = self.enc['l2'](e1)
+        e3 = self.enc['l3'](e2)
+        e4 = self.enc['l4'](e3)
+        d = self.d1(up(self.d2(up(self.d3(up(e4, e3)), e2)), e1))
+        if self.stride == 2:
+            d = self.d0(up(d, s0))
+        return self.head(d)
+
+
+def load_net(ck, dev='cpu'):
+    """best.pt → 모델(1–3판 KPNet, 5판 KPNet5)"""
+    net = KPNet5(stride=ck['stride']) if ck.get('arch') == 'r18' else KPNet(stride=ck.get('stride', 4))
+    net.load_state_dict(ck['state'])
+    return net.to(dev).eval()
+
+
+def rows5(split):
+    """5판 8.1절: 1·4Q는 3판 자료(labels3), 3Q는 labels5. 2Q(평가)는 넣지 않는다. 문서의 프레임 목록과 맞는지 본다."""
+    out = []
+    for q, pre in ((1, 'labels3'), (3, 'labels5'), (4, 'labels3')):
+        out += [r for r in json.loads((D / f'{pre}-q{q}.json').read_text(encoding='utf-8'))['rows']]
+    want = [tuple(x) for x in json.loads((ROOT / 'docs/research/field-keypoints-61-train5-frames.json').read_text(encoding='utf-8')) if x[2] != 'eval']
+    assert sorted((r['q'], r['i'], r['split']) for r in out) == sorted(want), 'frame list differs from docs/research/field-keypoints-61-train5-frames.json'
+    return [r for r in out if r['split'] == split]
+
+
 def rows(split, prefix='labels'):
     out = []
     for q in (1, 2, 3, 4):
@@ -65,20 +138,20 @@ def rows(split, prefix='labels'):
     return out
 
 
-def heatmaps(kp, s=S):
+def heatmaps(kp, s=S, sigma=SIGMA):
     hh, hw = H // s, W // s
     yy, xx = np.mgrid[0:hh, 0:hw].astype(np.float32)
     hm = np.zeros((K, hh, hw), np.float32)
     for k, (x, y, v) in enumerate(kp):
         if v:
             cx, cy = (x - (s - 1) / 2) / s, (y - (s - 1) / 2) / s
-            hm[k] = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * SIGMA ** 2))
+            hm[k] = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma ** 2))
     return hm
 
 
 class DS(torch.utils.data.Dataset):
-    def __init__(self, rs, aug, s=S, aug3=False):
-        self.rs, self.aug, self.s, self.aug3 = rs, aug, s, aug3
+    def __init__(self, rs, aug, s=S, aug3=False, sigma=SIGMA):
+        self.rs, self.aug, self.s, self.aug3, self.sigma = rs, aug, s, aug3, sigma
 
     def __len__(self):
         return len(self.rs)
@@ -101,7 +174,7 @@ class DS(torch.utils.data.Dataset):
             if self.aug3 and random.random() < 0.3:   # 3판: 흐림(움직임·초점)
                 img = cv2.GaussianBlur(img, (0, 0), random.uniform(0.5, 1.5))
         x = torch.from_numpy(np.ascontiguousarray(img[..., ::-1].transpose(2, 0, 1)).astype(np.float32) / 255.)
-        return x, torch.from_numpy(heatmaps(kp, self.s))
+        return x, torch.from_numpy(heatmaps(kp, self.s, self.sigma))
 
 
 def loss_fn(p, t):
@@ -117,19 +190,28 @@ def main():
     ap.add_argument('--run', default='run')
     ap.add_argument('--labels', default='labels', help='3판: labels3')
     ap.add_argument('--aug3', action='store_true')
+    ap.add_argument('--v5', action='store_true', help='5판: ResNet18 사전학습 인코더, 1·3·4Q, σ = 8 px / stride, 3판 증강')
     a = ap.parse_args()
     random.seed(61)
     torch.manual_seed(61)
-    tr, va = rows('train', a.labels), rows('val', a.labels)
+    if a.v5:
+        a.aug3, a.stride = True, a.stride if a.stride != 4 or '--stride' in sys.argv else 2
+    sigma = 8.0 / a.stride if a.v5 else SIGMA
+    tr, va = (rows5('train'), rows5('val')) if a.v5 else (rows('train', a.labels), rows('val', a.labels))
     if a.limit:
         tr, va = tr[:a.limit], va[:max(16, a.limit // 5)]
     gpu_lock()
     dev = torch.device('cuda')
-    net = KPNet(stride=a.stride).to(dev)
-    opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)
+    net = (KPNet5(stride=a.stride, pretrained=True) if a.v5 else KPNet(stride=a.stride)).to(dev)
+    if a.v5:   # 8.3절: 인코더 1e-4, 디코더 1e-3
+        enc = set(id(p) for p in net.enc.parameters())
+        opt = torch.optim.AdamW([{'params': [p for p in net.parameters() if id(p) in enc], 'lr': 1e-4},
+                                 {'params': [p for p in net.parameters() if id(p) not in enc], 'lr': 1e-3}], weight_decay=1e-4)
+    else:
+        opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, a.epochs)
-    dl = torch.utils.data.DataLoader(DS(tr, True, a.stride, a.aug3), batch_size=16, shuffle=True, num_workers=0, drop_last=True)
-    dv = torch.utils.data.DataLoader(DS(va, False, a.stride), batch_size=16, shuffle=False, num_workers=0)
+    dl = torch.utils.data.DataLoader(DS(tr, True, a.stride, a.aug3, sigma), batch_size=16, shuffle=True, num_workers=0, drop_last=True)
+    dv = torch.utils.data.DataLoader(DS(va, False, a.stride, sigma=sigma), batch_size=16, shuffle=False, num_workers=0)
     out = D / a.run
     out.mkdir(parents=True, exist_ok=True)
     best = math.inf
@@ -156,7 +238,7 @@ def main():
         rec = {'epoch': ep, 'train_loss': round(float(np.mean(tl)), 6), 'val_loss': round(v, 6), 'seconds': round(time.time() - t0, 1)}
         if v < best:
             best = v
-            torch.save({'state': net.state_dict(), 'epoch': ep, 'val_loss': v, 'stride': a.stride}, out / 'best.pt')
+            torch.save({'state': net.state_dict(), 'epoch': ep, 'val_loss': v, 'stride': a.stride, 'sigma': sigma, **({'arch': 'r18'} if a.v5 else {})}, out / 'best.pt')
             rec['best'] = True
         with (out / 'log.jsonl').open('a', encoding='utf-8') as f:
             f.write(json.dumps(rec) + '\n')
