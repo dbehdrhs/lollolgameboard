@@ -37,6 +37,22 @@ class Events42Tests(unittest.TestCase):
         t = tab_of([(0, 0, 0, 0), (5, 1, 0, 0)], far)                         # 새 소유 시작이 추정 공
         self.assertEqual(V.turnover_ok(a, b, list(t), idx, t)[1], 'est_edge')
 
+    def test_c_shot_speed_two_obs_capped(self):
+        t = tab_of([(0, 0, 10, 0), (5, 0, 14, 0)])                          # 실측 2개, 20 m/s
+        self.assertAlmostEqual(V.ball_speed_c(list(t), t, 0)[0], 20.0)
+        t = tab_of([(0, 0, 10, 0), (5, 0, 20, 0)])                          # 50 m/s = 튐
+        self.assertIsNone(V.ball_speed_c(list(t), t, 0))
+
+    def test_c_turnover_needs_obs_within_04s(self):
+        a = {'f1': 0, 'team': 'team1', 'raw_team': 'team1'}
+        b = {'f0': 10, 'n': 2, 'pX0': 0.5, 'pY0': 0.0}
+        far = [('x', 'team1', 5.0, 0.0, 1.0)]
+        t = tab_of([(0, 1, 0, 0), (5, 1, 0, 0), (10, 1, 0, 0), (15, 0, 0, 0)], far)   # 바뀐 시각 0.2초 뒤 실측
+        idx = {f: i for i, f in enumerate(t)}
+        self.assertEqual(V.turnover_ok_c(a, b, list(t), idx, t), (True, None))
+        t = tab_of([(0, 1, 0, 0), (5, 1, 0, 0), (10, 1, 0, 0), (15, 1, 0, 0), (25, 0, 0, 0)], far)   # 실측이 0.6초 뒤
+        self.assertEqual(V.turnover_ok_c(a, b, list(t), {f: i for i, f in enumerate(t)}, t), (False, 'no_obs_near'))
+
     def test_play_window_clips_protected(self):
         self.assertEqual(V.play_window(1, 100.0), [97.0, 103.0])
         self.assertEqual(V.play_window(1, 298.5), [295.5, 300.0])
