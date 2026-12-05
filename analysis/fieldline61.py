@@ -281,7 +281,7 @@ def score(x, dt):
     return float(np.mean(sample(dt, uv[ins]))), int(ins.sum())
 
 
-def align(x0, dt):
+def align(x0, dt, nfev=100):
     """x0(pan, tilt, roll, f)에서 시작해 선 모형 점의 중심선 거리(soft-L1)가 최소인 카메라. 거리 상한 CAPS 순서로 두 번(넓게 → 좁게).
     → (x, 잔차 평균 px, 점 수)"""
     from scipy.optimize import least_squares
@@ -300,7 +300,7 @@ def align(x0, dt):
 
     x = np.clip(np.asarray(x0, float), np.array(lo) + 1e-9, np.array(hi) - 1e-9)
     for cap in CAPS:
-        x = least_squares(res, x, args=(cap,), bounds=(lo, hi), loss='soft_l1', f_scale=3.0, max_nfev=100, diff_step=[1e-4, 1e-4, 1e-4, 1e-4]).x
+        x = least_squares(res, x, args=(cap,), bounds=(lo, hi), loss='soft_l1', f_scale=3.0, max_nfev=nfev, diff_step=[1e-4, 1e-4, 1e-4, 1e-4]).x
     med, n = score(x, dt)
     return x, med, n
 
