@@ -3,6 +3,7 @@
 
   python3 -m analysis.events42 run          # 판 A0–A3·B·C 내보내기 + E1 표본 비교 → analysis/work/issue42/summary.json
   python3 -m analysis.events42 check-items  # C판(events-42.md 3절)에서 새 확인 항목(씨앗 4242). 슛·뺏김이 8개 미만이면 만들지 않는다
+  python3 -m analysis.events42 check-items --no-shot   # 5절: 슛 빼고 C판 뺏김 전부 + 패스 12개
 """
 import json
 import math
@@ -271,7 +272,7 @@ def play_window(q, t):
     return [round(a, 2), round(b, 2)]
 
 
-def check_items_cmd():
+def check_items_cmd(no_shot=False):
     """3.3: C판에서 holdout·보호 구간·E1 ±3초 밖 슛·뺏김을 모두 넣고, 패스로 채운다(최대 12개, 합 40개 안쪽). 슛·뺏김 각각 8개 미만이면 만들지 않는다."""
     ho = E.holdout_frames()
     e1 = e1_items()
@@ -284,7 +285,9 @@ def check_items_cmd():
             pool[e['type']].append({**e, 'quarter': q, 'play': play_window(q, e['t'])})
     avail = {k: len(v) for k, v in pool.items()}
     res = {'available': avail}
-    if avail['shot'] < MIN_CHECK or avail['turnover'] < MIN_CHECK:
+    if no_shot:   # 5절(PM 결정 12-05 22:53Z): 슛은 판정하지 않으므로 표본에서 뺀다
+        pool['shot'] = []
+    if (not no_shot and avail['shot'] < MIN_CHECK) or avail['turnover'] < MIN_CHECK:
         res['made'] = False
         (OUT / 'check-items-C.json').write_text(json.dumps(res, indent=1), encoding='utf-8')
         print('not made (shot or turnover < 8)', avail)
@@ -303,9 +306,10 @@ def check_items_cmd():
     doc = {'schema': 'lollolfc-events-check/1', 'seed': SEED, 'rules': RULES3, 'prefix': 'R42', 'title': '경기 이벤트 확인 #42 (2판)', 'available': avail, 'items': items}
     (E.AUTO / 'events-check-items-r42.json').write_text(json.dumps(doc, ensure_ascii=False, indent=0), encoding='utf-8')
     res.update(made=True, counts={k: sum(i['type'] == k for i in items) for k in QUOTA})
+    res['no_shot'] = no_shot
     (OUT / 'check-items-C.json').write_text(json.dumps(res, indent=1), encoding='utf-8')
     print(len(items), res['counts'], 'available', avail)
 
 
 if __name__ == '__main__':
-    {'run': run_cmd, 'check-items': check_items_cmd}.get(sys.argv[1] if len(sys.argv) > 1 else '', lambda: print(__doc__))()
+    {'run': run_cmd, 'check-items': lambda: check_items_cmd('--no-shot' in sys.argv)}.get(sys.argv[1] if len(sys.argv) > 1 else '', lambda: print(__doc__))()
