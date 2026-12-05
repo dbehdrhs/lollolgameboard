@@ -23,7 +23,16 @@ export function groundY(yb, ym, shift = 0) {
   return s * (to + (a - hw));
 }
 
-export const applyH = (H, x, y) => { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w, w]; };
+// 지면 Y → 판 Y(groundY의 역, analysis/field_export.py by()와 같은 식)
+export function boardY(y, ym, shift = 0) {
+  if (!ym?.touch_obs || !ym?.touch_board) return y + shift;
+  const a = Math.abs(y), s = y < 0 ? -1 : 1, bh = ym.box_half, to = ym.touch_obs, hw = ym.touch_board;
+  const m = a <= bh ? a : a <= to ? bh + (a - bh) * (hw - bh) / (to - bh) : hw + (a - to);
+  return s * m + shift;
+}
+
+// 지면(m) → 영상(px) 등 호모그래피 적용. 앱의 모든 모듈이 이것을 쓴다(#49)
+export function applyH(H, x, y) { const w = H[6] * x + H[7] * y + H[8]; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; }
 
 function solve(A, b) {   // 가우스 소거(부분 피벗)
   const n = b.length, M = A.map((r, i) => [...r, b[i]]);
@@ -72,5 +81,5 @@ export function frameMapping(frame, hdr, minPts = 6) {
   return {H, n: src.length, resid, sus: !!frame.sus};
 }
 
-// 경기장 치수 → 판 배율(field_view.boardScale과 같은 식)
+// 경기장 치수 → 판 배율
 export function boardScale(d) { return Math.min(0.94 * BOARD_W / d.length, 0.9 * BOARD_H / d.width); }

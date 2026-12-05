@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {invertH, footGround, boardY, torsoHist, teamOf, statusLine} from '../app/realtime_core.mjs';
-import {applyH} from '../app/field_view.mjs';
+import {invertH, footGround, torsoHist, teamOf, statusLine} from '../app/realtime_core.mjs';
+import {applyH, boardY} from '../app/topview_core.mjs';
 
 test('invertH: 역행렬로 되돌리면 같은 점', () => {
   const h = [12, 1, 300, -0.5, 4, 200, 0.001, 0.002, 1];
-  const p = applyH(h, [10, -5]), back = applyH(invertH(h), p);
+  const p = applyH(h, 10, -5), back = applyH(invertH(h), ...p);
   assert.ok(Math.abs(back[0] - 10) < 1e-9 && Math.abs(back[1] + 5) < 1e-9);
   assert.equal(invertH([1, 2, 3, 2, 4, 6, 0, 0, 0]), null);
 });

@@ -2,7 +2,8 @@
 // 프레임은 메모리에서만 쓰고 바로 닫는다. 추적 번호는 만들지 않는다(#58: 팀·위치 중심). 규칙은 docs/research/realtime-r5-60.md.
 import {indexPlayers, hAt, FPS} from './player_core.mjs';
 import {toBoard} from './field_view.mjs';
-import {invertH, footGround, boardY, torsoHist, teamOf, statusLine, median, nextTurn, advance} from './realtime_core.mjs';
+import {invertH, footGround, torsoHist, teamOf, statusLine, median, nextTurn, advance} from './realtime_core.mjs';
+import {boardY} from './topview_core.mjs';
 
 const ENGINE = '/analysis/browser/realtime_r1.mjs', CORE = '/analysis/browser/detect_core.mjs';
 const PERSON_SIZE = 560, PERSON_MS = 200, BALL_MS = 500;   // #56–#57 결정: 사람 5 fps, 공 4칸 2 fps(2판: 마감 기준, docs/research/realtime-r5-60.md 2.1절)

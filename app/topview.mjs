@@ -2,11 +2,13 @@
 // WebGL 조각 셰이더가 판의 각 점 → (y_map 되돌림) → 지면 → 프레임별 호모그래피 → 영상 텍스처로 읽는다. 계산은 topview_core.mjs.
 // 바닥만 바르게 펴지므로 서 있는 선수는 길게 늘어진다(발 위치는 맞음). 먼 곳은 커지지만 흐리다(새 정보 없음).
 // 영상 기본 컨트롤(아래 64 px, 시간 표시 줄 포함)은 가리지 않는다. 링크 재생(#40)에서는 YouTube 정책상 쓰지 않는다. 외부 요청 없음.
-import {frameMapping, boardScale, BOARD_W, BOARD_H, IW, IH, applyH} from './topview_core.mjs';
+import {frameMapping, boardScale, BOARD_W, BOARD_H, IW, IH} from './topview_core.mjs';
 import {pitchLines} from './field_view.mjs';
+import {frameIndexAt} from './auto_overlay.mjs';
 
 const VS = `attribute vec2 p;varying vec2 uv;void main(){uv=p*0.5+0.5;gl_Position=vec4(p,0.,1.);}`;
 const FS = `precision highp float;varying vec2 uv;uniform sampler2D tex;uniform mat3 H;uniform float L,K,bh,to,hw,sh,s0;
+// gy: topview_core.groundY와 같은 식(GLSL이라 JS 함수를 못 씀)
 float gy(float yb){float y=yb-sh,a=abs(y),s=y<0.?-1.:1.;if(hw<=0.||a<=bh)return y;if(a<=hw)return s*(bh+(a-bh)*(to-bh)/(hw-bh));return s*(to+(a-hw));}
 void main(){float u=uv.x,v=1.-uv.y;float X=L-(u-.5)*${BOARD_W.toFixed(1)}/K,Y=gy((v-.5)*${BOARD_H.toFixed(1)}/K);
 vec3 q=H*vec3(X,Y,1.);if(q.z*s0<=0.){gl_FragColor=vec4(.05,.1,.12,1.);return;}vec2 t=q.xy/q.z/vec2(${IW.toFixed(1)},${IH.toFixed(1)});
@@ -61,7 +63,7 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
   function say(t, cls = '') { if (status.textContent !== t) status.textContent = t; status.className = 'tv-status' + (cls ? ' ' + cls : ''); }
   function draw(force = false, mediaTime = null) {
     if (!on) return;
-    const q = getQuarter(), f = Math.max(0, Math.floor((mediaTime ?? video.currentTime ?? 0) * 25 + 1e-6)), d = doc(q, f);   // f: auto_overlay.frameIndexAt와 같다
+    const q = getQuarter(), f = frameIndexAt(mediaTime ?? video.currentTime ?? 0), d = doc(q, f);
     const key = `${q}|${f}|${wrap.clientWidth}x${wrap.clientHeight}`;
     if (!force && key === lastKey && !(mediaTime != null)) return;
     lastKey = key; fit();
@@ -74,7 +76,7 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
     gl.bindTexture(gl.TEXTURE_2D, tex);
     try { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, video); } catch { say('영상을 읽을 수 없어 펼 수 없습니다', 'warn'); return; }
     const ym = d.y_map || null, ref = fr.v[2];   // 아래 변 가운데 = 늘 지평선 안쪽
-    const H = m.H, s0 = Math.sign(applyH(H, ref[0], ref[1])[2]) || 1;
+    const H = m.H, s0 = Math.sign(H[6] * ref[0] + H[7] * ref[1] + H[8]) || 1;   // 호모그래피 w 부호
     gl.uniformMatrix3fv(uni.H, false, new Float32Array([H[0], H[3], H[6], H[1], H[4], H[7], H[2], H[5], H[8]]));
     gl.uniform1f(uni.L, d.dims_assumed.length / 2); gl.uniform1f(uni.K, boardScale(d.dims_assumed));
     gl.uniform1f(uni.bh, ym ? ym.box_half : 0); gl.uniform1f(uni.to, ym ? ym.touch_obs : 0); gl.uniform1f(uni.hw, ym ? ym.touch_board : 0);

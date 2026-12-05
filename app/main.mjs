@@ -2,7 +2,8 @@ import {freshProject,frameAt,putFrame,makeTactic,History,clone,clamp,stamp,valid
 import {shortcutFor,suppressSpaceKeyup,seekTarget} from './shortcuts.mjs';
 import {AB_EMPTY,canLoop,setA,setB,toggleLoop,loopTarget} from './ab_loop.mjs';
 import {createAutoOverlay} from './auto_overlay.mjs';
-import {createFieldView,landmarks,homography,applyH,CALIB_HELP} from './field_view.mjs';
+import {createFieldView,landmarks,homography,CALIB_HELP} from './field_view.mjs';
+import {applyH} from './topview_core.mjs';
 import {createPlayerOverlay} from './player_overlay.mjs';
 import {createTimeline} from './timeline.mjs';
 import {createCoachOverlay} from './coach_overlay.mjs';
@@ -297,7 +298,7 @@ function renderCalib(){
  calibOverlay.replaceChildren(...pts.map((p,i)=>{const el=document.createElement('i');el.className='calib-pt';el.dataset.n=String(i+1);el.style.left=`${ox+p.x*s}px`;el.style.top=`${oy+p.y*s}px`;el.title=p.name;return el;}));
  let info=calibOn?`${CALIB_HELP} · 이 시각 점 ${pts.length}개`:'';
  if(calibOn&&d&&pts.length>=4){const lm=Object.fromEntries(landmarks(d).map(l=>[l.name,l]));const src=pts.map(p=>[p.x,p.y]),dst=pts.map(p=>[lm[p.name].X,lm[p.name].Y]);const H=homography(src,dst);
-  if(H){const err=src.map((p,i)=>{const q=applyH(H,p);return Math.hypot(q[0]-dst[i][0],q[1]-dst[i][1]);});info+=` · 이 화면 변환 계산됨, 점 재투영 잔차 최대 ${Math.max(...err).toFixed(2)}m(4점이면 0 · 가정 치수) · 전체 구간 반영은 dev 재전파 필요`;}}
+  if(H){const err=src.map((p,i)=>{const q=applyH(H,p[0],p[1]);return Math.hypot(q[0]-dst[i][0],q[1]-dst[i][1]);});info+=` · 이 화면 변환 계산됨, 점 재투영 잔차 최대 ${Math.max(...err).toFixed(2)}m(4점이면 0 · 가정 치수) · 전체 구간 반영은 dev 재전파 필요`;}}
  $('calib-info').textContent=info;
 }
 $('calib-toggle').onclick=()=>{if(!calibOn&&!video.paused)video.pause();calibOn=!calibOn;if(calibOn)notice('재보정: 기준점을 고르고 영상에서 그 지점을 클릭하세요. 4점 이상(권장 5–6점, 약 30–60초).');renderCalib();};

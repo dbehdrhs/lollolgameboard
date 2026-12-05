@@ -5,18 +5,13 @@ import {readFileSync, readdirSync, existsSync} from 'node:fs';
 import * as T from '../app/topview_core.mjs';
 
 const YM = {box_half: 20.16, touch_obs: 25.2, touch_board: 28};
-// 지면 Y → 판 Y(analysis field_export.by). groundY의 역을 확인하려고 시험에만 둔다
-function boardY(y, ym, shift = 0) {
-  if (!ym) return y + shift;
-  const a = Math.abs(y), s = y < 0 ? -1 : 1, bh = ym.box_half, to = ym.touch_obs, hw = ym.touch_board;
-  const m = a <= bh ? a : a <= to ? bh + (a - bh) * (hw - bh) / (to - bh) : hw + (a - to);
-  return s * m + shift;
-}
+const {boardY} = T;
 const inv = H => { const [a, b, c, d, e, f, g, h, i] = H; const m = [e * i - f * h, -(b * i - c * h), b * f - c * e, -(d * i - f * g), a * i - c * g, -(a * f - c * d), d * h - e * g, -(a * h - b * g), a * e - b * d]; return m.map(x => x / m[8]); };
 
 test('y_map 역변환: 판 Y ↔ 지면 Y 왕복(박스 안 그대로, 터치라인 25.2 → 28)', () => {
   for (const y of [-40, -27.5, -25.2, -22, -20.16, -5, 0, 7, 20.16, 23.3, 25.2, 30]) assert.ok(Math.abs(T.groundY(boardY(y, YM), YM) - y) < 1e-9, String(y));
-  assert.equal(boardY(25.2, YM), 28); assert.equal(boardY(10, YM), 10); assert.equal(T.groundY(5, null), 5);
+  assert.equal(boardY(25.2, YM), 28); assert.equal(boardY(10, YM), 10); assert.equal(T.groundY(5, null), 5); assert.equal(boardY(5, null, 1.5), 6.5);
+  assert.ok(Math.abs(T.groundY(-28, YM) + 25.2) < 1e-9); assert.ok(Math.abs(T.groundY(30, YM) - 27.2) < 1e-9);
 });
 
 test('테두리 16점 순서 = field_export view_of(n=4)', () => {
@@ -27,8 +22,8 @@ test('테두리 16점 순서 = field_export view_of(n=4)', () => {
 test('알려진 호모그래피를 v에서 되찾는다(지평선 너머 점은 뺀다)', () => {
   const H = [-15.76, -9.84, 1031.5, -2.208, -4.378, 269.3, -0.00899, -0.02034, 1];   // 1Q 프레임 0의 players h(지면→영상)
   const Hi = inv(H), cam = {X: 47.91, Y: boardY(27.5, YM), Z: 3.91};
-  const s0 = Math.sign(T.applyH(Hi, 640, 720)[2]);   // 지평선 안쪽(아래 변 가운데)과 부호가 다르면 카메라 뒤
-  const v = T.borderPoints(4).map(([u, w]) => { const [X, Y, s] = T.applyH(Hi, u, w); const far = s * s0 <= 0 || Math.hypot(X - 47.91, Y - 27.5) >= 90; return far ? [47.91, boardY(-62.5, YM)] : [X, boardY(Y, YM)]; });
+  const wOf = (u, w) => Hi[6] * u + Hi[7] * w + Hi[8], s0 = Math.sign(wOf(640, 720));   // 지평선 안쪽(아래 변 가운데)과 부호가 다르면 카메라 뒤
+  const v = T.borderPoints(4).map(([u, w]) => { const [X, Y] = T.applyH(Hi, u, w); const far = wOf(u, w) * s0 <= 0 || Math.hypot(X - 47.91, Y - 27.5) >= 90; return far ? [47.91, boardY(-62.5, YM)] : [X, boardY(Y, YM)]; });
   const m = T.frameMapping({v, sus: 0}, {y_map: YM, y_shift: 0, camera: cam});
   assert.ok(m && m.n >= 6 && m.resid < 1e-6, JSON.stringify(m && {n: m.n, resid: m.resid}));
   for (const [X, Y] of [[0, 0], [47.5, -28], [95, 20], [30, 10]]) { const a = T.applyH(H, X, Y), b = T.applyH(m.H, X, Y); assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-3); }

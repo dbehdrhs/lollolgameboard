@@ -1,5 +1,8 @@
 // #34 영상 위 선수 표시의 계산(화면 없이 시험할 수 있는 부분). 자료: app/auto-v5/players-qN.json(analysis/player_id.py export).
 // 표본 열: [프레임, x0, y0, x1, y1, 겹침, 판X, 판Y, 지면X, 지면Y]. 신원은 자료(판독) → 사람 보정 순으로 덮는다. 없는 신원은 만들지 않는다.
+import {applyH, groundY} from './topview_core.mjs';
+
+export {applyH};
 export const FPS = 25;
 export const KEY_PREFIX = 'auto-board-v4|';   // teamFix와 같은 키 꼴
 export const OCC_LOW = 0.3;                    // 이 이상 겹치면 가림·경합(저신뢰)
@@ -85,8 +88,6 @@ export function passFilter(id, filt, ours, selected = false) {
   return true;
 }
 
-// 지면(m) → 영상(px) 호모그래피
-export function applyH(h, X, Y) { const w = h[6] * X + h[7] * Y + h[8]; return [(h[0] * X + h[1] * Y + h[2]) / w, (h[3] * X + h[4] * Y + h[5]) / w]; }
 
 // 발밑 링: 보정 유효(h 있음, sus 아님, 지면 좌표 있음)면 반지름 0.7 m 원을 투영한 다각형, 아니면 박스 폭 타원(가로 0.9배, 세로 0.3배)
 export function ringShape(s, h, sus) {
@@ -155,20 +156,11 @@ export function parseTargets(raw) {
   let o = null; try { o = JSON.parse(raw || 'null'); } catch { /* 망가진 값은 기본 */ }
   return {players: o?.players !== false, ball: o?.ball === true};
 }
-// 판 Y(흰 선 기준 폭 정규화, field-q*.json y_map) → 지면 Y(m). topview_core.groundY와 같은 식
-export function boardToGroundY(yb, ym, shift = 0) {
-  const y = yb - shift;
-  if (!ym) return y;
-  const a = Math.abs(y), sg = y < 0 ? -1 : 1, bh = ym.box_half, to = ym.touch_obs, hw = ym.touch_board;
-  if (a <= bh) return y;
-  if (a <= hw) return sg * (bh + (a - bh) * (to - bh) / (hw - bh));
-  return sg * (to + (a - hw));
-}
 // #22 공 추적 한 점(field_view.trackBallAt 결과, 판 좌표) → 영상 px. 위치 불명·보정 없음이면 null.
 // 공 중심을 지면으로 되돌린 자리라 같은 지면→영상 h로 다시 올리면 검출 중심과 맞는다(공중 공도 검출 자리는 맞음)
 export function ballPixel(b, h, ym, shift = 0) {
   if (!b || b.k !== 'b' || !h) return null;
-  const p = applyH(h, b.X, boardToGroundY(b.Y, ym, shift));
+  const p = applyH(h, b.X, groundY(b.Y, ym, shift));
   return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? p : null;
 }
 // #39 기준 '튐': 이 프레임에 가장 가까운 공 추적 행이 앞뒤 실측·추정 행(10프레임 안)과 모두 vmax(40 m/s)를 넘게 떨어져 있으면 튄 점으로 본다(흐리게 그림)

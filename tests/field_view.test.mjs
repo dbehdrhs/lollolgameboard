@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as V from '../app/field_view.mjs';
+import {applyH, boardScale} from '../app/topview_core.mjs';
 import {freshProject, validateProject, clone} from '../app/model.mjs';
 const d = {length: 83.4, width: 44.6, box_depth: 16.56, box_width: 39.49, goal_area_depth: 5.52, goal_area_width: 17.94, spot: 11.04, arc_r: 9.18, circle_r: 9.58, goal_width: 7.32};
 
@@ -9,7 +10,7 @@ test('field: right goal on the right, halfway in the middle, camera side down, a
   assert.ok(u0 > 0.9 && Math.abs(v0 - 0.5) < 1e-9);
   assert.ok(Math.abs(um - 0.5) < 1e-9 && Math.abs(vm - 0.5) < 1e-9);
   assert.ok(vn > 0.5);
-  const k = V.boardScale(d);
+  const k = boardScale(d);
   assert.ok(d.length * k <= 0.94 * 105 + 1e-9 && d.width * k <= 0.9 * 68 + 1e-9);
 });
 
@@ -53,9 +54,9 @@ test('calibration: landmarks mirror for the far goal and DLT recovers a known ho
   assert.ok(Math.abs(r.X + l.X - d.length) < 1e-6);
   const Htrue = [0.05, 0.01, -20, -0.004, 0.09, -30, 0.00002, 0.0009, 1];
   const img = [[100, 400], [900, 380], [1200, 600], [300, 700], [640, 500]];
-  const field = img.map(p => V.applyH(Htrue, p));
+  const field = img.map(p => applyH(Htrue, p[0], p[1]));
   const H = V.homography(img, field);
-  for (const p of img) { const a = V.applyH(H, p), b = V.applyH(Htrue, p); assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6); }
+  for (const p of img) { const a = applyH(H, p[0], p[1]), b = applyH(Htrue, p[0], p[1]); assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6); }
   assert.equal(V.homography(img.slice(0, 3), field.slice(0, 3)), null);
 });
 

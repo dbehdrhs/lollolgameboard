@@ -2,16 +2,15 @@
 // 미리 계산한 /app/auto-v5/field-*.json(1Q 150–260초)의 경기장 좌표(미터, 가정 치수)를 영상 시각에 맞춰 그린다.
 // 수동 기록을 바꾸지 않는다. 팀 색·수동 팀 지정은 기존 자동 레이어와 같은 키를 쓴다.
 import {FPS, frameIndexAt, presentedFrame, teamOf} from './auto_overlay.mjs';
+import {BOARD_W, BOARD_H, boardScale} from './topview_core.mjs';
 
 // 치수 출처 표기: v5.2부터 자료에 dims_label_ko(예: 사용자 제공 치수(대략 95×56m))가 있다. 없으면 이전 표기.
 export const dimsLabel = doc => doc?.dims_label_ko || '가정 치수';
 export const FIELD_WARNING = '경기장 좌표 v5.5(1·2Q)·v5.5d(3·4Q)(자동 추정, 흰 선 기준 폭) · 사용자 치수(대략 95×56m)·카메라 하프라인 근처 · ⚠ 독립 하프라인 검증 중앙값 약 0.5m, 일부 시각은 수 m 이상 틀림(사람 판정 전) · 흐린 점 = 보정 의심 · 위치 없음 = 보정 실패·흰 선으로 확인 못 한 시각 · 점선 테두리 = 먼 쪽 위치 보정(지평선 근처 깊이 오차로 카메라 방향으로 당김) · 점 = 박스 하단 중앙 근사(발 접점 아님) · 공 = B2t(지면 가정, 공중이면 틀림, 점선 = 낮은 신뢰)';
-const BOARD_W = 105, BOARD_H = 68;
 const GAP = Symbol('excluded');
 export const GOAL_EXCLUDED = '위치 없음: 골 근처 위치 확인 불가로 제외했습니다(골라인 뒤에 여러 선수가 찍히고 길이 척도를 확인하지 못한 초)';
 
 // 경기장(X: 오른쪽 골라인에서 하프라인 쪽, Y: 카메라 쪽 +) → 판 비율 좌표(0–1). 오른쪽 골문이 오른쪽, 카메라 쪽이 아래. 비율 유지.
-export function boardScale(d) { return Math.min(0.94 * BOARD_W / d.length, 0.9 * BOARD_H / d.width); }
 export function toBoard(X, Y, d) {
   const k = boardScale(d), L = d.length / 2;
   return [0.5 + (L - X) * k / BOARD_W, 0.5 + Y * k / BOARD_H];
@@ -521,5 +520,4 @@ export function homography(src, dst) {
   const H = mul(mul(inv(Td), Hn), Ts);
   return H.flat().map(v => v / H[2][2]);
 }
-export function applyH(H, p) { const w = H[6] * p[0] + H[7] * p[1] + H[8]; return [(H[0] * p[0] + H[1] * p[1] + H[2]) / w, (H[3] * p[0] + H[4] * p[1] + H[5]) / w]; }
 export const CALIB_HELP = '재보정: 일시정지한 화면에서 기준점을 골라 영상 위를 클릭합니다. 4점 이상(권장 5–6점, 약 30–60초). 서로 멀리 떨어진 점일수록 좋고, 한 직선 위의 점만으로는 안 됩니다.';

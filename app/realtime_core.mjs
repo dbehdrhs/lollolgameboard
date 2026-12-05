@@ -1,5 +1,5 @@
 // #60 실시간 분석의 계산(화면 없이 시험할 수 있는 부분): 영상 좌표 → 지면 → 판 좌표, 상체 색 → 팀, 상태 줄 글.
-import {applyH} from './field_view.mjs';
+import {applyH} from './topview_core.mjs';
 
 // 3×3(9칸) 역행렬. 행렬식이 0에 가까우면 null
 export function invertH(h) {
@@ -14,16 +14,8 @@ export function invertH(h) {
 
 // 사람 상자 아래 가운데 → 지면(m). field_export.ground와 같이 너무 먼 값은 버린다
 export function footGround(box, hInv) {
-  const [X, Y] = applyH(hInv, [(box[0] + box[2]) / 2, box[3]]);
+  const [X, Y] = applyH(hInv, (box[0] + box[2]) / 2, box[3]);
   return Number.isFinite(X) && Math.abs(X) < 150 && Math.abs(Y) < 100 ? [X, Y] : null;
-}
-
-// 지면 Y → 판 Y. analysis/field_export.py by()와 같은 식(흰 선 기준 폭 정규화 + y_shift)
-export function boardY(y, ym, shift = 0) {
-  if (!ym?.touch_obs || !ym?.touch_board) return y + shift;
-  const a = Math.abs(y), sg = y < 0 ? -1 : 1, bh = ym.box_half, to = ym.touch_obs, hw = ym.touch_board;
-  const m = a <= bh ? a : a <= to ? bh + (a - bh) * (hw - bh) / (to - bh) : hw + (a - to);
-  return sg * m + shift;
 }
 
 // 상체 색 특징: 색상 12칸 + 무채색 3칸 비율(잔디색 제외). analysis/browser/frame_probe.js torsoFeat와 같은 식

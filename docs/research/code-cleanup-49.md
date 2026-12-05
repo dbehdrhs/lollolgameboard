@@ -138,3 +138,20 @@
   - `team`: 위 팀 점검 고침으로 끝까지 돈다.
   - #48 P1–P3, #49 4단계, #60 회귀의 '차이 0'에는 이 두 점검이 빠져 있었다.
 - 3(중복 함수)·5(긴 줄)는 PM 범위 밖이라 하지 않았다.
+
+## 12. 3단계 결과 (2026-12-05, 중복 함수)
+
+| 합친 것 | 남은 한 벌 | 가져다 쓰는 곳 |
+|---|---|---|
+| 호모그래피 적용 3벌 | `topview_core.applyH(H, x, y)` → `[x, y]` | player_core(다시 내보냄), field_view, main, realtime_core |
+| 판 Y → 지면 Y 2벌 | `topview_core.groundY` | player_core `ballPixel` (`boardToGroundY` 삭제) |
+| `realtime_core.boardY` | `topview_core.boardY`로 옮김 | realtime |
+| `boardScale`, 판 크기 105×68 | `topview_core` | field_view |
+| `FPS = 25`, 시각→프레임 식 | `player_core.FPS`, `auto_overlay.frameIndexAt` | auto_overlay(다시 내보냄), topview |
+
+- 줄 변화: app −3줄(+31 −34), 시험 포함 −11줄(+43 −54). 10절 예상 −14보다 작다. 다시 내보내는 줄과 셰이더 `gy`가 `groundY`와 같은 식이라는 주석이 늘었다.
+- 동작 차이 없음: `topview.mjs`가 줄 안에 다시 쓰던 `Math.floor(t * 25 + 1e-6)`은 `frameIndexAt`과 글자까지 같은 식이다.
+- 회귀: 5314a05 worktree 기준, 점검 × 서비스·개발·라이브에서 불리언 차이 0. node 154 통과. 앱 모듈 이름 가져오기가 모두 내보내기와 맞는지 따로 훑었다.
+- **회귀 묶음 결함(이번에 찾음, 고치지 않음):** 기준과 변경 후 모두 예외로 끝나 '차이 0'에 빠진 점검이 두 개 더 있다. 4단계·#60 회귀 기록에서도 같았다.
+  - `i21`: 세 설정 모두 `$('ab-set-a')`가 null. `index.html`에 `ab-set-a`·`ab-set-b`가 없다(AB 구간 UI가 바뀜). 점검을 새 UI에 맞춰야 한다.
+  - `46`: 서비스·라이브 설정에서 `getBoundingClientRect` of null. 개발 설정에서는 통과하고, 서비스 설정은 `46svc`가 따로 본다. 설정에 따른 예외로 보이나 확인하지 않았다.

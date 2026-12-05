@@ -142,10 +142,6 @@ test('parseTargets: 기본은 선수만, 망가진 값은 기본', () => {
   assert.deepEqual(P.parseTargets('{"players":false,"ball":true}'), {players: false, ball: true});
   assert.deepEqual(P.parseTargets('{oops'), {players: true, ball: false});
 });
-test('boardToGroundY: 박스 안 그대로, 판 ±28 → 지면 ±25.2', () => {
-  const ym = {box_half: 20.16, touch_obs: 25.2, touch_board: 28};
-  assert.equal(P.boardToGroundY(10, ym), 10); assert.ok(Math.abs(P.boardToGroundY(-28, ym) + 25.2) < 1e-9); assert.ok(Math.abs(P.boardToGroundY(30, ym) - 27.2) < 1e-9);
-});
 test('ballPixel: 위치 불명·h 없음은 null, 단위 h는 그대로', () => {
   const I = [1, 0, 0, 0, 1, 0, 0, 0, 1];
   assert.equal(P.ballPixel({k: 'bu'}, I, null), null); assert.equal(P.ballPixel({k: 'b', X: 1, Y: 2}, null, null), null);
