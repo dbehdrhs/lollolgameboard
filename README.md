@@ -84,6 +84,16 @@ git fetch origin && git checkout --detach origin/main
 
 - 라이브 폴더를 처음 만드는 방법은 `docs/design/release-47.md`에 있다. 연결은 `New-Item -ItemType Junction`으로 만든다.
 
+**git 밖 생성물 `tracklinks` (#53, `main` 갱신 때)**
+- `app/auto-v5/tracklinks-q1..4.json`(추적 잇기 실험 자료)은 git에 없다. 라이브 폴더에는 `app\auto-v5` 연결로 보이며, 개발과 라이브가 같은 파일을 쓴다.
+- `main`에 `analysis/track_relink.py`의 `export5` 변경이 들어오면 개발 폴더에서 다시 만든다(CPU만 쓴다).
+  ```sh
+  cd "/mnt/c/Users/user/Documents/project/lollolfcGameBoard(축구 영상 분석)"
+  python3 -m analysis.track_relink export5   # 입력: analysis/work/issue53/links4-q*.json, one-q*.json, app/auto-v5/players-q*.json
+  ```
+- `one-q*.json`이 없으면 먼저 `analysis/train/.venv/Scripts/python.exe -m analysis.track_relink one5`를 돌린다(영상을 읽기만 한다).
+- 다시 만들면 개발과 라이브가 함께 바뀐다. 6판 파일(`number_keys` 있음)은 5판 앱 코드도 읽지만, 5판 코드는 `number_keys`를 무시하고 묶음 전체에 번호를 붙인다. 그래서 `main`이 6판 코드가 된 뒤에 다시 만든다.
+
 ### 기능 스위치 `app/release.json`
 | 상태 | 라이브 화면 |
 |---|---|
