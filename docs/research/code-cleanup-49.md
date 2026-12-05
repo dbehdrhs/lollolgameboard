@@ -106,6 +106,7 @@
 - `main.mjs` `renderLoop`의 `$('ab-status').classList.toggle('on',ab.on)`이 `//` 주석 뒤에 붙어 실행되지 않는다(5단계 뒤 `main.mjs:353`).
   - #26 1단계(eff5ed6)에서 앞에 주석이 붙었다. 그 전(eff5ed6~1)에는 실행됐다.
   - 반복 재생을 켜도 `#ab-status.on` 색(`#a9e5da`)이 붙지 않는다. 다른 문장은 영향 없음.
+  - 고침(2026-12-05, reviewer 권고·PM 지시): 문장을 주석 뒤 새 줄로 옮겼다. `tests/app_issue33_check.js`의 ac6·ac7.afterB에 `statusOn`을 넣었다. 고치기 전 false, 고친 뒤 true(반복 켬 상태 두 곳).
 
 ## 10. 진행 제안
 

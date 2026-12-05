@@ -350,7 +350,8 @@ function renderLoop(){
   {
     const nn=ab.a!==null&&ab.b!==null&&ab.b>ab.a?notesInRange(qdata().notes,ab.a,ab.b):0;
     $('ab-status').textContent=rangeInfo(ab,format)+(nn?` · 이 구간 안 지시 ${nn}개`:'');
-  } // #26 3.3: 저장 구간과 지시는 따로, 겹치면 개수만$('ab-status').classList.toggle('on',ab.on);
+  } // #26 3.3: 저장 구간과 지시는 따로, 겹치면 개수만
+  $('ab-status').classList.toggle('on',ab.on);
  t.setAttribute('aria-pressed',String(ab.on));t.disabled=off||(!ab.on&&!c.ok);t.title=off?'작전 구상 모드에서는 쓸 수 없습니다.':ab.on?'반복 끄기(현재 위치부터 계속 재생)':c.ok?'B에 닿으면 A로 돌아가 반복':c.reason;
  $('ab-save').disabled=off||!c.ok;$('ab-clear').disabled=off;if(!has)$('ab-name-form').hidden=true;}
 function applyLoop(r){ab=r.state;if(r.message)notice(r.message,!r.ok);renderLoop();timeline?.render();watchLoop();}

@@ -64,7 +64,7 @@
       const ab = () => document.getElementById('ab-status').textContent;
       { const sv = $('ab-save').getBoundingClientRect(), br = $('timeline').getBoundingClientRect(); out.saveNear = {inView: inView($('ab-save')), barToSave: Math.round(sv.top - br.bottom), size: [Math.round(sv.width), Math.round(sv.height)], scrollY: Math.round(scrollY), parent: $('ab-info').parentElement.id || $('ab-info').parentElement.className}; }   // 1회차 수정: 끌기 직후 스크롤 없이 [저장]
       { const y0 = scrollY; v.scrollIntoView({block: 'start'}); await sleep(150); out.ac3WithInfo = {video: inView(v), bar: inView($('timeline')), pitch: inView($('pitch')), save: inView($('ab-save')), span: Math.round($('pitch').getBoundingClientRect().bottom - v.getBoundingClientRect().top)}; window.scrollTo(0, y0); await sleep(100); }   // 정보 줄이 보일 때도 AC3
-      out.ac6 = {status: ab(), loopOn: $('ab-toggle').getAttribute('aria-pressed') === 'true', time: +v.currentTime.toFixed(2), handles: [...document.querySelectorAll('.mtl-handle')].map(h => !h.hidden), sel: !document.querySelector('.mtl-sel').hidden};
+      out.ac6 = {status: ab(), loopOn: $('ab-toggle').getAttribute('aria-pressed') === 'true', statusOn: $('ab-status').classList.contains('on'), time: +v.currentTime.toFixed(2), handles: [...document.querySelectorAll('.mtl-handle')].map(h => !h.hidden), sel: !document.querySelector('.mtl-sel').hidden};
       // AC8: 30초 보기
       document.querySelector('[data-zoom="30s"]').click(); await sleep(250);
       const w = TL().window(); out.ac8 = {zoom: TL().zoom(), secPerPx: +((w.end - w.start) / track.getBoundingClientRect().width).toFixed(4), mini: !document.querySelector('.mtl-mini').hidden};
@@ -88,7 +88,7 @@
     },
     async () => { out.ac7.afterA = document.getElementById('ab-status').textContent; await seekApp(206); v.pause(); $('timeline').focus(); return {__input: [key(']', 'BracketRight', 221, {text: ']'})]}; },
     async () => {
-      out.ac7.afterB = {status: document.getElementById('ab-status').textContent, on: $('ab-toggle').getAttribute('aria-pressed')};
+      out.ac7.afterB = {status: document.getElementById('ab-status').textContent, on: $('ab-toggle').getAttribute('aria-pressed'), statusOn: $('ab-status').classList.contains('on')};
       document.querySelector('.mtl-band').focus();
       return {__input: [key('Enter', 'Enter', 13, {text: '\r', wait: 300})]};
     },
