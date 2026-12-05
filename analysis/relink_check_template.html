@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>추적 잇기 확인 #53</title>
+<style>
+body{margin:0;background:#0f1a20;color:#e8f1f4;font:15px/1.5 system-ui,"Malgun Gothic",sans-serif}
+header{background:#0b141a;border-bottom:1px solid #2e434d;padding:10px 16px}
+h1{font-size:18px;margin:0 0 4px}header p{margin:2px 0;color:#c5d4da;font-size:13px}
+main{max-width:1100px;margin:0 auto;padding:12px 16px}
+.stage{position:sticky;top:0;z-index:4;background:#0f1a20;padding:8px 0}
+.wrap{position:relative;width:100%;max-height:56vh;aspect-ratio:16/9;background:#000;border-radius:8px;overflow:hidden}
+video,canvas{position:absolute;inset:0;width:100%;height:100%}
+canvas{pointer-events:none}
+#now{font-size:13px;color:#ffe14d;min-height:20px}
+.key{display:inline-block;width:12px;height:12px;border:2px solid;vertical-align:-2px;margin:0 4px 0 8px}
+.card{background:#16242c;border:1px solid #2e434d;border-radius:12px;padding:10px 14px;margin:0 0 12px}
+.card.cur{border-color:#ffe14d}.card h2{font-size:15px;margin:0 0 6px;color:#c5d4da;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
+button{min-height:44px;min-width:96px;font:inherit;border:1px solid #2e434d;border-radius:8px;background:#22343d;color:#e8f1f4;cursor:pointer;padding:0 12px}
+button[aria-pressed=true][data-m=o]{background:#2e9e5b}button[aria-pressed=true][data-m=x]{background:#c0453a}button[aria-pressed=true][data-m="?"]{background:#6b7b84}
+footer{max-width:1100px;margin:0 auto;padding:16px}
+#code{width:100%;box-sizing:border-box;font:15px Consolas,monospace;padding:10px;background:#0b141a;color:#e8f1f4;border:1px solid #2e434d;border-radius:8px}
+#err{color:#ff9b8f}
+</style></head>
+<body>
+<header><h1>추적 잇기 확인 (#53, 40개) <span id="progress"></span></h1>
+<p>1. 항목마다 [이어서 보기]를 누르면 끊기기 2초 전부터 이어진 뒤 2초까지 재생합니다. [끊기기 직전]·[이어진 직후]로 따로 볼 수도 있습니다.</p>
+<p>2. <span class="key" style="border-color:#ffe14d"></span>노란 상자(끊긴 추적)와 <span class="key" style="border-color:#4dd8ff"></span>파란 상자(이어 붙인 추적)가 같은 사람이면 <b>같은 선수</b>, 아니면 <b>다른 선수</b>, 화면으로 알 수 없으면 <b>모르겠음</b>.</p>
+<p>3. 다 하면 맨 아래 결과 문자열(R53:로 시작)을 복사해 GitHub #53 댓글에 붙여 넣어 주세요. 고른 값은 이 브라우저에 남습니다.</p></header>
+<main>
+<div class="stage"><div class="wrap"><video id="video" playsinline preload="metadata" controls></video><canvas id="cv"></canvas></div><div id="now"></div></div>
+<p id="err" role="alert"></p>
+<div id="list"></div>
+</main>
+<footer><label for="code">결과 문자열 (GitHub #53 댓글에 붙여 넣기)</label><input id="code" readonly><p><button id="copy" type="button">복사</button> <span id="copied" role="status"></span></p></footer>
+<script>
+const ITEMS = __ITEMS__;
+const FPS = 25, KEY = 'lollolfc.r53.v4';
+const $ = id => document.getElementById(id), video = $('video'), cv = $('cv'), ctx = cv.getContext('2d');
+let marks = {}, cur = null, stopAt = null;
+try { marks = JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { marks = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(marks)); } catch { /* 저장 안 되는 브라우저: 화면 값만 쓴다 */ } };
+const mmss = f => { const t = f / FPS, m = Math.floor(t / 60); return `${m}분 ${(t - m * 60).toFixed(1)}초`; };
+const near = (rows, f) => { let best = null; for (const r of rows) if (Math.abs(r[0] - f) <= 3 && (!best || Math.abs(r[0] - f) < Math.abs(best[0] - f))) best = r; return best; };
+
+function draw(f) {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  ctx.clearRect(0, 0, w, h);
+  if (!cur) return;
+  // 영상 1280×720을 화면 상자 안에 맞춘 비율(가로세로 비 유지)
+  const s = Math.min(w / 1280, h / 720), ox = (w - 1280 * s) / 2, oy = (h - 720 * s) / 2;
+  for (const [rows, col] of [[cur.a, '#ffe14d'], [cur.b, '#4dd8ff']]) {
+    const r = near(rows, f);
+    if (!r) continue;
+    ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeRect(ox + r[1] * s, oy + r[2] * s, (r[3] - r[1]) * s, (r[4] - r[2]) * s);
+    ctx.lineWidth = 2; ctx.strokeStyle = col; ctx.strokeRect(ox + r[1] * s, oy + r[2] * s, (r[3] - r[1]) * s, (r[4] - r[2]) * s);
+  }
+}
+function tick(_, m) {
+  const f = Math.floor(m.mediaTime * FPS + 1e-6);
+  draw(f);
+  $('now').textContent = cur ? `#${cur.id} · ${cur.q}Q ${mmss(f)}` + (f <= cur.end ? ' · 끊기기 전' : f >= cur.start ? ' · 이어진 뒤' : ' · 끊긴 사이') : '';
+  if (stopAt != null && f >= stopAt) { video.pause(); stopAt = null; }
+  video.requestVideoFrameCallback(tick);
+}
+function play(it, from, to) {
+  cur = it;
+  document.querySelectorAll('.card').forEach(c => c.classList.toggle('cur', +c.dataset.id === it.id));
+  const src = '../../../../video/' + encodeURIComponent(it.video);
+  const go = () => { stopAt = to; video.currentTime = from / FPS + 0.02; video.play().catch(() => {}); };
+  if (!video.src.endsWith(encodeURIComponent(it.video))) { video.src = src; video.addEventListener('loadedmetadata', go, {once: true}); } else go();
+}
+video.addEventListener('error', () => { $('err').textContent = '영상을 열 수 없습니다. 이 파일을 프로젝트 폴더 안 analysis/work/issue53/check/에서 그대로 여세요(영상은 video/ 폴더에서 읽습니다).'; });
+video.addEventListener('seeked', () => draw(Math.floor(video.currentTime * FPS + 1e-6)));
+if ('requestVideoFrameCallback' in video) video.requestVideoFrameCallback(tick);
+else $('err').textContent = '이 브라우저는 상자 그리기를 지원하지 않습니다. Chrome이나 Edge로 여세요.';
+
+function code() {
+  const s = ITEMS.slice().sort((a, b) => a.id - b.id).map(it => marks[it.id] || '-').join('');
+  $('code').value = 'R53:v4:' + s;
+  const done = Object.keys(marks).length;
+  $('progress').textContent = `${done}/${ITEMS.length}`;
+}
+for (const it of ITEMS.slice().sort((a, b) => a.id - b.id)) {
+  const c = document.createElement('section');
+  c.className = 'card'; c.dataset.id = it.id;
+  c.innerHTML = `<h2>#${it.id} · ${it.q}Q ${mmss(it.end)} → ${mmss(it.start)}</h2>
+<div class="row"><button type="button" data-p="all">이어서 보기</button><button type="button" data-p="a">끊기기 직전</button><button type="button" data-p="b">이어진 직후</button></div>
+<div class="row"><button type="button" data-m="o" aria-pressed="false">같은 선수</button><button type="button" data-m="x" aria-pressed="false">다른 선수</button><button type="button" data-m="?" aria-pressed="false">모르겠음</button></div>`;
+  c.querySelector('[data-p=all]').onclick = () => play(it, it.end - 2 * FPS, it.start + 2 * FPS);
+  c.querySelector('[data-p=a]').onclick = () => play(it, it.end - 2 * FPS, it.end);
+  c.querySelector('[data-p=b]').onclick = () => play(it, it.start, it.start + 2 * FPS);
+  const ms = c.querySelectorAll('[data-m]');
+  const show = () => ms.forEach(b => b.setAttribute('aria-pressed', String(marks[it.id] === b.dataset.m)));
+  ms.forEach(b => b.onclick = () => { marks[it.id] = b.dataset.m; save(); show(); code(); });
+  show();
+  $('list').append(c);
+}
+$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('code').value); $('copied').textContent = '복사했습니다'; } catch { $('code').select(); $('copied').textContent = '선택했습니다. Ctrl+C로 복사하세요'; } };
+code();
+</script>
+</body></html>

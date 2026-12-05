@@ -6,6 +6,7 @@
   python3 -m analysis.track_relink sim2     → 2판: 정답 정리한 인공 끊기 1,600회 (문서 3절)
   python3 -m analysis.track_relink sample   → K6 사람 확인용 40쌍
   python3 -m analysis.track_relink export3|eval3|sim3 → 3판 규칙(문서 6절)
+  python3 -m analysis.track_relink export4|eval4|sim4|sample4 → 4판(문서 9절), sample4는 사람 확인 페이지를 만든다
 """
 import json
 import math
@@ -35,7 +36,8 @@ SIM_MIN_SAMPLES = 5
 RULES = {1: {'rv': 2.0, 'long_margin': (2.0, 2.0), 'need_team': False},
          3: {'rv': 1.0, 'long_margin': (3.0, 3.0), 'need_team': True},
          # 참고(판정 밖, 3판 결과를 본 뒤 만듦, 문서 7.3): 팀 없는 쌍도 애매함 경쟁자로는 남기고 잇지만 않는다
-         '3c': {'rv': 1.0, 'long_margin': (3.0, 3.0), 'need_team': True, 'team_competes': True}}
+         '3c': {'rv': 1.0, 'long_margin': (3.0, 3.0), 'need_team': True, 'team_competes': True},
+         4: {'rv': 1.0, 'long_margin': (3.0, 3.0), 'need_team': True, 'team_competes': True}}   # 문서 9.1: 3c를 규칙으로 고정
 LONG_GAP_S = 1.0
 
 
@@ -146,7 +148,7 @@ def export(v=1):
         p, tr = load(q)
         links = relink(tr, v)
         doc = {'schema': 'lollolfc-relink/1', 'quarter': q, 'issue': 'GitHub #53',
-               'rule_version': v, 'note': 'EXPERIMENT: links between player tracks of players-q{q}.json (rule: docs/research/track-relink-53.md section {sec}). Original keys unchanged; group = first key of the chain.'.format(q=q, sec={1: 0, 3: 6, '3c': 7}[v]),
+               'rule_version': v, 'note': 'EXPERIMENT: links between player tracks of players-q{q}.json (rule: docs/research/track-relink-53.md section {sec}). Original keys unchanged; group = first key of the chain.'.format(q=q, sec={1: 0, 3: 6, '3c': 7, 4: 9}[v]),
                'links': links, 'groups': {k: g for k, g in groups([t['key'] for t in p['tracks']], links).items() if k != g}}
         (OUT / f'{name}-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding='utf-8')
         print(q, 'tracks', len(p['tracks']), 'links', len(links))
@@ -419,6 +421,93 @@ def sim3c():
     print(json.dumps(res, ensure_ascii=False))
 
 
+SIM4_SEED = 5304
+SIM4_TRIES = 20
+CHECK_N_PER_Q = 10
+CHECK_CLIP = 2 * FPS
+
+
+def sim4():
+    """4판 참고 시험(문서 9.2): 1–3판 시험에 안 쓴 추적마다 끊기 1회."""
+    used = set()
+    for f, k in (('sim.json', 'trials'), ('sim2.json', 'trial_list'), ('sim3.json', 'trial_list')):
+        used |= {(x['q'], x['key']) for x in load_json(OUT / f)[k]}
+    rng = random.Random(SIM4_SEED)
+    trials, dropped, pool_n = [], 0, 0
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        cols = p['columns']
+        fi, ii = cols.index('frame'), cols.index('max_iou_with_other_person')
+        skip = excluded_frames(q, True)
+        base = {t['key']: t for t in p['tracks']}
+        pool = [t for t in p['tracks'] if t['end'] - t['start'] >= SURVIVE_FRAMES and len(t['s']) >= 2 * SIM_MIN_SAMPLES + 15
+                and not any(skip(r[fi]) for r in t['s']) and (q, t['key']) not in used]
+        pool_n += len(pool)
+        for t in pool:
+            s = t['s']
+            idx = range(SIM_MIN_SAMPLES - 1, len(s) - SIM_MIN_SAMPLES - 15)
+            occl = [i for i in idx if s[i][ii] > SIM_IOU]
+            for _ in range(SIM4_TRIES):
+                cut = rng.choice(occl or list(idx))
+                g = 5 * rng.randint(*SIM3_G)
+                f0 = s[cut][fi]
+                j = next((i for i, r in enumerate(s) if r[fi] == f0 + g), None)
+                if j is not None and not jumps(t, cols, f0):
+                    break
+            else:
+                dropped += 1
+                continue
+            r = trial(t, cols, base, cut, s[j:], 4)
+            trials.append({'q': q, 'key': t['key'], 'cut': f0, 'gap_frames': g, 'occluded': bool(occl), **r})
+    n = len(trials)
+    S = {k: sum(1 for x in trials if x['S'] == k) for k in ('right', 'wrong', 'missed')}
+    D = {k: sum(1 for x in trials if x['D'] == k) for k in ('wrong', 'none')}
+    res = {'seed': SIM4_SEED, 'used_tracks_before': len(used), 'pool_unused': pool_n, 'dropped_no_cut': dropped, 'trials': n, 'S': S, 'D': D,
+           'K1_S_wrong': round(S['wrong'] / n, 4), 'K1_wilson95': wilson(S['wrong'], n),
+           'K2_D_wrong': round(D['wrong'] / n, 4), 'K2_wilson95': wilson(D['wrong'], n), 'K3_S_right': round(S['right'] / n, 4),
+           'per_q': {q: sum(1 for x in trials if x['q'] == q) for q in (1, 2, 3, 4)}}
+    (OUT / 'sim4.json').write_text(json.dumps({**res, 'trial_list': trials}, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False))
+
+
+def sample4():
+    """K6(문서 9.3): 4판 대응표에서 쿼터마다 10쌍, 확인 페이지 analysis/work/issue53/check/index.html."""
+    rng = random.Random(SIM4_SEED)
+    names = {}
+    for v in json.loads((ROOT / 'docs/video-inventory.json').read_text(encoding='utf-8-sig')):
+        for q in (1, 2, 3, 4):
+            if f' {q}Q ' in v['name']:
+                names[q] = v['name']
+    items = []
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        cols = p['columns']
+        fi = cols.index('frame')
+        box = [cols.index(c) for c in ('x0', 'y0', 'x1', 'y1')]
+        tk = {t['key']: t for t in p['tracks']}
+        skip = excluded_frames(q, True)
+        rows = []
+        for l in load_json(OUT / f'links4-q{q}.json')['links']:
+            a, b = tk[l['from']], tk[l['to']]
+            fa, fb = a['s'][-1][fi], b['s'][0][fi]
+            if not (skip(fa) or skip(fb)):
+                rows.append((l, a, b, fa, fb))
+        for l, a, b, fa, fb in rng.sample(rows, CHECK_N_PER_Q):
+            items.append({'q': q, 'video': names[q], 'from': l['from'], 'to': l['to'], 'end': fa, 'start': fb,
+                          'gap_s': l['gap_s'], 'd_m': l['d_m'], 'pool': len(rows),
+                          'a': [[r[fi]] + [r[i] for i in box] for r in a['s'] if r[fi] >= fa - CHECK_CLIP],
+                          'b': [[r[fi]] + [r[i] for i in box] for r in b['s'] if r[fi] <= fb + CHECK_CLIP]})
+    order = list(range(len(items)))
+    rng.shuffle(order)   # 쿼터 순서대로 보이지 않게 섞는다
+    items = [dict(items[i], id=k + 1) for k, i in enumerate(order)]
+    (OUT / 'sample40.json').write_text(json.dumps({'seed': SIM4_SEED, 'rule': 4, 'items': items}, ensure_ascii=False, indent=1), encoding='utf-8')
+    page = (ROOT / 'analysis/relink_check_template.html').read_text(encoding='utf-8')
+    page = page.replace('__ITEMS__', json.dumps([{k: it[k] for k in ('id', 'q', 'video', 'end', 'start', 'a', 'b')} for it in items], ensure_ascii=False))
+    (OUT / 'check').mkdir(parents=True, exist_ok=True)
+    (OUT / 'check/index.html').write_text(page, encoding='utf-8')
+    print('items', len(items), 'pool per q', {q: next(it['pool'] for it in items if it['q'] == q) for q in (1, 2, 3, 4)})
+
+
 def sample():
     """K6: 홀드아웃·보호 구간 밖 이은 쌍에서 무작위 40개."""
     rng = random.Random(SEED)
@@ -445,4 +534,5 @@ def sample():
 if __name__ == '__main__':
     {'export': export, 'eval': evaluate, 'sim': sim, 'sim2': sim2, 'sample': sample,
      'export3': lambda: export(3), 'eval3': lambda: evaluate(3), 'sim3': sim3,
-     'export3c': lambda: export('3c'), 'eval3c': lambda: evaluate('3c'), 'sim3c': sim3c}[sys.argv[1]]()
+     'export3c': lambda: export('3c'), 'eval3c': lambda: evaluate('3c'), 'sim3c': sim3c,
+     'export4': lambda: export(4), 'eval4': lambda: evaluate(4), 'sim4': sim4, 'sample4': sample4}[sys.argv[1]]()
