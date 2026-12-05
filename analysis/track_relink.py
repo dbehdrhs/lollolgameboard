@@ -2,7 +2,8 @@
 
   python3 -m analysis.track_relink export   → analysis/work/issue53/links-q*.json
   python3 -m analysis.track_relink eval     → K4·K5 (전 구간 / 홀드아웃 제외)
-  python3 -m analysis.track_relink sim      → K1–K3 인공 끊기 S·D
+  python3 -m analysis.track_relink sim      → K1–K3 인공 끊기 S·D (1판)
+  python3 -m analysis.track_relink sim2     → 2판: 정답 정리한 인공 끊기 1,600회 (문서 3절)
   python3 -m analysis.track_relink sample   → K6 사람 확인용 40쌍
 """
 import json
@@ -227,6 +228,106 @@ def sim():
     print('trials', n, 'K1', out['K1_S_wrong'], 'K2', out['K2_D_wrong'], 'K3', out['K3_S_right'])
 
 
+CLEAN_WIN = 3 * FPS
+CLEAN_SPAN = FPS
+CLEAN_V = 10.0
+SIM2_N = 1600
+SIM2_SEED = 5302
+SIM2_K = (0, 14)
+
+
+def jumps(t, cols, f0):
+    """2판 3.1: 끊는 점 ±3초 안에서 1초 이상 떨어진 지면 표본 사이 평균 속도가 10 m/s를 넘는가."""
+    fi, gx, gy = cols.index('frame'), cols.index('ground_X_m'), cols.index('ground_Y_m')
+    g = [(r[fi], r[gx], r[gy]) for r in t['s'] if r[gx] is not None and abs(r[fi] - f0) <= CLEAN_WIN]
+    for i, a in enumerate(g):
+        b = next((x for x in g[i + 1:] if x[0] - a[0] >= CLEAN_SPAN), None)
+        if b and math.dist(a[1:], b[1:]) / ((b[0] - a[0]) / FPS) > CLEAN_V:
+            return True
+    return False
+
+
+def trial(t, cols, base, cut, rest):
+    """t를 끊는 점 cut(표본 번호)까지 T1, rest(표본 목록)를 T2로 나눠 S·D 결과를 낸다."""
+    fi = cols.index('frame')
+    s = t['s']
+    f0 = s[cut][fi]
+    t1 = dict(t, key=t['key'] + '#a', s=s[:cut + 1], end=f0)
+    t2 = dict(t, key=t['key'] + '#b', s=rest, start=rest[0][fi])
+    lo, hi = f0 - 15 * FPS, f0 + 15 * FPS
+    near = [x for k, x in base.items() if k != t['key'] and x['end'] >= lo and x['start'] <= hi]
+    out = {}
+    for mode in ('S', 'D'):
+        tr = [x for x in (prep(x, cols) for x in near + ([t1, t2] if mode == 'S' else [t1])) if x]
+        links = relink(tr)
+        a_out = [l['to'] for l in links if l['from'] == t1['key']]
+        b_in = [l['from'] for l in links if l['to'] == t2['key']]
+        if mode == 'S':
+            out[mode] = 'right' if a_out == [t2['key']] else 'wrong' if (a_out or b_in) else 'missed'
+        else:
+            out[mode] = 'wrong' if a_out else 'none'
+        out[mode + '_link'] = (a_out or b_in or [None])[0]
+    return out
+
+
+def wilson(k, n, z=1.96):
+    p = k / n
+    c = (p + z * z / (2 * n)) / (1 + z * z / n)
+    h = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return [round(c - h, 4), round(c + h, 4)]
+
+
+def sim2():
+    """2판(문서 3절): 정답 정리한 인공 끊기 1,600회 + 1판 522회 정리 참고값."""
+    rng = random.Random(SIM2_SEED)
+    data, pool = {}, []
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        cols = p['columns']
+        fi = cols.index('frame')
+        skip = excluded_frames(q, True)
+        data[q] = (cols, {t['key']: t for t in p['tracks']})
+        pool += [(q, t) for t in p['tracks'] if t['end'] - t['start'] >= SURVIVE_FRAMES and len(t['s']) >= 2 * SIM_MIN_SAMPLES + 15
+                 and not any(skip(r[fi]) for r in t['s'])]
+    trials, excluded = [], 0
+    tally = {'S': {'right': 0, 'wrong': 0, 'missed': 0}, 'D': {'wrong': 0, 'none': 0}}
+    while len(trials) < SIM2_N:
+        q, t = rng.choice(pool)
+        cols, base = data[q]
+        fi, ii = cols.index('frame'), cols.index('max_iou_with_other_person')
+        s = t['s']
+        idx = range(SIM_MIN_SAMPLES - 1, len(s) - SIM_MIN_SAMPLES - 15)
+        occl = [i for i in idx if s[i][ii] > SIM_IOU]
+        cut = rng.choice(occl or list(idx))
+        k = rng.randint(*SIM2_K)
+        if jumps(t, cols, s[cut][fi]):
+            excluded += 1
+            continue
+        rest = s[cut + k + 1:]
+        r = trial(t, cols, base, cut, rest)
+        trials.append({'q': q, 'key': t['key'], 'cut': s[cut][fi], 'k': k, 'gap_frames': rest[0][fi] - s[cut][fi], 'occluded': bool(occl), **r})
+        tally['S'][r['S']] += 1
+        tally['D'][r['D']] += 1
+    n = len(trials)
+    res = {'seed': SIM2_SEED, 'pool_tracks': len(pool), 'pool_per_q': {q: sum(1 for x, _ in pool if x == q) for q in (1, 2, 3, 4)},
+           'trials': n, 'excluded_by_clean': excluded, 'tally': tally,
+           'per_q': {q: {'n': sum(1 for x in trials if x['q'] == q), 'S_wrong': sum(1 for x in trials if x['q'] == q and x['S'] == 'wrong')} for q in (1, 2, 3, 4)},
+           'distinct_tracks': len({(x['q'], x['key']) for x in trials}),
+           'gap_frames_not_k': sum(1 for x in trials if x['gap_frames'] != (x['k'] + 1) * 5),
+           'K1_S_wrong': round(tally['S']['wrong'] / n, 4), 'K1_wilson95': wilson(tally['S']['wrong'], n),
+           'K2_D_wrong': round(tally['D']['wrong'] / n, 4), 'K2_wilson95': wilson(tally['D']['wrong'], n),
+           'K3_S_right': round(tally['S']['right'] / n, 4)}
+    # 참고: 1판 522회에 3.1 정리만 적용(결과는 1판 sim.json 그대로)
+    v1 = load_json(OUT / 'sim.json')['trials']
+    kept = [x for x in v1 if not jumps(data[x['q']][1][x['key']], data[x['q']][0], x['cut'])]
+    res['v1_cleaned'] = {'kept': len(kept), 'dropped': len(v1) - len(kept),
+                         'S_wrong': sum(1 for x in kept if x['S'] == 'wrong'), 'D_wrong': sum(1 for x in kept if x['D'] == 'wrong'),
+                         'S_right': sum(1 for x in kept if x['S'] == 'right'),
+                         'dropped_S_wrong': sorted(x['key'] for x in v1 if x['S'] == 'wrong' and x not in kept)}
+    (OUT / 'sim2.json').write_text(json.dumps({**res, 'trial_list': trials}, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False))
+
+
 def sample():
     """K6: 홀드아웃·보호 구간 밖 이은 쌍에서 무작위 40개."""
     rng = random.Random(SEED)
@@ -251,4 +352,4 @@ def sample():
 
 
 if __name__ == '__main__':
-    {'export': export, 'eval': evaluate, 'sim': sim, 'sample': sample}[sys.argv[1]]()
+    {'export': export, 'eval': evaluate, 'sim': sim, 'sim2': sim2, 'sample': sample}[sys.argv[1]]()

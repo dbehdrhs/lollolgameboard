@@ -34,6 +34,18 @@ class RelinkTests(unittest.TestCase):
         links = [{'from': 'a', 'to': 'b'}, {'from': 'b', 'to': 'c'}]
         self.assertEqual(R.groups(['a', 'b', 'c', 'd'], links), {'a': 'a', 'b': 'a', 'c': 'a', 'd': 'd'})
 
+    def test_jumps_marks_fast_move_near_cut(self):
+        s = [[f, 0, 300, 30, 380, 0, None, None, (0 if f < 200 else 20) + f / 25, 10.0] for f in range(0, 400, 5)]
+        t = {'s': s}
+        self.assertTrue(R.jumps(t, COLS, 200))       # 200프레임에서 20 m 뜀
+        self.assertFalse(R.jumps(t, COLS, 300))      # 끊는 점 ±3초 밖의 뜀은 보지 않음
+        self.assertFalse(R.jumps({'s': [r[:8] + [r[0] / 25 * 9, 10.0] for r in s]}, COLS, 200))   # 9 m/s는 통과
+
+    def test_wilson(self):
+        lo, hi = R.wilson(11, 522)
+        self.assertAlmostEqual(lo, 0.0118, places=3)
+        self.assertAlmostEqual(hi, 0.0374, places=3)
+
 
 if __name__ == '__main__':
     unittest.main()
