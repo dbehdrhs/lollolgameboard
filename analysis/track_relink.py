@@ -564,6 +564,7 @@ def group_votes(tracks, links, by):
     """11.2: 추적 2개 이상 묶음마다 판독을 모아 vote_v2 한 번. 묶음 키 목록은 시작 순."""
     from analysis.player_id import vote_v2
     g = groups([t['key'] for t in tracks], links)
+    tk = {t['key']: t for t in tracks}
     members = {}
     for t in sorted(tracks, key=lambda t: (t['start'], t['key'])):
         members.setdefault(g[t['key']], []).append(t['key'])
@@ -574,14 +575,23 @@ def group_votes(tracks, links, by):
         v = vote_v2([r for k in keys for r in by.get(k, [])])
         item = {'id': gid, 'keys': keys, 'vote': v['status']}
         if v['status'] == 'estimated':
-            item.update(number=v['number'], number_conf=v['conf'], number_votes={str(k): n for k, n in v['votes'].items()})
+            # 6판: 번호는 이긴 번호를 읽은 추적들의 확신 팀(판독 수로 다수)에만. 확신 팀이 그와 다른 추적은 뺀다
+            tm = Counter(conf_team(tk[k]) for k in keys for r in by.get(k, []) if int(r['text']) == v['number'] and conf_team(tk[k]))
+            team = tm.most_common(1)[0][0] if tm else None
+            item.update(number=v['number'], number_conf=v['conf'], number_votes={str(k): n for k, n in v['votes'].items()},
+                        number_team=team, number_keys=[k for k in keys if team is None or conf_team(tk[k]) in (None, team)])
         out.append(item)
     return out
 
 
+def conf_team(t):
+    """확신 팀(team_conf ≥ TEAM_CONF인 TEAMS 값) 또는 None. 묶음 섞임 정의(12.1)와 6판 번호 거르기에 쓴다."""
+    return t['team'] if t.get('team') in TEAMS and (t.get('team_conf') or 0) >= TEAM_CONF else None
+
+
 def with_group_numbers(tracks, glist):
     """묶음 번호를 붙인 추적 사본(원본은 그대로). 투표가 estimated가 아닌 묶음은 원래 번호."""
-    num = {k: g['number'] for g in glist if 'number' in g for k in g['keys']}
+    num = {k: g['number'] for g in glist if 'number' in g for k in g.get('number_keys', g['keys'])}
     return [dict(t, number=num[t['key']]) if t['key'] in num else t for t in tracks]
 
 
@@ -684,13 +694,13 @@ def export5():
         for g in glist:
             if g['id'] in bad and 'number' in g:
                 dropped.append({'id': g['id'], 'number': g['number']})
-                for k in ('number', 'number_conf', 'number_votes'):
+                for k in ('number', 'number_conf', 'number_votes', 'number_team', 'number_keys'):
                     g.pop(k)
         doc = {'schema': 'lollolfc-tracklinks/1', 'quarter': q, 'issue': 'GitHub #53',
                'note': 'EXPERIMENT: rule-v4 links between players-q{q}.json tracks (docs/research/track-relink-53.md 9.1) and group jersey vote v5-group (11.2). '
-                       'Original track keys and numbers unchanged; a group number applies to every track of the group. Human check K6: 2 wrong of 40.'.format(q=q),
+                       'Original track keys and numbers unchanged; a group number applies only to number_keys (v6: tracks whose confident team differs from number_team are left out). Human check K6: 2 wrong of 40.'.format(q=q),
                'next': {l['from']: l['to'] for l in links},
-               'groups': [{k: g[k] for k in ('id', 'keys', 'number', 'number_conf', 'number_votes') if k in g} for g in glist]}
+               'groups': [{k: g[k] for k in ('id', 'keys', 'number', 'number_conf', 'number_votes', 'number_team', 'number_keys') if k in g} for g in glist]}
         (AUTO / f'tracklinks-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
         rep[q] = {'track_numbers_match': True, 'groups': len(glist), 'group_votes': dict(sorted(Counter(g['vote'] for g in glist).items())), 'dropped_for_clash': dropped}
         print(q, rep[q])

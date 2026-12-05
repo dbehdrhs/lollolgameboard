@@ -1,6 +1,7 @@
 // #53 5판 앱 반영 확인(docs/research/track-relink-53.md 11.1–11.3). 실험 칸 '추적 잇기'를 켜고 끄며 본다.
 // 1Q: 지시 하나(ARG.a 추적, ARG.t0부터 8초)가 ARG.a가 끝난 뒤 같은 묶음 ARG.b로 자동으로 넘어가는지, 빈 ◆를 누르면 끊기는지, 실행취소·칸 끄기.
-// 3Q: 묶음 번호(ARG.num)가 원래 번호 없던 추적 ARG.numKey에 '28≈'처럼 붙는지(칸 끄면 없음). 새 임시 프로필(브라우저 저장소)에만 쓴다.
+// 3Q: 묶음 번호(ARG.num)가 원래 번호 없던 추적 ARG.numKey에 '28≈'처럼 붙는지(칸 끄면 없음).
+// 6판: 같은 묶음이지만 확신 팀이 다른 추적 ARG.outKey(ARG.outT초)에는 안 붙는지. 새 임시 프로필(브라우저 저장소)에만 쓴다.
 // 실행: python3 scripts/analysis_probe.py appcheck --check-script tests/app_issue53_check.js --check-arg '<JSON>' --widths 1440 --out <dir>
 (async () => {
   const ARG = __CHECK_ARG__;
@@ -76,13 +77,18 @@
   if (!$('player-overlay').checked) { $('player-overlay').click(); await sleep(300); }
   po.data(ARG.numQ); await wait(() => po.data(ARG.numQ), 'players q', 900);
   // 1440 화면은 영상 너비가 900 px 아래라 배지를 숨긴다(#44). 추적을 골라 전체 이름표(번호·포지션)로 본다
-  const cap = async () => { po.select(ARG.numKey); await sleep(400); return document.querySelector(`.pl-cap[data-key="${ARG.numKey}"]`)?.textContent || null; };
+  const cap = async (key = ARG.numKey) => { po.select(key); await sleep(400); return document.querySelector(`.pl-cap[data-key="${key}"]`)?.textContent || null; };
   const isNum = c => !!c && c.startsWith(`${ARG.num}≈`);
   await seek(ARG.numT);
   out.numOff = await cap();
   await setFeat(true); await wait(() => po.data(ARG.numQ)?.next, 'tracklinks q', 900); await seek(ARG.numT);
   out.numOn = await cap();
   ok(out.numOff !== null && !isNum(out.numOff) && isNum(out.numOn), `묶음 번호 이름표(${out.numOff} → ${out.numOn})`);
+  if (ARG.outKey) {
+    await seek(ARG.outT);
+    out.outOn = await cap(ARG.outKey);
+    ok(out.outOn !== null && !isNum(out.outOn), `다른 확신 팀 추적에는 묶음 번호 없음(${ARG.outKey}: ${out.outOn})`);
+  }
   await setFeat(false); await seek(ARG.numT);
   out.numOff2 = await cap();
   ok(!isNum(out.numOff2), '칸 끄면 묶음 번호 없음');

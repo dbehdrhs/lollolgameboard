@@ -16,11 +16,12 @@ export function indexPlayers(doc) {
   return {tracks, h: doc?.h || {}, sus: new Set(doc?.sus_frames || []), step: doc?.sample_every_frames || 5};
 }
 
-// #53 추적 잇기(실험): tracklinks-qN.json의 묶음 번호를 그 묶음 추적들에 붙인 사본과 이음(next: 앞 키 → 뒤 키). 원 ix는 그대로 둔다
+// #53 추적 잇기(실험): tracklinks-qN.json의 묶음 번호를 붙인 사본과 이음(next: 앞 키 → 뒤 키). 원 ix는 그대로 둔다
+// 번호는 number_keys에만 붙인다(6판: 확신 팀이 번호 팀과 다른 추적은 export5가 뺌). 5판 파일(number_keys 없음)은 묶음 전체
 export function applyGroups(ix, gdoc) {
   if (!ix || !gdoc) return ix;
   const byKey = new Map();
-  for (const g of gdoc.groups || []) if (g.number != null) for (const k of g.keys) byKey.set(k, g);
+  for (const g of gdoc.groups || []) if (g.number != null) for (const k of g.number_keys || g.keys) byKey.set(k, g);
   const tracks = ix.tracks.map(t => {
     const g = byKey.get(t.key);
     return g ? {...t, number: g.number, number_source: 'ocr', number_conf: g.number_conf ?? null, number_rule: 'v5-group', status: 'estimated'} : t;

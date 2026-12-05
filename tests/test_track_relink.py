@@ -69,6 +69,15 @@ class RelinkTests(unittest.TestCase):
         self.assertEqual([(x['keys'], x['vote'], x.get('number')) for x in g], [(['a', 'b'], 'estimated', 23)])
         self.assertEqual([t.get('number') for t in R.with_group_numbers(tr, g)], [23, 23, None])
 
+    def test_v6_group_number_skips_other_confident_team(self):
+        # a·b(team1)가 23을 읽고, 팀 불명 m을 거쳐 이어진 c는 확신 team2 → c에는 안 붙음. m(확신 아님)에는 붙음
+        tr = [{'key': 'a', 'start': 0, 'end': 50, 'team': 'team1', 'team_conf': 0.9}, {'key': 'm', 'start': 60, 'end': 80, 'team': 'team1', 'team_conf': 0.3},
+              {'key': 'c', 'start': 90, 'end': 120, 'team': 'team2', 'team_conf': 1.0}, {'key': 'b', 'start': 130, 'end': 150, 'team': 'team1', 'team_conf': 0.9}]
+        by = {'a': [{'text': '23', 'f': 10, 'pmin': 0.9}], 'b': [{'text': '23', 'f': 140, 'pmin': 0.9}]}
+        g = R.group_votes(tr, [{'from': 'a', 'to': 'm'}, {'from': 'm', 'to': 'c'}, {'from': 'c', 'to': 'b'}], by)
+        self.assertEqual((g[0]['number'], g[0]['number_team'], g[0]['number_keys']), (23, 'team1', ['a', 'm', 'b']))
+        self.assertEqual([t.get('number') for t in R.with_group_numbers(tr, g)], [23, 23, None, 23])
+
     def test_v5_play_window_cuts_excluded(self):
         skip = lambda f: 100 <= f <= 200
         self.assertEqual(R.play_window(230, 250, skip), [[201, 230], [250, 300]])

@@ -167,3 +167,11 @@ test('#53 applyGroups: group number on every track of the group, original ix unt
   assert.equal(none.tracks.find(t => t.key === '0:7').number, null);
   assert.equal(P.applyGroups(ix, null), ix);
 });
+
+test('#53 6판 applyGroups: number only on number_keys (track of another confident team left out)', () => {
+  const ix = P.indexPlayers(doc);
+  const g = P.applyGroups(ix, {next: {'0:8': '0:7'}, groups: [{id: '0:8', keys: ['0:8', '0:7'], number: 24, number_team: 'team1', number_keys: ['0:8']}]});
+  assert.equal(g.tracks.find(t => t.key === '0:8').number, 24);
+  assert.equal(g.tracks.find(t => t.key === '0:7').number, null);
+  assert.equal(g.next.get('0:8'), '0:7');   // 이음은 그대로
+});
