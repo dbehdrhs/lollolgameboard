@@ -49,7 +49,13 @@ function build() {
     c.append(h, p, btns); list.append(c);
   });
 }
-$('copy').onclick = async () => { try { await navigator.clipboard.writeText($('code').value); $('copied').textContent = '복사했습니다'; } catch { $('code').select(); $('copied').textContent = '선택했습니다. Ctrl+C로 복사하세요'; } };
+$('copy').onclick = async () => { try {
+  await navigator.clipboard.writeText($('code').value);
+  $('copied').textContent = '복사했습니다';
+} catch {
+  $('code').select();
+  $('copied').textContent = '선택했습니다. Ctrl+C로 복사하세요';
+} };
 
 (async () => {
   try {

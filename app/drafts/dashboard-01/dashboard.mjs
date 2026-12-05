@@ -14,7 +14,15 @@ const S = {videos: [], q: 1, ball: {}, players: {}, speed: {}, project: null, te
 const fmt = s => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), r = Math.floor(s % 60); return `${Math.floor(s)}초(${m}분 ${r}초)`; };
 const mmss = s => { s = Math.max(0, s || 0); return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`; };
 const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
-const el = (tag, attrs = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(attrs)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else e.setAttribute(k, v); } for (const k of kids) e.append(k); return e; };
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else e.setAttribute(k, v);
+  } for (const k of kids) e.append(k);
+  return e;
+};
 const NS = 'http://www.w3.org/2000/svg';
 const sv = (tag, attrs = {}) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
 const getJSON = url => fetch(url).then(r => r.ok ? r.json() : null).catch(() => null);
@@ -41,7 +49,14 @@ function ballSummary(doc) {
   const total = n[0] + n[1] + n[2];
   return {obs: n[0], est: n[1], unk: n[2], total, runs, rows: doc.rows};
 }
-const stackEl = b => { const d = el('div', {class: 'stack', role: 'img', 'aria-label': b ? `실측 ${pct(b.obs, b.total)}%, 추정 ${pct(b.est, b.total)}%, 불명 ${pct(b.unk, b.total)}%` : '자료 없음'}); if (b) for (const [c, v] of [['s-obs', b.obs], ['s-est', b.est], ['s-unk', b.unk]]) { const i = el('i', {class: c}); i.style.width = (v / b.total * 100) + '%'; d.append(i); } return d; };
+const stackEl = b => {
+  const d = el('div', {class: 'stack', role: 'img', 'aria-label': b ? `실측 ${pct(b.obs, b.total)}%, 추정 ${pct(b.est, b.total)}%, 불명 ${pct(b.unk, b.total)}%` : '자료 없음'});
+  if (b) for (const [c, v] of [['s-obs', b.obs], ['s-est', b.est], ['s-unk', b.unk]]) {
+    const i = el('i', {class: c});
+    i.style.width = (v / b.total * 100) + '%';
+    d.append(i);
+  } return d;
+};
 
 // ---------- 선수 자료 ----------
 function indexPlayers(doc) {
@@ -78,16 +93,26 @@ function renderFlow() {
   for (const v of S.videos) {
     const b = S.ball[v.quarter];
     const row = el('div', {class: 'flow-row' + (v.quarter === S.q ? ' cur' : ''), role: 'row'},
-      el('span', {role: 'cell'}, `${v.quarter}Q`), el('span', {role: 'cell'}, mmss(v.duration)), el('span', {role: 'cell'}, String(scenes(v.quarter).length)), el('span', {role: 'cell'}, String(ranges(v.quarter).length)),
+      el('span', {role: 'cell'}, `${v.quarter}Q`), el('span', {role: 'cell'}, mmss(v.duration)), el('span', {role: 'cell'}, String(scenes(v.quarter).length)),
+          el('span', {role: 'cell'}, String(ranges(v.quarter).length)),
       el('span', {role: 'cell', class: 'cell-ball'}, b ? stackEl(b) : '자료 없음'));
     if (b) row.lastChild.append(el('span', {class: 'kpi-s'}, `실측 ${pct(b.obs, b.total)} · 추정 ${pct(b.est, b.total)} · 불명 ${pct(b.unk, b.total)}%`));
     box.append(row);
   }
 }
-function setKpi(id, v, s, extra) { const k = $(id); k.querySelector('.kpi-v').textContent = v; k.querySelector('.kpi-s').textContent = s; if (extra !== undefined) { const old = k.querySelector('.stack'); if (old) old.replaceWith(extra); } }
+function setKpi(id, v, s, extra) {
+  const k = $(id);
+  k.querySelector('.kpi-v').textContent = v;
+  k.querySelector('.kpi-s').textContent = s;
+  if (extra !== undefined) {
+    const old = k.querySelector('.stack');
+    if (old) old.replaceWith(extra);
+  }
+}
 function renderKpis() {
   const q = S.q, sc = scenes(q).length, rg = ranges(q).length;
-  setKpi('kpi-scenes', `장면 ${sc} · 구간 ${rg}`, S.project ? `경기 전체 장면 ${S.videos.reduce((a, v) => a + scenes(v.quarter).length, 0)} · 구간 ${S.videos.reduce((a, v) => a + ranges(v.quarter).length, 0)}` : '저장한 자료 없음(기존 앱에서 만들면 보입니다)');
+  setKpi('kpi-scenes', `장면 ${sc} · 구간 ${rg}`,
+      S.project ? `경기 전체 장면 ${S.videos.reduce((a, v) => a + scenes(v.quarter).length, 0)} · 구간 ${S.videos.reduce((a, v) => a + ranges(v.quarter).length, 0)}` : '저장한 자료 없음(기존 앱에서 만들면 보입니다)');
   const b = S.ball[q];
   setKpi('kpi-ball', b ? `실측 ${pct(b.obs, b.total)}%` : '자료 없음', b ? `추정 ${pct(b.est, b.total)}% · 불명 ${pct(b.unk, b.total)}% · 10초 이상 불명 ${b.runs.length}곳` : '', stackEl(b));
   const P = S.players[q];
@@ -114,7 +139,11 @@ function renderTimeline() {
   svg.append(sv('rect', {id: 'tl-played', x: 0, y: 16, width: x(video.currentTime || 0), height: 6, rx: 3, fill: '#81dacb'}));
   ranges(S.q).forEach((r, i) => svg.append(sv('rect', {x: x(Math.min(r.a, r.b)), y: 26, width: Math.max(6, x(Math.abs(r.b - r.a))), height: 8, rx: 2, fill: RANGE_COLORS[(r.color ?? i) % 6]})));
   if (S.expBall && S.ball[S.q]) for (const [a, b] of S.ball[S.q].runs) svg.append(sv('rect', {x: x(a), y: 36, width: Math.max(2, x(b - a)), height: 6, fill: 'url(#hatch)'}));
-  const defs = sv('defs'); const pat = sv('pattern', {id: 'hatch', width: 4, height: 6, patternUnits: 'userSpaceOnUse'}); pat.append(sv('rect', {width: 2, height: 6, fill: '#8796a0'})); defs.append(pat); svg.prepend(defs);
+  const defs = sv('defs');
+  const pat = sv('pattern', {id: 'hatch', width: 4, height: 6, patternUnits: 'userSpaceOnUse'});
+  pat.append(sv('rect', {width: 2, height: 6, fill: '#8796a0'}));
+  defs.append(pat);
+  svg.prepend(defs);
   for (const s of scenes(S.q)) { const px = x(s.time); svg.append(sv('path', {d: `M${px - 5} 2H${px + 5}L${px} 12Z`, fill: '#81dacb', stroke: '#0f191f', 'stroke-width': 1})); }
   svg.append(sv('line', {id: 'tl-head', x1: x(video.currentTime || 0), x2: x(video.currentTime || 0), y1: 0, y2: 44, stroke: '#fff', 'stroke-width': 2}));
   const ax = $('tl-axis'); ax.replaceChildren(); const step = W < 500 ? 600 : 300;
@@ -149,11 +178,18 @@ function renderMap() {
   }
   if (S.sel && P) {
     const t = P.tracks.find(x => x.id === S.sel);
-    if (t) { const pts = t.s.filter(r => r[0] <= f && r[6] != null).map(r => toMap(r[6], r[7]).map(v => v.toFixed(2)).join(',')); if (pts.length > 1) trail.append(sv('polyline', {class: 'trail', points: pts.join(' ')})); }
+    if (t) {
+      const pts = t.s.filter(r => r[0] <= f && r[6] != null).map(r => toMap(r[6], r[7]).map(v => v.toFixed(2)).join(','));
+      if (pts.length > 1) trail.append(sv('polyline', {class: 'trail', points: pts.join(' ')}));
+    }
   }
   if (S.expBall && S.ball[S.q]) {
     const rows = S.ball[S.q].rows; let lo = 0, hi = rows.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (rows[m][0] <= f) lo = m; else hi = m - 1; }
-    const r = rows[lo]; if (r && Math.abs(r[0] - f) <= 5 && r[1] !== 2) { const [bx, by] = toMap(r[2], r[3]); ballG.append(sv('circle', {cx: bx, cy: by, r: .9, class: r[1] === 0 ? 'ball-obs' : 'ball-est'})); }
+    const r = rows[lo];
+    if (r && Math.abs(r[0] - f) <= 5 && r[1] !== 2) {
+      const [bx, by] = toMap(r[2], r[3]);
+      ballG.append(sv('circle', {cx: bx, cy: by, r: .9, class: r[1] === 0 ? 'ball-obs' : 'ball-est'}));
+    }
   }
   renderPlayerList();
 }
@@ -171,7 +207,9 @@ function renderPlayerList() {
     const team = t.team || 'unknown';
     const sh = el('i', {class: 'sh ' + (team === 'team1' || team === 'team2' || team === 'gk' ? team : 'unknown'), 'aria-hidden': 'true'});
     const seen = Math.max(0, (video.currentTime || 0) - t.start / FPS);
-    ul.append(el('li', {}, el('button', {type: 'button', 'aria-pressed': String(S.sel === t.id), onclick: () => select(t.id), onmouseenter: () => hl(t.id, true), onmouseleave: () => hl(t.id, false), onfocus: () => hl(t.id, true), onblur: () => hl(t.id, false)},
+    ul.append(el('li', {},
+        el('button', {type: 'button', 'aria-pressed': String(S.sel === t.id), onclick: () => select(t.id), onmouseenter: () => hl(t.id, true), onmouseleave: () => hl(t.id,
+         false), onfocus: () => hl(t.id, true), onblur: () => hl(t.id, false)},
       sh, el('span', {class: 'nm'}, `${TEAM_NAME[team] || '팀 불명'} · 번호 ?`), el('span', {class: 'pos'}, t.position ? `${t.position}(추정)` : '포지션 —'),
       el('span', {class: 'zone'}, `${zone(r[6], r[7])} · ${Math.round(seen)}초째 보임`))));
   }
@@ -210,10 +248,16 @@ function renderScenes() {
     ...ranges(S.q).map((r, i) => ({kind: '구간', t: Math.min(r.a, r.b), e: Math.max(r.a, r.b), title: r.name || `구간 ${i + 1}`, color: RANGE_COLORS[(r.color ?? i) % 6]}))].sort((a, b) => a.t - b.t);
   const tags = ['all', '장면', '구간', ...new Set(items.filter(x => x.tag).map(x => x.tag))];
   const chips = $('sc-chips'); chips.replaceChildren();
-  for (const k of tags) chips.append(el('button', {type: 'button', 'aria-pressed': String(S.sceneFilter === k), onclick: () => { S.sceneFilter = k; renderScenes(); }}, k === 'all' ? `전체 ${items.length}` : k));
+  for (const k of tags) chips.append(el('button', {type: 'button', 'aria-pressed': String(S.sceneFilter === k), onclick: () => {
+    S.sceneFilter = k;
+    renderScenes();
+  }}, k === 'all' ? `전체 ${items.length}` : k));
   const ul = $('sc-list'); ul.replaceChildren();
   const shown = items.filter(x => S.sceneFilter === 'all' || x.kind === S.sceneFilter || x.tag === S.sceneFilter);
-  if (!shown.length) { ul.append(el('li', {}, el('p', {class: 'empty'}, S.project ? `${S.q}Q에 저장한 장면·구간이 없습니다. 기존 앱의 '장면과 메모'나 타임라인 A–B 저장으로 만들면 여기 보입니다.` : '이 브라우저에 저장한 프로젝트가 없습니다. 기존 앱에서 장면·구간을 만들면 여기 보입니다.'))); return; }
+  if (!shown.length) {
+    ul.append(el('li', {}, el('p', {class: 'empty'}, S.project ? `${S.q}Q에 저장한 장면·구간이 없습니다. 기존 앱의 '장면과 메모'나 타임라인 A–B 저장으로 만들면 여기 보입니다.` : '이 브라우저에 저장한 프로젝트가 없습니다. 기존 앱에서 장면·구간을 만들면 여기 보입니다.')));
+    return;
+  }
   for (const x of shown) {
     const b = el('button', {type: 'button', onclick: () => { seek(x.t); video.focus(); }});
     if (x.color) { const sw = el('i', {class: 'sw', 'aria-hidden': 'true'}); sw.style.background = x.color; b.append(sw); }
@@ -236,7 +280,19 @@ function bindTimeline() {
   const at = e => { const r = bar.getBoundingClientRect(); return (e.clientX - r.left) / r.width * dur(S.q); };
   bar.addEventListener('pointerdown', e => { bar.setPointerCapture(e.pointerId); seek(at(e)); });
   bar.addEventListener('pointermove', e => { if (bar.hasPointerCapture(e.pointerId)) seek(at(e)); });
-  bar.addEventListener('keydown', e => { const k = {ArrowLeft: -5, ArrowRight: 5, PageDown: -60, PageUp: 60}[e.key]; if (k) { e.preventDefault(); seek(video.currentTime + k); } else if (e.key === 'Home') { e.preventDefault(); seek(0); } else if (e.key === 'End') { e.preventDefault(); seek(dur(S.q)); } });
+  bar.addEventListener('keydown', e => {
+    const k = {ArrowLeft: -5, ArrowRight: 5, PageDown: -60, PageUp: 60}[e.key];
+    if (k) {
+      e.preventDefault();
+      seek(video.currentTime + k);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      seek(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      seek(dur(S.q));
+    }
+  });
   let raf = 0; const tick = () => { updateHead(); renderMap(); };
   video.addEventListener('timeupdate', () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(tick); });
   video.addEventListener('seeked', tick);
@@ -244,10 +300,15 @@ function bindTimeline() {
 }
 async function init() {
   S.project = readProject();
-  const c = S.project?.teams?.colors; if (c) for (const [k, v] of [['--t1', c.team1], ['--t2', c.team2], ['--gk', c.gk]]) if (/^#[0-9a-f]{6}$/i.test(v || '')) document.documentElement.style.setProperty(k, v);
+  const c = S.project?.teams?.colors;
+  if (c) for (const [k, v] of [['--t1', c.team1], ['--t2', c.team2], ['--gk', c.gk]]) if (/^#[0-9a-f]{6}$/i.test(v || '')) document.documentElement.style.setProperty(k, v);
   S.videos = (await getJSON('/api/videos')) || [];
   if (!S.videos.length) { document.querySelector('.db-grid').prepend(el('p', {class: 'card'}, '로컬 영상 목록을 불러오지 못했습니다. 앱 서버(scripts/serve_local.py)로 열어 주세요.')); return; }
-  document.querySelectorAll('.db-players .chips button').forEach(b => b.addEventListener('click', () => { S.teamFilter = b.dataset.team; document.querySelectorAll('.db-players .chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); renderPlayerList(); }));
+  document.querySelectorAll('.db-players .chips button').forEach(b => b.addEventListener('click', () => {
+    S.teamFilter = b.dataset.team;
+    document.querySelectorAll('.db-players .chips button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    renderPlayerList();
+  }));
   $('exp-ball').addEventListener('change', e => { S.expBall = e.target.checked; document.querySelectorAll('.exp-only').forEach(x => x.hidden = !S.expBall); renderTimeline(); renderMap(); });
   bindTimeline();
   await Promise.all(S.videos.map(v => getJSON(BASE + `balltrack-q${v.quarter}.json`).then(d => { S.ball[v.quarter] = ballSummary(d); })));

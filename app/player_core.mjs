@@ -7,7 +7,8 @@ export const FPS = 25;
 export const KEY_PREFIX = 'auto-board-v4|';   // teamFix와 같은 키 꼴
 export const OCC_LOW = 0.3;                    // 이 이상 겹치면 가림·경합(저신뢰)
 export const RING_M = 0.7;                     // 원근 링 반지름(m)
-export const POS_GROUPS = {GK: 'GK', DF: 'DF', LB: 'DF', CB: 'DF', RB: 'DF', LWB: 'DF', RWB: 'DF', MF: 'MF', DM: 'MF', CM: 'MF', AM: 'MF', LM: 'MF', RM: 'MF', FW: 'FW', LW: 'FW', RW: 'FW', CF: 'FW', ST: 'FW'};
+export const POS_GROUPS = {GK: 'GK', DF: 'DF', LB: 'DF', CB: 'DF', RB: 'DF', LWB: 'DF', RWB: 'DF', MF: 'MF', DM: 'MF', CM: 'MF', AM: 'MF', LM: 'MF', RM: 'MF',
+    FW: 'FW', LW: 'FW', RW: 'FW', CF: 'FW', ST: 'FW'};
 
 export function indexPlayers(doc) {
   const tracks = (doc?.tracks || []).map(t => ({...t, s: [...t.s].sort((a, b) => a[0] - b[0])}));

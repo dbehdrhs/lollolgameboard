@@ -204,7 +204,8 @@ export function trackBallAt(ix, frame, opt = MOTION) {
   const a = rowObj(ix.rows.get(ia)), b = rowObj(ix.rows.get(ib));
   if (a.k === 'b' && b.k === 'b' && Math.hypot(b.X - a.X, b.Y - a.Y) / ((ib - ia) / FPS) <= opt.ballMaxSpeed) {
     const w = (frame - ia) / (ib - ia), est = a.conf === 'est' || b.conf === 'est';
-    const o = {k: 'b', X: a.X + (b.X - a.X) * w, Y: a.Y + (b.Y - a.Y) * w, conf: est ? 'est' : (a.conf === 'low' || b.conf === 'low' ? 'low' : 'obs'), why: b.why || a.why, ...(est ? {} : {src: a.src ?? b.src})};
+    const o = {k: 'b', X: a.X + (b.X - a.X) * w, Y: a.Y + (b.Y - a.Y) * w, conf: est ? 'est' : (a.conf === 'low' || b.conf === 'low' ? 'low' : 'obs'),
+        why: b.why || a.why, ...(est ? {} : {src: a.src ?? b.src})};
     if (est) o.r = Math.max(ix.r0, (a.r || 0) + ((b.r || 0) - (a.r || 0)) * w);
     return o;
   }
@@ -272,7 +273,9 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
   return out;
 }
 
-export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null, base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null, getSelected = null}) {
+export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null,
+    base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null,
+    getSelected = null}) {
   // #22 공 추적(실험, 기본 꺼짐): 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
@@ -314,7 +317,13 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
   }
   function ballTrackFor(q, ft = false) {   // #22 공 추적 자료(쿼터마다 한 번, #25 학습 검출 자료는 따로). 파일이 없으면 기존 공 표시 규칙을 쓴다
     const key = ft ? `ft${q}` : q, file = ft ? `balltrack-ft-q${q}.json` : `balltrack-q${q}.json`;
-    if (!ballTracks.has(key)) { ballTracks.set(key, null); fetch(base + file).then(r => r.ok ? r.json() : null).then(t => { if (t) { ballTracks.set(key, ballTrackIndex(t)); render(true); } }).catch(() => {}); }
+    if (!ballTracks.has(key)) {
+      ballTracks.set(key, null);
+      fetch(base + file).then(r => r.ok ? r.json() : null).then(t => { if (t) {
+        ballTracks.set(key, ballTrackIndex(t));
+        render(true);
+      } }).catch(() => {});
+    }
     return ballTracks.get(key);
   }
   function teamsFor(q) {   // 쿼터별 팀 자료(예전에는 1Q 자료만 읽어 2Q 이후 팀 색이 틀렸다)
@@ -325,7 +334,12 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
   function drawStatic() {
     if (!doc) return;
     const d = doc.dims_assumed;
-    svg.replaceChildren(...pitchLines(d).map(pts => { const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); pl.setAttribute('points', pts.map(p => p.join(',')).join(' ')); pl.classList.add('field-line'); return pl; }));
+    svg.replaceChildren(...pitchLines(d).map(pts => {
+      const pl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      pl.setAttribute('points', pts.map(p => p.join(',')).join(' '));
+      pl.classList.add('field-line');
+      return pl;
+    }));
     const view = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); view.classList.add('field-view'); svg.append(view);
     const [cu, cv] = toBoard(doc.camera.X, doc.camera.Y, d);
     const fan = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); fan.classList.add('field-fan'); svg.append(fan);
@@ -381,9 +395,19 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
       const el = document.createElement('span');
       const [u, v] = toBoard(o.X, o.Y, d);
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
-      if (o.k === 'b' && o.conf === 'est') { el.className = 'auto-marker ball field-marker ball-est'; el.title = `공 추정(#22) · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`; }
-      else if (o.k === 'b' && bt && o.src !== undefined) { el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`; el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''}${o.src === 'ft' ? ' · 학습 검출기가 예측 영역 안에서 다시 찾음(#25)' : ''}${o.src === 'ftnew' ? ' · 학습 검출기 새 관측(예측 영역 밖, 경기장 안·앞뒤 0.2초 연속, #25)' : ''})`; if (o.src === 'ftnew') el.classList.add('ftnew'); }
-      else if (o.k === 'b') { el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`; el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`; }
+      if (o.k === 'b' && o.conf === 'est') {
+        el.className = 'auto-marker ball field-marker ball-est';
+        el.title = `공 추정(#22) · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`;
+      }
+      else if (o.k === 'b' && bt && o.src !== undefined) {
+        el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`;
+        el.title = `공 실측(#22 추적${o.conf === 'low' ? ' · 낮은 점수 후보' : ''}${String(o.src).startsWith('E') ? ' · 확대 재탐색으로 찾음' : ''}${o.src === 'ft' ? ' · 학습 검출기가 예측 영역 안에서 다시 찾음(#25)' : ''}${o.src === 'ftnew' ? ' · 학습 검출기 새 관측(예측 영역 밖, 경기장 안·앞뒤 0.2초 연속, #25)' : ''})`;
+        if (o.src === 'ftnew') el.classList.add('ftnew');
+      }
+      else if (o.k === 'b') {
+        el.className = `auto-marker ball field-marker${o.conf === 'low' ? ' low' : ''}${o.held === 'interp' || o.gap ? ' interp' : ''}`;
+        el.title = `공(B2t${o.conf === 'low' ? ' · 낮은 신뢰' : ' · 관측'}${o.held === 'sample' ? ' · 표시: 0.2초 샘플 사이를 앞뒤 샘플로 이음' : ''}${o.held === 'interp' ? ' · 추정: 샘플이 빠진 짧은 공백을 앞뒤 샘플로 이음' : ''}${o.held === 'stay' ? ' · 표시: 직전 샘플 위치에 머무름(다음 샘플이 없거나 너무 멀어 다른 공일 수 있어 잇지 않음)' : ''}, 지면 가정 · 공중이면 틀림)`;
+      }
       else {
         const t = teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +o.key.split(':')[0]}, teamsDoc, fixes: ts?.fixes || {}, frame});
         el.className = `auto-marker person field-marker team team-${t?.team || 'unknown'}${t?.src === 'manual' ? ' team-manual' : ''}`;
@@ -391,7 +415,10 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
         const selK = getSelected?.(); if (selK) el.classList.add(selK === o.key ? 'pl-board-sel' : 'pl-board-dim');
         el.title = `경기장 좌표(실험) 관측 X ${(o.obsX ?? o.X).toFixed(1)}m · Y ${(o.obsY ?? o.Y).toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
         if (speedOn) { const sp = speedAt(speedDocs.get(q), o.key, frame); el.title += speedTitle(sp); }
-        if (o.held === 'est') { el.classList.add('est'); el.title += o.stay ? ' · 추정: 검출이 끊긴 동안 직전 위치에 멈춰 표시(다음 관측이 사람 속도로 닿을 수 없을 만큼 멀어 잇지 않음 — ID 바뀜·좌표 튐 가능)' : ' · 추정: 검출이 1–10프레임 끊긴 동안 앞뒤 관측 사이를 이어 표시'; }
+        if (o.held === 'est') {
+          el.classList.add('est');
+          el.title += o.stay ? ' · 추정: 검출이 끊긴 동안 직전 위치에 멈춰 표시(다음 관측이 사람 속도로 닿을 수 없을 만큼 멀어 잇지 않음 — ID 바뀜·좌표 튐 가능)' : ' · 추정: 검출이 1–10프레임 끊긴 동안 앞뒤 관측 사이를 이어 표시';
+        }
         else if (o.obsX != null) el.title += ' · 표시 위치는 앞뒤 관측으로 떨림을 줄인 값(자료·속도 계산은 관측 그대로)';
         if (o.adj === 'far_depth') { el.classList.add('field-adj'); el.title += ` · 먼 쪽 위치 보정(원래 Y ${o.raw[1].toFixed(1)}m: 지평선 근처 깊이 오차로 먼 터치라인 밖에 찍혀 카메라 방향으로 당김)`; }
       }
@@ -464,7 +491,8 @@ export function speedTitle(sp) {
 export function speedSummary(sdoc, n = 12) {
   if (!sdoc) return null;
   const pct = (far, all) => (all > 0 && far != null ? Math.round(100 * far / all) : null);
-  const ids = Object.entries(sdoc.ids).map(([key, v]) => ({key, team: v.team, m: v.clean.distance_m, s: v.clean.time_s, max: v.clean.max_kmh_1s, allM: v.all.distance_m, farPct: pct(v.clean.far_distance_m, v.clean.distance_m)}))
+  const ids = Object.entries(sdoc.ids).map(([key, v]) => ({key, team: v.team, m: v.clean.distance_m, s: v.clean.time_s, max: v.clean.max_kmh_1s,
+      allM: v.all.distance_m, farPct: pct(v.clean.far_distance_m, v.clean.distance_m)}))
     .filter(r => r.s > 0).sort((x, y) => y.m - x.m).slice(0, n);
   const teams = Object.entries(sdoc.team_totals).map(([team, v]) => ({team, ids: v.clean.ids, m: v.clean.distance_m, s: v.clean.time_s, allM: v.all.distance_m}));
   const tot = Object.values(sdoc.team_totals).map(v => v.clean);

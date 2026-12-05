@@ -15,7 +15,9 @@ export function freshTeams() { return {ours: null, palette: TEAM_PALETTE, colors
 export const FIELD_KEYS = ['length', 'width', 'box_depth', 'box_width', 'circle_r'];
 export function freshField() { return Object.fromEntries(FIELD_KEYS.map(k => [k, null])); }
 export function freshProject() {
-  return {version: VERSION, match: 'lollolfc-wons-2026-11-01', teams: freshTeams(), field: freshField(), quarters: Object.fromEntries([1,2,3,4].map(q => [q, {frames: [], scenes: [], tactics: [], camera: {enabled: true, x: .5, y: .5, width: .82, height: .72}, cameraFrames: [], teamFix: {}, fieldCalib: []}]))};
+  return {version: VERSION, match: 'lollolfc-wons-2026-11-01', teams: freshTeams(), field: freshField(),
+      quarters: Object.fromEntries([1,2,3,4].map(q => [q, {frames: [], scenes: [], tactics: [], camera: {enabled: true, x: .5, y: .5, width: .82, height: .72},
+      cameraFrames: [], teamFix: {}, fieldCalib: []}]))};
 }
 export function frameAt(quarter, time) {
   time = stamp(time);
@@ -81,7 +83,8 @@ function positions(value) {
 }
 export function camera(value) {
   const source = value || {};
-  return {enabled: source.enabled !== false, x: number(source.x ?? .5, 0, 1, '카메라 가로 위치'), y: number(source.y ?? .5, 0, 1, '카메라 세로 위치'), width: number(source.width ?? .82, .1, 1, '카메라 가로 범위'), height: number(source.height ?? .72, .1, 1, '카메라 세로 범위')};
+  return {enabled: source.enabled !== false, x: number(source.x ?? .5, 0, 1, '카메라 가로 위치'), y: number(source.y ?? .5, 0, 1, '카메라 세로 위치'),
+      width: number(source.width ?? .82, .1, 1, '카메라 가로 범위'), height: number(source.height ?? .72, .1, 1, '카메라 세로 범위')};
 }
 function teams(value) {
   const t = freshTeams();
@@ -152,12 +155,18 @@ export function notes(value, duration = 7200) {
     check(object(n), '코치 지시 형식이 잘못됐습니다.');
     const t0 = number(n.t0, 0, duration + .1, '지시 시작'), t1 = number(n.t1, 0, duration + .1, '지시 끝');
     check(t1 > t0 && t1 - t0 <= 120, '지시 표시 구간을 확인해 주세요.');
-    const follow = list(n.follow || [], 50, '지시 따라가기').map(f => { check(object(f) && typeof f.key === 'string' && NOTE_TRACK_KEY.test(f.key), '따라가기 추적 형식이 잘못됐습니다.'); return {key: f.key, from: number(f.from, 0, duration + .1, '이어 붙인 시각')}; });
+    const follow = list(n.follow || [], 50, '지시 따라가기').map(f => {
+      check(object(f) && typeof f.key === 'string' && NOTE_TRACK_KEY.test(f.key), '따라가기 추적 형식이 잘못됐습니다.');
+      return {key: f.key, from: number(f.from, 0, duration + .1, '이어 붙인 시각')};
+    });
     const items = list(n.items, 20, '지시 그림').map(it => {
       check(object(it) && (it.kind === 'ring' || it.kind === 'move'), '지시 그림 종류가 잘못됐습니다.');
       if (it.kind === 'ring') return {kind: 'ring'};
       const pts = list(it.pts, 2, '화살표 점'); check(pts.length === 2, '화살표 점은 2개입니다.');
-      return {kind: 'move', pts: pts.map(p => { check(Array.isArray(p) && p.length === 2, '화살표 점 형식 오류'); return [number(p[0], -100, 250, '화살표 좌표'), number(p[1], -150, 150, '화살표 좌표')]; }), link: it.link === true};
+      return {kind: 'move', pts: pts.map(p => {
+        check(Array.isArray(p) && p.length === 2, '화살표 점 형식 오류');
+        return [number(p[0], -100, 250, '화살표 좌표'), number(p[1], -150, 150, '화살표 좌표')];
+      }), link: it.link === true};
     });
     check(items.length > 0, '지시에 그림이 없습니다.');
     check(typeof n.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(n.color), '지시 색 형식이 잘못됐습니다.');
@@ -182,10 +191,22 @@ export function validateProject(raw, videos) {
       ...(source.identityFixes != null ? {identityFixes: identityFixes(source.identityFixes)} : {}),
       ...(source.ranges != null ? {ranges: ranges(source.ranges, duration)} : {}),
       ...(source.notes != null ? {notes: notes(source.notes, duration)} : {}),
-      fieldCalib: list(source.fieldCalib || [], 200, '재보정 기록').map(c => { check(object(c), '재보정 기록 형식 오류'); return {time: time(c.time), points: list(c.points, 30, '재보정 점').map(p => { check(object(p), '재보정 점 형식 오류'); return {name: text(p.name, 60, '기준점 이름', false), x: number(p.x, 0, 1280, '화면 x'), y: number(p.y, 0, 720, '화면 y')}; })}; }),
-      cameraFrames: unique(list(source.cameraFrames || [], 5000, '카메라 기록').map(frame => { check(object(frame), '카메라 기록 형식 오류'); return {time: time(frame.time), ...camera(frame)}; }), 'time').sort((a,b) => a.time-b.time),
+      fieldCalib: list(source.fieldCalib || [], 200, '재보정 기록').map(c => {
+        check(object(c), '재보정 기록 형식 오류');
+        return {time: time(c.time), points: list(c.points, 30, '재보정 점').map(p => {
+          check(object(p), '재보정 점 형식 오류');
+          return {name: text(p.name, 60, '기준점 이름', false), x: number(p.x, 0, 1280, '화면 x'), y: number(p.y, 0, 720, '화면 y')};
+        })};
+      }),
+      cameraFrames: unique(list(source.cameraFrames || [], 5000, '카메라 기록').map(frame => {
+        check(object(frame), '카메라 기록 형식 오류');
+        return {time: time(frame.time), ...camera(frame)};
+      }), 'time').sort((a,b) => a.time-b.time),
       frames:unique(list(source.frames,5000,'위치 기록').map(f=>{check(object(f),'키프레임 형식 오류');return {time:time(f.time),positions:positions(f.positions)};}),'time').sort((a,b)=>a.time-b.time),
-      scenes:unique(list(source.scenes,1000,'장면').map(s=>{check(object(s),'장면 형식 오류');return {id:id(s.id),time:time(s.time),title:text(s.title,100,'장면 이름',false),tag:text(s.tag,30,'태그'),note:text(s.note,2000,'메모')};}),'id'),
+      scenes:unique(list(source.scenes,1000,'장면').map(s=>{
+        check(object(s),'장면 형식 오류');
+        return {id:id(s.id),time:time(s.time),title:text(s.title,100,'장면 이름',false),tag:text(s.tag,30,'태그'),note:text(s.note,2000,'메모')};
+      }),'id'),
       tactics:unique(list(source.tactics,200,'작전').map(t=>{
         check(object(t),'작전 형식 오류');
         return {id:id(t.id),name:text(t.name,100,'작전 이름',false),anchor:time(t.anchor),positions:positions(t.positions),arrows:list(t.arrows,200,'동선').map(a=>{

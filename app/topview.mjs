@@ -18,7 +18,11 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
   const layer = document.createElement('div'); layer.className = 'tv-layer'; layer.hidden = true;
   const box = document.createElement('div'); box.className = 'tv-box';
   const canvas = document.createElement('canvas'); canvas.className = 'tv-canvas'; canvas.setAttribute('role', 'img'); canvas.setAttribute('aria-label', '경기장 바닥 기준으로 편 영상(탑뷰)');
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('class', 'tv-lines'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-hidden', 'true');
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'tv-lines');
+  svg.setAttribute('viewBox', '0 0 100 100');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.setAttribute('aria-hidden', 'true');
   const status = document.createElement('p'); status.className = 'tv-status'; status.setAttribute('role', 'status');
   box.append(canvas, svg); layer.append(box, status); wrap.append(layer);
   const gl = canvas.getContext('webgl', {premultipliedAlpha: false, preserveDrawingBuffer: true});
@@ -32,7 +36,8 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
       const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
       for (const n of ['tex', 'H', 'L', 'K', 'bh', 'to', 'hw', 'sh', 's0']) uni[n] = gl.getUniformLocation(prog, n);
       tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE],
+          [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     } catch (e) { console.warn('탑뷰 셰이더 실패', e); prog = null; }
   }
   const supported = !!prog;
@@ -58,7 +63,11 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
   }
   function lines(d) {
     const key = `${d.length}|${d.width}`; if (key === linesFor) return; linesFor = key;
-    svg.replaceChildren(...pitchLines(d).map(pl => { const e = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); e.setAttribute('points', pl.map(p => p.join(',')).join(' ')); return e; }));
+    svg.replaceChildren(...pitchLines(d).map(pl => {
+      const e = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+      e.setAttribute('points', pl.map(p => p.join(',')).join(' '));
+      return e;
+    }));
   }
   function say(t, cls = '') { if (status.textContent !== t) status.textContent = t; status.className = 'tv-status' + (cls ? ' ' + cls : ''); }
   function draw(force = false, mediaTime = null) {
@@ -99,5 +108,11 @@ export function createTopView({video, wrap, toggleEl, getQuarter, isYouTube = ()
   video.addEventListener('timeupdate', () => { if (video.paused) draw(); });
   new ResizeObserver(() => { if (on) draw(true); }).observe(wrap);
   const median = () => { const a = [...times].sort((x, y) => x - y); return a.length ? +a[a.length >> 1].toFixed(2) : null; };
-  return {supported, set, get on() { return on; }, refresh: () => draw(true), stats: () => ({n: times.length, medianMs: median(), p90Ms: times.length ? +[...times].sort((x, y) => x - y)[Math.floor(times.length * 0.9)].toFixed(2) : null}), resetStats: () => { times.length = 0; }};
+  return {supported, set, get on() {
+    return on;
+  }, refresh: () => draw(true),
+      stats: () => ({n: times.length, medianMs: median(), p90Ms: times.length ? +[...times].sort((x, y) => x - y)[Math.floor(times.length * 0.9)].toFixed(2) : null}),
+       resetStats: () => {
+    times.length = 0;
+  }};
 }

@@ -5,7 +5,11 @@ import {FPS, applyH, hAt, susAt, sampleAt, pickRing, identityAt, capsuleText} fr
 import {COACH_COLOR, SPANS, DEFAULT_SPAN, toGround, onPitch, notesAt, followState, followKeyAt, actualPoints, pathPieces, compare, compareText, attachCandidates, withKeys} from './coach_core.mjs';
 
 const NS = 'http://www.w3.org/2000/svg', DARK = '#0d1a1f', LOST = '#9aa6ab', REAL = '#ffffff';
-const el = (tag, attrs = {}, ns = null) => { const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const el = (tag, attrs = {}, ns = null) => {
+  const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
 
 export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, getQuarter, getMode, getNotes, getFixes, saveNote, updateNote, deleteNote, notice, format}) {
   let draft = null, tool = 'ring', span = DEFAULT_SPAN, startPt = null, hover = null, attach = null, focusId = null, showCoach = true, showReal = true, lastKey = '', lastGeom = null;
@@ -167,7 +171,9 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
         for (const pc of pathPieces(pts)) {
           const d = pc.pts.map(p => G(p[0], p[1]).map(v => v.toFixed(1)).join(',')).join(' ');
           gReal.append(el('polyline', {points: d, fill: 'none', stroke: DARK, 'stroke-width': 5, 'stroke-dasharray': pc.est ? '3 9' : '7 5', opacity: (pc.est ? 0.5 : 0.8) * dimG}, NS));
-          gReal.append(el('polyline', {points: d, fill: 'none', stroke: REAL, 'stroke-width': 2.5, 'stroke-dasharray': pc.est ? '3 9' : '7 5', opacity: (pc.est ? 0.5 : 1) * dimG, class: 'coach-real-line' + (pc.est ? ' est' : ''), 'data-note': n.id}, NS));
+          gReal.append(el('polyline',
+              {points: d, fill: 'none', stroke: REAL, 'stroke-width': 2.5, 'stroke-dasharray': pc.est ? '3 9' : '7 5', opacity: (pc.est ? 0.5 : 1) * dimG,
+              class: 'coach-real-line' + (pc.est ? ' est' : ''), 'data-note': n.id}, NS));
         }
         if (pts.length) { const e = G(...pts[pts.length - 1]); gReal.append(el('circle', {cx: e[0], cy: e[1], r: 4.5, fill: 'none', stroke: REAL, 'stroke-width': 2, opacity: dimG}, NS)); }
         geom.real.push({id: n.id, n: pts.length});
@@ -188,13 +194,15 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
           if (fs.state === 'follow') {
             const s = fs.s, [fx, fy] = P((s[1] + s[3]) / 2, s[4]), rx = Math.max(12, (s[3] - s[1]) * 0.6 * B.k), ry = rx * 0.36;
             const g = el('g', {class: 'coach-ring', 'data-note': n.id, 'data-key': fs.key}, NS);
-            for (const [st, w, sc] of [[DARK, 5, 1], [col, 2.5, 1], [DARK, 3.5, 1.32], [col, 1.5, 1.32]]) g.append(el('ellipse', {cx: fx, cy: fy, rx: rx * sc, ry: ry * sc, fill: 'none', stroke: st, 'stroke-width': w}, NS));
+            for (const [st, w, sc] of [[DARK, 5, 1], [col, 2.5, 1], [DARK, 3.5, 1.32], [col, 1.5, 1.32]]) g.append(el('ellipse',
+                {cx: fx, cy: fy, rx: rx * sc, ry: ry * sc, fill: 'none', stroke: st, 'stroke-width': w}, NS));
             const tg = el('text', {x: fx, y: fy + ry * 1.32 + 15, class: 'coach-tag'}, NS); tg.textContent = '⛓ 따라감'; g.append(tg);
             gCoach.append(g); geom.rings.push({id: n.id, key: fs.key, x: fx, y: fy, boxH: (s[4] - s[2]) * B.k, state: 'follow'});
           } else if (fs.state === 'lost') {
             const s = fs.s, [fx, fy] = P((s[1] + s[3]) / 2, s[4]), rx = Math.max(12, (s[3] - s[1]) * 0.6 * B.k), ry = rx * 0.36;
             const g = el('g', {class: 'coach-ring lost', 'data-note': n.id}, NS);
-            g.append(el('ellipse', {cx: fx, cy: fy, rx, ry, fill: 'none', stroke: DARK, 'stroke-width': 4}, NS), el('ellipse', {cx: fx, cy: fy, rx, ry, fill: 'none', stroke: LOST, 'stroke-width': 2, 'stroke-dasharray': '4 3'}, NS));
+            g.append(el('ellipse', {cx: fx, cy: fy, rx, ry, fill: 'none', stroke: DARK, 'stroke-width': 4}, NS),
+                el('ellipse', {cx: fx, cy: fy, rx, ry, fill: 'none', stroke: LOST, 'stroke-width': 2, 'stroke-dasharray': '4 3'}, NS));
             g.append(el('path', {d: `M${fx - 5},${fy - 5}L${fx + 5},${fy + 5}M${fx + 5},${fy - 5}L${fx - 5},${fy + 5}`, stroke: LOST, 'stroke-width': 2}, NS));
             const tg = el('text', {x: fx, y: fy + ry + 15, class: 'coach-tag lost'}, NS); tg.textContent = '추적 끊김'; g.append(tg);
             gCoach.append(g); geom.lost.push({id: n.id, key: fs.key, x: fx, y: fy, frame: s[0]});
@@ -210,7 +218,8 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
           const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = 12, tip = [b[0] - 2 * Math.cos(ang), b[1] - 2 * Math.sin(ang)];
           const head = `${b[0]},${b[1]} ${b[0] - L * Math.cos(ang - 0.42)},${b[1] - L * Math.sin(ang - 0.42)} ${b[0] - L * Math.cos(ang + 0.42)},${b[1] - L * Math.sin(ang + 0.42)}`;
           const g = el('g', {class: 'coach-arrow', 'data-note': n.id, opacity: dimG}, NS);
-          g.append(el('line', {x1: a[0], y1: a[1], x2: tip[0], y2: tip[1], stroke: DARK, 'stroke-width': 6, 'stroke-linecap': 'round'}, NS), el('line', {x1: a[0], y1: a[1], x2: tip[0], y2: tip[1], stroke: col, 'stroke-width': 3, 'stroke-linecap': 'round', class: 'coach-line'}, NS));
+          g.append(el('line', {x1: a[0], y1: a[1], x2: tip[0], y2: tip[1], stroke: DARK, 'stroke-width': 6, 'stroke-linecap': 'round'}, NS),
+              el('line', {x1: a[0], y1: a[1], x2: tip[0], y2: tip[1], stroke: col, 'stroke-width': 3, 'stroke-linecap': 'round', class: 'coach-line'}, NS));
           g.append(el('polygon', {points: head, fill: col, stroke: DARK, 'stroke-width': 1.5}, NS));
           gCoach.append(g); geom.arrows.push({id: n.id, a, b, ground: it.pts, link: it.link});
         }

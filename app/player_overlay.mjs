@@ -1,17 +1,33 @@
 // #34 영상 위 선수 표시(실험, 기본 꺼짐): 발밑 링·캡슐·선택·필터·궤적·거리·이동 방향, 링 클릭 보정. 설계: docs/design/player-id.md
 // 자료가 없는 신원(이름·번호·포지션)은 만들지 않는다. 시선 자료는 없어 그리지 않는다.
-import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt, trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix, labelScale, parseTargets, ballPixel, ballJump} from './player_core.mjs';
+import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt,
+    trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix, labelScale, parseTargets, ballPixel, ballJump} from './player_core.mjs';
 import {ballTrackIndex, trackBallAt} from './field_view.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const SEL = '#10B981', LOW = '#F59E0B', DARK = '#0d1a1f';
 const TEAM_COLOR = {team1: '#ff5fa2', team2: '#ffffff', gk: '#ffe14d', other: '#c9c9c9'};
 const POS_DETAIL = ['', 'LB', 'CB', 'RB', 'DM', 'CM', 'AM', 'LM', 'RM', 'LW', 'RW', 'ST', 'CF'];
-const el = (tag, attrs = {}, ns = null) => { const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+const el = (tag, attrs = {}, ns = null) => {
+  const e = ns ? document.createElementNS(ns, tag) : document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
 
 export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQuarter, getMode, getTeams, getFixes, addFix, notice, onSelect = null, base = '/app/auto-v5/',
   playersEl = null, ballEl = null, getShowRef = () => true}) {
-  let on = false, picker = null, peek = null, labels = 'num', boxes = false, selected = null, popover = null, chooser = null, filt = {pos: 'all', home: true, away: true}, lastKey = '', lastQ = null, ringPts = [];
+  let on = false,
+    picker = null,
+    peek = null,
+    labels = 'num',
+    boxes = false,
+    selected = null,
+    popover = null,
+    chooser = null,
+    filt = {pos: 'all', home: true, away: true},
+    lastKey = '',
+    lastQ = null,
+    ringPts = [];
   const docs = new Map(), hitEls = new Map();   // 누를 자리는 추적 키마다 다시 쓴다(재생 중 프레임마다 새로 만들면 누르는 도중 요소가 바뀌어 클릭이 사라진다)
   // #44 이름표: 'num'(기본, 링 + 번호 있을 때만 작은 배지, 전체 캡슐은 선택·올림·초점 때만) | 'all'(#34 동작). 이 브라우저에만 기억(프로젝트 JSON 아님)
   const LABELS_KEY = 'lollolfc.playerLabels';
@@ -58,7 +74,10 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     measured.push({ms: fix.ms, kind}); console.info('[#34 fix ms]', fix.ms, kind);
     let box = document.getElementById('pl-measure');
     if (!box) { box = el('output', {id: 'pl-measure', class: 'pl-measure', 'aria-live': 'off'}); document.body.append(box); }
-    const med = k => { const a = measured.filter(m => m.kind === k).map(m => m.ms).sort((x, y) => x - y); return a.length ? `${k} ${a.length}회 중앙값 ${(a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2000}초` : ''; };
+    const med = k => {
+      const a = measured.filter(m => m.kind === k).map(m => m.ms).sort((x, y) => x - y);
+      return a.length ? `${k} ${a.length}회 중앙값 ${(a[(a.length - 1) >> 1] + a[a.length >> 1]) / 2000}초` : '';
+    };
     box.textContent = `보정 시간(측정) · 마지막 ${(fix.ms / 1000).toFixed(2)}초 · ${['번호만', '번호+포지션'].map(med).filter(Boolean).join(' · ')}`;
     window.__fixMeasure = measured;
   }
@@ -92,7 +111,13 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     const shown = people.filter(p => want(p) && passFilter(p.id, filt, ours, p.t.key === selected));
     const sc = labelScale(1280 * B.k);
     const sel = shown.find(p => p.t.key === selected) || null;
-    if (selected && !people.some(p => p.t.key === selected)) { const t = ix.tracks.find(x => x.key === selected); if (t && f > t.end) { notice(`선택한 선수의 추적이 ${fmt(t.end)}에 끊겼습니다.`); selected = null; } }
+    if (selected && !people.some(p => p.t.key === selected)) {
+      const t = ix.tracks.find(x => x.key === selected);
+      if (t && f > t.end) {
+        notice(`선택한 선수의 추적이 ${fmt(t.end)}에 끊겼습니다.`);
+        selected = null;
+      }
+    }
     const g = (cls) => { const e = el('g', {class: cls}, NS); svg.append(e); return e; };
     const gTrail = g('pl-trail'), gDist = g('pl-dist'), gRing = g('pl-rings'), gBall = g('pl-ball'), gDir = g('pl-dir');
     // 선택: 3초 궤적·같은 팀 거리·이동 방향. 보정 의심 프레임에서도 그린다(영상 픽셀 발 접점이라 보정과 무관). 거리(m) 글자만 숨긴다
@@ -116,7 +141,9 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       if (a && b) {
         const ang = Math.atan2(b[1] - a[1], b[0] - a[0]), L = 8;
         gDir.append(el('line', {x1: a[0], y1: a[1], x2: b[0], y2: b[1], stroke: SEL, 'stroke-width': 2}, NS));
-        gDir.append(el('polygon', {points: `${b[0]},${b[1]} ${b[0] - L * Math.cos(ang - 0.45)},${b[1] - L * Math.sin(ang - 0.45)} ${b[0] - L * Math.cos(ang + 0.45)},${b[1] - L * Math.sin(ang + 0.45)}`, fill: SEL}, NS));
+        gDir.append(el('polygon',
+            {points: `${b[0]},${b[1]} ${b[0] - L * Math.cos(ang - 0.45)},${b[1] - L * Math.sin(ang - 0.45)} ${b[0] - L * Math.cos(ang + 0.45)},${b[1] - L * Math.sin(ang + 0.45)}`,
+             fill: SEL}, NS));
       }
     }
     if (sel) {   // 같은 팀 가장 가까운 3명(390은 1명). 판 좌표가 있으면 m로, 없거나 보정 의심이면 영상 픽셀 거리로 고르고 m 글자는 숨긴다
@@ -141,7 +168,11 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     // #44 번호 배지는 다른 선수의 몸 박스·링·누를 자리와 겹치지 않는 자리에만 단다(오른쪽 → 아래 → 왼쪽 → 숨김)
     const obst = people.map(p => {   // #44 2회차: 숨긴 심판·필터로 뺀 선수의 몸도 가리지 않는다(화면에는 사람이 있다)
       const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]), rg = ringShape(p.s, h, sus);
-      let rr; if (rg.kind === 'persp') { const q = rg.pts.map(([x, y]) => P(x, y)); rr = [Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[1])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[1]))]; }
+      let rr;
+      if (rg.kind === 'persp') {
+        const q = rg.pts.map(([x, y]) => P(x, y));
+        rr = [Math.min(...q.map(a => a[0])), Math.min(...q.map(a => a[1])), Math.max(...q.map(a => a[0])), Math.max(...q.map(a => a[1]))];
+      }
       else { const [cx, cy] = P(rg.cx, rg.cy); rr = [cx - rg.rx * B.k, cy - rg.ry * B.k, cx + rg.rx * B.k, cy + rg.ry * B.k]; }
       const [, fy0] = P(rg.cx, rg.cy), hw = Math.max(24, x1 - x0), hh = Math.max(24, fy0 - y0), hx = (x0 + x1) / 2 - hw / 2;
       return {key: p.t.key, rects: [[x0, y0, x1, y1], rr, [hx, fy0 - hh, hx + hw, fy0 + 6]]};
@@ -152,14 +183,26 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       const col = isSel ? SEL : low ? LOW : (colors[p.id.team] || '#c9c9c9');
       const ring = ringShape(p.s, h, sus);
       const ref = p.id.team === 'other';
-      const diamond = () => { const o = obst.find(x => x.key === p.t.key)?.rects[1], [cx, cy] = P(ring.cx, ring.cy), rx = o ? (o[2] - o[0]) / 2 : ring.rx * B.k, ry = o ? (o[3] - o[1]) / 2 : ring.ry * B.k; return `${cx},${cy - ry * 1.3} ${cx + rx * 1.15},${cy} ${cx},${cy + ry * 1.3} ${cx - rx * 1.15},${cy}`; };
+      const diamond = () => {
+        const o = obst.find(x => x.key === p.t.key)?.rects[1], [cx, cy] = P(ring.cx, ring.cy), rx = o ? (o[2] - o[0]) / 2 : ring.rx * B.k, ry = o ? (o[3] - o[1]) / 2 : ring.ry * B.k;
+        return `${cx},${cy - ry * 1.3} ${cx + rx * 1.15},${cy} ${cx},${cy + ry * 1.3} ${cx - rx * 1.15},${cy}`;
+      };
       const shape = (stroke, sw, dash) => ref ? el('polygon', {points: diamond(), fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})}, NS) : ring.kind === 'persp'
         ? el('polygon', {points: ring.pts.map(([x, y]) => P(x, y).join(',')).join(' '), fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})}, NS)
-        : el('ellipse', {cx: P(ring.cx, ring.cy)[0], cy: P(ring.cx, ring.cy)[1], rx: ring.rx * B.k, ry: ring.ry * B.k, fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})}, NS);
+        : el('ellipse',
+            {cx: P(ring.cx, ring.cy)[0], cy: P(ring.cx, ring.cy)[1], rx: ring.rx * B.k, ry: ring.ry * B.k, fill: 'none', stroke, 'stroke-width': sw, ...(dash ? {'stroke-dasharray': dash} : {})},
+             NS);
       const gr = el('g', {class: 'pl-ring' + (isSel ? ' sel' : '') + (low ? ' low' : '') + (ref ? ' ref' : ''), opacity: dim ? 0.2 : 1, 'data-key': p.t.key}, NS);
       gr.append(shape(DARK, sc.halo, null), shape(col, sc.ring, low || p.id.team === 'unknown' ? '4 3' : null));   // #44 2회차: 두께도 영상 크기에 비례
-      if (isSel) { const o = shape(SEL, 1.5, null); o.setAttribute('transform', `translate(${P(ring.cx, ring.cy)[0]},${P(ring.cx, ring.cy)[1]}) scale(1.35) translate(${-P(ring.cx, ring.cy)[0]},${-P(ring.cx, ring.cy)[1]})`); gr.append(o); }
-      if (boxes) { const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]); gr.append(el('rect', {x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', stroke: col, 'stroke-width': 1, opacity: 0.5}, NS)); }
+      if (isSel) {
+        const o = shape(SEL, 1.5, null);
+        o.setAttribute('transform', `translate(${P(ring.cx, ring.cy)[0]},${P(ring.cx, ring.cy)[1]}) scale(1.35) translate(${-P(ring.cx, ring.cy)[0]},${-P(ring.cx, ring.cy)[1]})`);
+        gr.append(o);
+      }
+      if (boxes) {
+        const [x0, y0] = P(p.s[1], p.s[2]), [x1, y1] = P(p.s[3], p.s[4]);
+        gr.append(el('rect', {x: x0, y: y0, width: x1 - x0, height: y1 - y0, fill: 'none', stroke: col, 'stroke-width': 1, opacity: 0.5}, NS));
+      }
       gRing.append(gr);
       const [fx, fy] = P(ring.cx, ring.cy);
       ringPts.push({key: p.t.key, x: fx, y: fy, p, f});
@@ -211,10 +254,14 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
       const at = spots.find(free);
       if (!at) continue;
       placed.push([at[0], at[1], w, hgt]); capsShown++;
-      const c = el('span', {class: `pl-cap st-${p.id.status} team-${p.id.team}${isSel ? ' sel' : ''}${badge ? ' pl-badge' : ''}${!badge && !isSel && labels !== 'all' ? ' peek' : ''}`, 'aria-hidden': 'true', 'data-key': p.t.key});
+      const c = el('span',
+          {class: `pl-cap st-${p.id.status} team-${p.id.team}${isSel ? ' sel' : ''}${badge ? ' pl-badge' : ''}${!badge && !isSel && labels !== 'all' ? ' peek' : ''}`,
+           'aria-hidden': 'true', 'data-key': p.t.key});
       if (badge && narrow && txt.includes('≈')) { c.classList.add('narrow'); c.append(txt.replace(/≈/g, '')); const a = el('span', {class: 'pl-approx'}); a.textContent = '≈'; c.append(a); }
       else { if (badge && narrow) c.classList.add('narrow'); c.textContent = txt; }
-      Object.assign(c.style, {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1, fontSize: `${fs.toFixed(1)}px`, height: `${hgt}px`, lineHeight: `${Math.round(hgt - 2 * k)}px`, padding: `0 ${((badge ? (narrow ? 1 : 3) : 6) * k).toFixed(1)}px`, borderRadius: `${hgt / 2}px`});
+      Object.assign(c.style,
+          {left: `${at[0]}px`, top: `${at[1]}px`, opacity: dim ? 0.2 : 1, fontSize: `${fs.toFixed(1)}px`, height: `${hgt}px`, lineHeight: `${Math.round(hgt - 2 * k)}px`,
+           padding: `0 ${((badge ? (narrow ? 1 : 3) : 6) * k).toFixed(1)}px`, borderRadius: `${hgt / 2}px`});
       hits.append(c);
     }
     // #44 2회차 공(기본 끔): #22 공 추적. 실측 = 실선, 추정 = 점선, 위치 불명 = 그리지 않음. #39 기준 튄 점(앞뒤 40 m/s 넘게 떨어짐)은 흐리게
@@ -225,7 +272,8 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
         const [bx, by] = P(px[0], px[1]), r = Math.max(6, 11 * B.k), jump = ballJump(bd.ix, f), est = b.conf === 'est';
         const op = jump ? 0.35 : b.conf === 'low' ? 0.6 : 1;
         const gb = el('g', {class: 'pl-ball-mark' + (est ? ' est' : '') + (jump ? ' jump' : ''), opacity: op}, NS);
-        gb.append(el('circle', {cx: bx, cy: by, r, fill: 'none', stroke: DARK, 'stroke-width': sc.halo}, NS), el('circle', {cx: bx, cy: by, r, fill: 'none', stroke: '#00d4ff', 'stroke-width': sc.ring, ...(est ? {'stroke-dasharray': '3 3'} : {})}, NS));
+        gb.append(el('circle', {cx: bx, cy: by, r, fill: 'none', stroke: DARK, 'stroke-width': sc.halo}, NS),
+            el('circle', {cx: bx, cy: by, r, fill: 'none', stroke: '#00d4ff', 'stroke-width': sc.ring, ...(est ? {'stroke-dasharray': '3 3'} : {})}, NS));
         gBall.append(gb);
         window.__plBall = {f, conf: b.conf, jump, x: +px[0].toFixed(1), y: +px[1].toFixed(1)};
       }
@@ -303,7 +351,11 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     const wasPlaying = !video.paused; video.pause();
     const t = p.t, cur = p.id;
     const pop = el('form', {class: 'pl-pop', role: 'dialog', 'aria-label': `추적 ${t.key} 신원 고치기`});
-    const range = fwd => { const r = fixRange(t, f, fwd); const len = (r.toFrame - r.fromFrame) / FPS; return `적용 범위: ${fmt(r.fromFrame)} → ${fmt(r.toFrame)} (${fwd ? `이 추적이 끝나는 시각, ${len.toFixed(1)}초` : '이 프레임만'})${fwd && len < 3 ? ' · 이 추적은 곧 끝납니다' : ''}`; };
+    const range = fwd => {
+      const r = fixRange(t, f, fwd);
+      const len = (r.toFrame - r.fromFrame) / FPS;
+      return `적용 범위: ${fmt(r.fromFrame)} → ${fmt(r.toFrame)} (${fwd ? `이 추적이 끝나는 시각, ${len.toFixed(1)}초` : '이 프레임만'})${fwd && len < 3 ? ' · 이 추적은 곧 끝납니다' : ''}`;
+    };
     pop.innerHTML = `<p class="pl-pop-h">추적 ${t.key} · 현재 ${capsuleText(cur)} (${{estimated: '추정', corrected: '수정'}[cur.status] || '미확정'})</p>
       <label>번호 <input name="num" inputmode="numeric" pattern="[0-9]{1,2}" maxlength="2" value="${cur.number ?? ''}" aria-label="등번호 0–99"></label>
       <fieldset class="pl-team"><legend>팀</legend><label><input type="radio" name="team" value="home">홈</label><label><input type="radio" name="team" value="away">원정</label></fieldset>
@@ -317,8 +369,17 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
     if (ha) pop.querySelector(`input[name=team][value=${ha}]`).checked = true;
     // #34 관측 추정(≈) 포지션은 미리 고르지 않는다(고르면 그때 사람 보정). 사람 보정 포지션만 미리 고르고, 바꾸지 않으면 다시 적지 않는다.
     const estPos = cur.position && cur.positionSource === 'observed';
-    if (cur.position && !estPos) { const g = POS_GROUPS[cur.position] || cur.position; const r = pop.querySelector(`input[name=pos][value=${g}]`); if (r) r.checked = true; if (POS_DETAIL.includes(cur.position)) pop.querySelector('select').value = cur.position; }
-    if (estPos) { const lg = pop.querySelector('.pl-pos legend'); lg.textContent = `포지션 (${cur.position}≈)`; lg.title = `지금 ${cur.position}≈는 자동 추정입니다. 고르면 사람 보정으로 저장합니다.`; }   // 390 시트(최대 280px)가 길어지지 않게 짧게
+    if (cur.position && !estPos) {
+      const g = POS_GROUPS[cur.position] || cur.position;
+      const r = pop.querySelector(`input[name=pos][value=${g}]`);
+      if (r) r.checked = true;
+      if (POS_DETAIL.includes(cur.position)) pop.querySelector('select').value = cur.position;
+    }
+    if (estPos) {
+      const lg = pop.querySelector('.pl-pos legend');
+      lg.textContent = `포지션 (${cur.position}≈)`;
+      lg.title = `지금 ${cur.position}≈는 자동 추정입니다. 고르면 사람 보정으로 저장합니다.`;
+    } // 390 시트(최대 280px)가 길어지지 않게 짧게
     const posAtOpen = () => pop.querySelector('select').value || pop.querySelector('input[name=pos]:checked')?.value || null;
     const pos0 = posAtOpen();
     pop.querySelector('[name=fwd]').onchange = e => { pop.querySelector('.pl-range').textContent = range(e.target.checked); };

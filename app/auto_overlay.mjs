@@ -272,7 +272,8 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
     if (!ctx || !video.paused) return;
     const sel = teamPanel.idEl, keep = sel.value;
     const opts = [...ctx.teamInfo.entries()].sort((a, b) => a[0] - b[0]).map(([id, t]) =>
-      new Option(`추적${id} · ${teamName(t.team, ctx.ours, ctx.names)}${t.src === 'manual' ? '(수동)' : t.src === 'guess' ? '(추정?)' : t.src === 'auto' ? (t.split ? '(자동·구간)' : '(자동)') : ''}`, teamKey(ctx.doc, ctx.seg, id)));
+      new Option(`추적${id} · ${teamName(t.team, ctx.ours, ctx.names)}${t.src === 'manual' ? '(수동)' : t.src === 'guess' ? '(추정?)' : t.src === 'auto' ? (t.split ? '(자동·구간)' : '(자동)') : ''}`,
+           teamKey(ctx.doc, ctx.seg, id)));
     sel.replaceChildren(new Option(opts.length ? '추적 번호 선택' : '이 프레임 사람 점 없음', ''), ...opts);
     if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
   }
@@ -283,7 +284,14 @@ export function createAutoOverlay({video, pitch, layer, statusEl, bannerEl, enab
     teamRev++; render(true);
   }));
   teamEl?.addEventListener('change', () => { prefs.teamColor = teamEl.checked; prefs.teamColorSet = true; delete prefs.teamDefaultApplied; writePrefs(prefs); render(true); });
-  if (teamPanel?.guessEl) { teamPanel.guessEl.checked = prefs.teamGuess; teamPanel.guessEl.addEventListener('change', () => { prefs.teamGuess = teamPanel.guessEl.checked; writePrefs(prefs); render(true); }); }
+  if (teamPanel?.guessEl) {
+    teamPanel.guessEl.checked = prefs.teamGuess;
+    teamPanel.guessEl.addEventListener('change', () => {
+      prefs.teamGuess = teamPanel.guessEl.checked;
+      writePrefs(prefs);
+      render(true);
+    });
+  }
 
   function tick(now, metadata) { render(false, presentedFrame(metadata)); video.requestVideoFrameCallback(tick); }
 

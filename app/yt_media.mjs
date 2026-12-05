@@ -62,7 +62,20 @@ export function createYouTubeMedia(video, {wrap = video.parentElement, notice = 
     S.holdPaused = false; S.playTry = 0; S.player.playVideo(); setTimeout(retryPlay, 1500); return Promise.resolve();
   };
   // 아직 한 번도 재생하지 않은 재생기(-1·5)가 첫 명령을 놓치는 일이 있다(점검에서 5번 중 1번) → 1.5초마다 최대 3번 다시
-  function retryPlay() { if (!S.on || S.holdPaused || !S.player) return; if (S.playTry >= 3) { const st = S.player.getPlayerState?.(); if (st !== 1 && st !== 3) notice('재생이 시작되지 않으면 영상을 한 번 눌러 주세요(휴대폰 브라우저는 재생기를 직접 눌러야 할 때가 있습니다).'); return; } const st = S.player.getPlayerState?.(); if (st === -1 || st === 5 || st === 2) { S.playTry++; if (st !== 2) unblock(); S.player.playVideo(); setTimeout(retryPlay, 1500); } }
+  function retryPlay() {
+    if (!S.on || S.holdPaused || !S.player) return;
+    if (S.playTry >= 3) {
+      const st = S.player.getPlayerState?.();
+      if (st !== 1 && st !== 3) notice('재생이 시작되지 않으면 영상을 한 번 눌러 주세요(휴대폰 브라우저는 재생기를 직접 눌러야 할 때가 있습니다).');
+      return;
+    } const st = S.player.getPlayerState?.();
+    if (st === -1 || st === 5 || st === 2) {
+      S.playTry++;
+      if (st !== 2) unblock();
+      S.player.playVideo();
+      setTimeout(retryPlay, 1500);
+    }
+  }
   // 브라우저가 소리 있는 자동 재생을 막으면 재생기가 '시작 전'(-1)에 머물고 탐색·재생 명령을 받지 않는다 → 음소거로 시작(자동 재생 허용 조건)하고 알린다
   function unblock() {
     if (S.muted) return; S.muted = true;
@@ -76,7 +89,10 @@ export function createYouTubeMedia(video, {wrap = video.parentElement, notice = 
   const runner = (id, cb) => (now, meta) => { if (!pending.has(id)) return; pending.delete(id); cb(now, meta); };
   function schedule(id, cb) {
     const run = runner(id, cb);
-    if (S.on || !nativeRVFC) { const h = requestAnimationFrame(now => run(now, {mediaTime: video.currentTime, presentedFrames: ++S.frames, presentationTime: now, expectedDisplayTime: now, width: 1280, height: 720})); pending.set(id, {cb, kind: 'raf', h}); }
+    if (S.on || !nativeRVFC) {
+      const h = requestAnimationFrame(now => run(now, {mediaTime: video.currentTime, presentedFrames: ++S.frames, presentationTime: now, expectedDisplayTime: now, width: 1280, height: 720}));
+      pending.set(id, {cb, kind: 'raf', h});
+    }
     else { const h = nativeRVFC.call(video, run); pending.set(id, {cb, kind: 'rvfc', h}); }
   }
   if (nativeRVFC) {
@@ -90,7 +106,12 @@ export function createYouTubeMedia(video, {wrap = video.parentElement, notice = 
   // ---- 재생기 상태 → video 이벤트 ----
   function onState(e) {
     const st = e.data;   // -1 시작 전, 0 끝, 1 재생, 2 정지, 3 버퍼링, 5 대기
-    if (st === 1 && S.holdPaused) { setTimeout(() => { if (S.holdPaused) S.player.pauseVideo(); }, 250); return; }   // 정지 중 탐색이 재생을 시작시키면(YouTube 동작) 다시 멈춘다. 곧바로 멈추면 처음 재생기가 '시작 전'에 굳는다(점검 실측) → 0.25초 뒤
+    if (st === 1 && S.holdPaused) {
+      setTimeout(() => {
+        if (S.holdPaused) S.player.pauseVideo();
+      }, 250);
+      return;
+    } // 정지 중 탐색이 재생을 시작시키면(YouTube 동작) 다시 멈춘다. 곧바로 멈추면 처음 재생기가 '시작 전'에 굳는다(점검 실측) → 0.25초 뒤
     if (st === 1) { S.ended = false; if (S.paused) { S.paused = false; fire('play'); } fire('playing'); }
     else if (st === 2 || st === 5) { if (!S.paused) { S.paused = true; fire('pause'); } }
     else if (st === 0) { if (!S.paused) { S.paused = true; fire('pause'); } S.ended = true; fire('ended'); }
@@ -137,7 +158,13 @@ export function createYouTubeMedia(video, {wrap = video.parentElement, notice = 
         };
         poll();
       };
-      const onError = e => { const msg = {2: '링크의 영상 ID가 잘못됐습니다.', 5: '이 브라우저에서 재생할 수 없는 영상입니다.', 100: '영상이 없거나 비공개입니다.', 101: '영상 주인이 다른 사이트 재생을 막았습니다.', 150: '영상 주인이 다른 사이트 재생을 막았습니다.'}[e.data] || `YouTube 재생 오류(${e.data})`; const err = Object.assign(Error(msg), {code: e.data}); if (S.ready && onFail) onFail(err); reject(err); };   // 준비 뒤 오류(재생 중)도 부른 쪽이 처리(다시 시도·로컬 파일)
+      const onError = e => {
+        const msg = {2: '링크의 영상 ID가 잘못됐습니다.', 5: '이 브라우저에서 재생할 수 없는 영상입니다.', 100: '영상이 없거나 비공개입니다.', 101: '영상 주인이 다른 사이트 재생을 막았습니다.',
+            150: '영상 주인이 다른 사이트 재생을 막았습니다.'}[e.data] || `YouTube 재생 오류(${e.data})`;
+        const err = Object.assign(Error(msg), {code: e.data});
+        if (S.ready && onFail) onFail(err);
+        reject(err);
+      }; // 준비 뒤 오류(재생 중)도 부른 쪽이 처리(다시 시도·로컬 파일)
       if (S.player) { S.player.cueVideoById({videoId: id, startSeconds: 0}); S._onError = onError; ready(); return; }
       S._onError = onError;
       S.player = new YT.Player(slotEl, {videoId: id, host: PLAYER_HOST, width: '100%', height: '100%',

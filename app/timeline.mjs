@@ -9,12 +9,14 @@ const el = (tag, cls, attrs = {}) => { const e = document.createElement(tag); if
 
 // opts: root, format, get() → {duration, quarter, mode, scenes, frames, ranges, ab, fps}, onSeek(t), onRange(r, {final, keyboard, create}),
 //       onSave(), onClear(), onPlayRange(r), ballTrackEls: [{el, ft}], base
-export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null, noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/', gameEvents = null, canRange = () => true}) {   // canRange: #47 A–B 기능 스위치(꺼지면 막대 끌기로 구간을 만들지 않는다)
+export function createTimeline({root, format, get, onSeek, onRange, onSave, onClear, onPlayRange, onOpenNote = null, onDeleteNote = null, onNoteSpan = null,
+    noteFlag = null, ballTrackEls = [], base = '/app/auto-v5/', gameEvents = null, canRange = () => true}) { // canRange: #47 A–B 기능 스위치(꺼지면 막대 끌기로 구간을 만들지 않는다)
   const coarse = () => matchMedia('(pointer:coarse)').matches;
   const q = s => root.querySelector(s);
   const track = q('.mtl-track'), bar = q('#timeline'), head = q('.mtl-head'), sel = q('.mtl-sel'), hA = q('[data-edge=a]'), hB = q('[data-edge=b]'),
     band = q('.mtl-band'), bubble = q('.mtl-bubble'), events = q('.mtl-events'), records = q('.mtl-records'), lanes = q('.mtl-lanes'), quality = q('.mtl-quality'),
-    axis = q('.mtl-axis'), notesRow = q('.mtl-notes'), noteBand = q('.mtl-cp-band'), zoomBtns = [...root.querySelectorAll('[data-zoom]')], tip = q('.mtl-tip'), mini = q('.mtl-mini'), miniWin = q('.mtl-mini-win'), miniHead = q('.mtl-mini-head');
+    axis = q('.mtl-axis'), notesRow = q('.mtl-notes'), noteBand = q('.mtl-cp-band'), zoomBtns = [...root.querySelectorAll('[data-zoom]')], tip = q('.mtl-tip'),
+        mini = q('.mtl-mini'), miniWin = q('.mtl-mini-win'), miniHead = q('.mtl-mini-head');
   let zoom = 'all', win = {start: 0, end: 0}, drag = null, tipTimer = 0, pop = null, lastKey = '';
   const qualityDocs = new Map();   // 'q|ft' → 불명 구간(불러오는 중 null)
   // #39 경기 이벤트(실험, 기본 꺼짐): gameEvents = {toggle, statusEl, names(), dev}
@@ -59,7 +61,20 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   function tick() {
     const s = get(), d = s.duration;
     if (!(d > 0)) return;
-    if (!drag && zoomLen()) { const nw = followWindow(win, s.time, d, zoomLen()); if (nw.start !== win.start) { win = nw; renderEvents(s); renderRecords(s); renderLanes(s); renderNotes(s); renderQuality(s); renderGameEvents(s); renderAxis(); renderAb(s); } }
+    if (!drag && zoomLen()) {
+      const nw = followWindow(win, s.time, d, zoomLen());
+      if (nw.start !== win.start) {
+        win = nw;
+        renderEvents(s);
+        renderRecords(s);
+        renderLanes(s);
+        renderNotes(s);
+        renderQuality(s);
+        renderGameEvents(s);
+        renderAxis();
+        renderAb(s);
+      }
+    }
     const x = X(s.time);
     head.style.left = x + 'px'; head.hidden = s.time < win.start - 1e-6 || s.time > win.end + 1e-6;
     bar.setAttribute('aria-valuenow', String(+s.time.toFixed(2)));
@@ -69,14 +84,23 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     for (const p of events.querySelectorAll('.mtl-pin')) p.classList.toggle('near', p._items.some(it => Math.abs(it.time - s.time) <= 0.5));
     // #26: 지금 보이는 지시의 표시 구간을 메인 막대 위에 테두리 띠로(390은 이것이 지시 띠를 대신한다)
     if (noteBand) { const n = (s.notes || []).find(x => s.time >= x.t0 - 1e-6 && s.time <= x.t1 + 1e-6); noteBand.hidden = !n || !(d > 0) || n.t1 < win.start || n.t0 > win.end;
-      if (!noteBand.hidden) { const x0 = X(Math.max(n.t0, win.start)), x1 = X(Math.min(n.t1, win.end)); noteBand.style.left = x0 + 'px'; noteBand.style.width = Math.max(6, x1 - x0) + 'px'; } }   // 전체 보기에서 5초는 1px 남짓이라 최소 6px
+        if (!noteBand.hidden) {
+          const x0 = X(Math.max(n.t0, win.start)), x1 = X(Math.min(n.t1, win.end));
+          noteBand.style.left = x0 + 'px';
+          noteBand.style.width = Math.max(6, x1 - x0) + 'px';
+        }
+      } // 전체 보기에서 5초는 1px 남짓이라 최소 6px
   }
 
   function renderEvents(s) {
     const focused = document.activeElement?.closest?.('.mtl-events') ? document.activeElement.dataset.key : null;
     events.replaceChildren();
     if (!(s.duration > 0)) return;
-    if (!s.scenes.length && !(s.ranges || []).length && !(narrow() && (s.notes || []).length)) { events.append(el('span', 'mtl-empty', {})); events.lastChild.textContent = '장면을 저장하면 여기에 표시됩니다'; return; }
+    if (!s.scenes.length && !(s.ranges || []).length && !(narrow() && (s.notes || []).length)) {
+      events.append(el('span', 'mtl-empty', {}));
+      events.lastChild.textContent = '장면을 저장하면 여기에 표시됩니다';
+      return;
+    }
     const hit = coarse() ? 44 : 16, groups = clusterPins(s.scenes, win, width(), coarse() ? 52 : 16);
     groups.forEach((g, i) => {
       const many = g.items.length > 1, first = g.items[0];
@@ -113,7 +137,16 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   function openPop(anchor, items) {
     closePop();
     pop = el('div', 'mtl-pop', {role: 'dialog', 'aria-label': '묶인 장면'});
-    for (const it of items) { const b = el('button', '', {type: 'button'}); b.textContent = `${format(it.time)} · ${tagLetter(it.tag)} ${it.title}`; b.onclick = () => { closePop(); onSeek(it.time); showTip(`${format(it.time)} · ${it.tag} · ${it.title}`); }; pop.append(b); }
+    for (const it of items) {
+      const b = el('button', '', {type: 'button'});
+      b.textContent = `${format(it.time)} · ${tagLetter(it.tag)} ${it.title}`;
+      b.onclick = () => {
+        closePop();
+        onSeek(it.time);
+        showTip(`${format(it.time)} · ${it.tag} · ${it.title}`);
+      };
+      pop.append(b);
+    }
     pop.style.left = Math.max(0, Math.min(width() - 220, parseFloat(anchor.style.left))) + pad() + 'px';
     root.append(pop); pop.querySelector('button')?.focus();
     pop.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); closePop(); anchor.focus(); } });
@@ -146,7 +179,13 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     for (const it of lay.placed) {
       const n = it.n, flag = noteFlag?.(n) || null, b = cpButton(n, flag);
       b.style.left = (X(n.t0) - hw / 2) + 'px'; b.style.setProperty('--lane', it.lane);
-      if (host === notesRow) { const band = el('span', 'mtl-cp-span', {'aria-hidden': 'true'}); band.style.left = X(Math.max(n.t0, win.start)) + 'px'; band.style.width = Math.max(2, X(Math.min(n.t1, win.end)) - X(Math.max(n.t0, win.start))) + 'px'; band.style.setProperty('--lane', it.lane); host.append(band); }
+      if (host === notesRow) {
+        const band = el('span', 'mtl-cp-span', {'aria-hidden': 'true'});
+        band.style.left = X(Math.max(n.t0, win.start)) + 'px';
+        band.style.width = Math.max(2, X(Math.min(n.t1, win.end)) - X(Math.max(n.t0, win.start))) + 'px';
+        band.style.setProperty('--lane', it.lane);
+        host.append(band);
+      }
       host.append(b);
     }
     if (lay.overflow.length && host === notesRow) { const m = el('span', 'mtl-more'); m.textContent = '+' + lay.overflow.length; m.title = `줄에 다 못 그린 지시 ${lay.overflow.length}개`; notesRow.append(m); }
@@ -157,8 +196,20 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   for (const host of [events, notesRow].filter(Boolean)) host.addEventListener('keydown', e => {
     const p = e.target.closest('.mtl-cp'); if (!p) return;
     const cps = [...host.querySelectorAll('.mtl-cp')], i = cps.indexOf(p), n = p._note;
-    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.shiftKey) { e.preventDefault(); e.stopPropagation(); onNoteSpan?.(n, Math.round((n.t1 + (e.key === 'ArrowRight' ? 0.5 : -0.5)) * 100) / 100); }
-    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); const m = cps[Math.max(0, Math.min(cps.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))]; for (const x of cps) x.tabIndex = -1; m.tabIndex = 0; lastNote = m.dataset.id; m.focus(); }
+    if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.shiftKey) {
+      e.preventDefault();
+      e.stopPropagation();
+      onNoteSpan?.(n, Math.round((n.t1 + (e.key === 'ArrowRight' ? 0.5 : -0.5)) * 100) / 100);
+    }
+    else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      const m = cps[Math.max(0, Math.min(cps.length - 1, i + (e.key === 'ArrowRight' ? 1 : -1)))];
+      for (const x of cps) x.tabIndex = -1;
+      m.tabIndex = 0;
+      lastNote = m.dataset.id;
+      m.focus();
+    }
     else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); p.click(); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); e.stopPropagation(); onDeleteNote?.(n); }
   }, true);
@@ -167,7 +218,15 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     records.replaceChildren();
     if (!(s.duration > 0)) return;
     let last = -9;
-    for (const f of s.frames) { if (f.time < win.start || f.time > win.end) continue; const x = X(f.time); if (x - last < 2) continue; last = x; const i = el('i'); i.style.left = x + 'px'; records.append(i); }
+    for (const f of s.frames) {
+      if (f.time < win.start || f.time > win.end) continue;
+      const x = X(f.time);
+      if (x - last < 2) continue;
+      last = x;
+      const i = el('i');
+      i.style.left = x + 'px';
+      records.append(i);
+    }
   }
 
   function renderLanes(s) {
@@ -196,7 +255,13 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
       b.onclick = () => onPlayRange(r);
       lanes.append(b);
     }
-    if (lay.overflow.length) { const m = el('span', 'mtl-more'); m.style.top = `calc(${lay.lanes - 1} * var(--laneh))`; m.textContent = '+' + lay.overflow.length; m.title = `줄에 다 못 그린 구간 ${lay.overflow.length}개 · 아래 '저장한 구간' 목록에서 보세요`; lanes.append(m); }
+    if (lay.overflow.length) {
+      const m = el('span', 'mtl-more');
+      m.style.top = `calc(${lay.lanes - 1} * var(--laneh))`;
+      m.textContent = '+' + lay.overflow.length;
+      m.title = `줄에 다 못 그린 구간 ${lay.overflow.length}개 · 아래 '저장한 구간' 목록에서 보세요`;
+      lanes.append(m);
+    }
   }
 
   function ballTrackOn() { return ballTrackEls.find(b => b.el?.checked); }
@@ -301,7 +366,12 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
     if (B && B[1] > w + P) { const k = B[1] - w - P; B = [B[0] - k, B[1] - k]; if (A && A[1] > B[0]) A = [B[0] - hw, B[0]]; }
     if (A && A[0] < -P) { const k = -P - A[0]; A = [A[0] + k, A[1] + k]; if (B && B[0] < A[1]) B = [A[1], A[1] + hw]; }
     // 창 밖 끝은 막대 끝에 붙여 보이되 흐리게
-    const place = (h, box, t) => { h.style.left = box[0] + 'px'; h.style.width = hw + 'px'; h.classList.toggle('outside', t < win.start || t > win.end); h.style.setProperty('--mark', (timeToX(t, win, w) - box[0]) + 'px'); };
+    const place = (h, box, t) => {
+      h.style.left = box[0] + 'px';
+      h.style.width = hw + 'px';
+      h.classList.toggle('outside', t < win.start || t > win.end);
+      h.style.setProperty('--mark', (timeToX(t, win, w) - box[0]) + 'px');
+    };
     if (A) { place(hA, A, ab.a); hA.setAttribute('aria-valuenow', String(ab.a)); hA.setAttribute('aria-valuetext', format(ab.a)); }
     if (B) { place(hB, B, ab.b); hB.setAttribute('aria-valuenow', String(ab.b)); hB.setAttribute('aria-valuetext', format(ab.b)); }
     for (const h of [hA, hB]) { h.setAttribute('aria-valuemin', '0'); h.setAttribute('aria-valuemax', String(+(d || 0).toFixed(2))); }
@@ -375,7 +445,11 @@ export function createTimeline({root, format, get, onSeek, onRange, onSave, onCl
   for (const h of [hA, hB]) h.addEventListener('keydown', e => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
     e.preventDefault(); const s = get(), ab = s.ab, edge = h.dataset.edge;
-    if (ab.a !== null && ab.b !== null) { const r = moveEdge(ab, edge, ab[edge] + step(e), s.duration); onRange({a: r.a, b: r.b, on: ab.on}, {final: true, keyboard: true}); if (r.edge !== edge) (r.edge === 'a' ? hA : hB).focus(); }
+    if (ab.a !== null && ab.b !== null) {
+      const r = moveEdge(ab, edge, ab[edge] + step(e), s.duration);
+      onRange({a: r.a, b: r.b, on: ab.on}, {final: true, keyboard: true});
+      if (r.edge !== edge) (r.edge === 'a' ? hA : hB).focus();
+    }
     else onRange({...ab, [edge]: Math.max(0, Math.min(s.duration, Math.round((ab[edge] + step(e)) * 100) / 100))}, {final: true, keyboard: true});
   });
   band.addEventListener('keydown', e => {
