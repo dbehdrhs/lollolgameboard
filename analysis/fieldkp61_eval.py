@@ -92,6 +92,14 @@ def quad_ok(Hm, box=(-40, 135, -80, 80)):
     return bool(np.isfinite(g).all() and inside.all() and cv2.isContourConvex(g.reshape(-1, 1, 2)))
 
 
+GRID = np.float32([[x, y] for y in (420, 560, 700) for x in (160, 640, 1120)])
+JUMP_M = 5.0   # 3판 거르기: 0.2초당 격자 점 최대 이동(정답 오프라인 3Q 99.04% 통과)
+
+
+def grid_ground(Hm):
+    return cv2.perspectiveTransform(GRID.reshape(-1, 1, 2), np.linalg.inv(Hm)).reshape(-1, 2)
+
+
 def probe_ground(Hm, p=(640, 600)):
     h = np.linalg.inv(Hm) @ np.array([p[0], p[1], 1.0])
     return h[:2] / h[2]
@@ -113,7 +121,7 @@ def main():
     persons = {f['index']: [c['bbox_px'] for c in f['modes']['full']['candidates'] if c['raw_class'] == 'person' and c['score'] >= .5]
                for f in load_chunks(ROOT / f'analysis/work/full/q{Q}/persons')}
     cap = video(Q)
-    per, prev2 = [], None
+    per, prev2, prevF = [], None, None
     for k in range(0, len(rows), 16):
         batch = rows[k:k + 16]
         imgs = [cv2.imdecode(np.fromfile(str(D / 'img' / f"q{r['q']}-{r['i']}.jpg"), np.uint8), cv2.IMREAD_COLOR) for r in batch]
@@ -133,6 +141,13 @@ def main():
             rec['ok2'] = bool(ok2)
             if ok2:
                 prev2 = (i, H2)
+            # 3판 거르기(인과): 0.4초 안 직전 '새 값'과 견줘 격자 점이 0.2초당 5 m 넘게 뛰면 버리고 직전 값을 유지(보정 불확실)
+            fresh = ok2
+            if ok2 and prevF and i - prevF[0] <= 10:
+                fresh = float(np.max(np.linalg.norm(grid_ground(H2) - grid_ground(prevF[1]), axis=1))) <= JUMP_M * (i - prevF[0]) / 5
+            rec['fresh'], rec['held'] = bool(fresh), bool(ok2 and not fresh)
+            if fresh:
+                prevF = (i, H2)
             if ok2 and Hm is None:   # S2로 성공한 프레임도 발·선 차이를 잰다
                 Hm = H2
             fr = of.get(i)
@@ -164,8 +179,10 @@ def main():
         sel = [p for p in judged if lo <= p['i'] < hi]
         fm = [d for p in sel for d in p.get('feet', [])]
         fm2 = [d for p in sel if p['ok2'] for d in p.get('feet', [])]
+        fm3 = [d for p in sel if p['fresh'] for d in p.get('feet', [])]
         minutes.append({'min': mi, 'frames': len(sel), 'ok': round(sum(p['ok'] for p in sel) / len(sel), 3) if sel else None,
                         'ok2': round(sum(p['ok2'] for p in sel) / len(sel), 3) if sel else None, 'foot_m_s2': q(fm2, 50),
+                        'fresh': round(sum(p['fresh'] for p in sel) / len(sel), 3) if sel else None, 'foot_m_v3': q(fm3, 50),
                         'foot_m': q(fm, 50), 'line_px': q([p['line'] for p in sel if p.get('line') is not None], 50)})
     sus = [p for p in per if 'W_offline' in p]
     res = {'quarter': Q, 'run': RUN, 'stride': stride, 'corner_y_max': CORNER_Y, 'epoch': ck['epoch'], 'val_loss': ck['val_loss'], 'frames': len(per), 'judged': len(judged),
@@ -173,6 +190,11 @@ def main():
            'K2_success': round(sum(p['ok'] for p in judged) / len(judged), 4) if judged else None,
            'S2_success': round(sum(p['ok2'] for p in judged) / len(judged), 4) if judged else None,
            'S2_foot_m_median': q([d for p in judged if p['ok2'] for d in p.get('feet', [])], 50),
+           'v3_K2_fresh': round(sum(p['fresh'] for p in judged) / len(judged), 4) if judged else None,
+           'v3_held': round(sum(p['held'] for p in judged) / len(judged), 4) if judged else None,
+           'v3_K1_foot_m_median': q([d for p in judged if p['fresh'] for d in p.get('feet', [])], 50),
+           'v3_K4_over3m': round(sum(1 for p in judged if p['fresh'] and p.get('feet') and float(np.median(p['feet'])) > 3) / max(1, sum(1 for p in judged if p['fresh'] and p.get('feet'))), 4),
+           'S2_over3m': round(sum(1 for p in judged if p['ok2'] and p.get('feet') and float(np.median(p['feet'])) > 3) / max(1, sum(1 for p in judged if p['ok2'] and p.get('feet'))), 4),
            'line_px_median': q(lines, 50), 'line_px_p90': q(lines, 90), 'seen_median': q([p['seen'] for p in judged], 50),
            'per_minute_620_1220': minutes,
            'sus_frames': len([p for p in per if p['sus']]), 'sus_W_model_median': q([p['W_model'] for p in sus if p['W_model'] is not None], 50),

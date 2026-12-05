@@ -56,10 +56,10 @@ class KPNet(nn.Module):
         return self.head(d2)
 
 
-def rows(split):
+def rows(split, prefix='labels'):
     out = []
     for q in (1, 2, 3, 4):
-        p = D / f'labels-q{q}.json'
+        p = D / f'{prefix}-q{q}.json'
         if p.exists():
             out += [r for r in json.loads(p.read_text(encoding='utf-8'))['rows'] if r['split'] == split]
     return out
@@ -77,8 +77,8 @@ def heatmaps(kp, s=S):
 
 
 class DS(torch.utils.data.Dataset):
-    def __init__(self, rs, aug, s=S):
-        self.rs, self.aug, self.s = rs, aug, s
+    def __init__(self, rs, aug, s=S, aug3=False):
+        self.rs, self.aug, self.s, self.aug3 = rs, aug, s, aug3
 
     def __len__(self):
         return len(self.rs)
@@ -88,7 +88,7 @@ class DS(torch.utils.data.Dataset):
         img = cv2.imdecode(np.fromfile(str(D / 'img' / f"q{r['q']}-{r['i']}.jpg"), np.uint8), cv2.IMREAD_COLOR)   # 한글 경로(imread 불가)
         kp = np.array(r['kp'], np.float32)
         if self.aug:   # 0.2절 증강: 크기 0.9–1.1, 이동 ±5%, 밝기·대비·채도 ±20%
-            s = random.uniform(0.9, 1.1)
+            s = random.uniform(0.8, 1.25) if self.aug3 else random.uniform(0.9, 1.1)   # 3판: 확대·축소 넓힘
             tx, ty = random.uniform(-.05, .05) * W, random.uniform(-.05, .05) * H
             M = np.array([[s, 0, (1 - s) * W / 2 + tx], [0, s, (1 - s) * H / 2 + ty]], np.float32)
             img = cv2.warpAffine(img, M, (W, H), borderMode=cv2.BORDER_CONSTANT)
@@ -98,6 +98,8 @@ class DS(torch.utils.data.Dataset):
             hsv[..., 1] *= random.uniform(.8, 1.2)
             img = cv2.cvtColor(np.clip(hsv, 0, 255).astype(np.uint8), cv2.COLOR_HSV2BGR).astype(np.float32)
             img = np.clip((img - 128) * random.uniform(.8, 1.2) + 128 * random.uniform(.8, 1.2), 0, 255)
+            if self.aug3 and random.random() < 0.3:   # 3판: 흐림(움직임·초점)
+                img = cv2.GaussianBlur(img, (0, 0), random.uniform(0.5, 1.5))
         x = torch.from_numpy(np.ascontiguousarray(img[..., ::-1].transpose(2, 0, 1)).astype(np.float32) / 255.)
         return x, torch.from_numpy(heatmaps(kp, self.s))
 
@@ -113,10 +115,12 @@ def main():
     ap.add_argument('--limit', type=int, default=0)
     ap.add_argument('--stride', type=int, default=4, choices=(2, 4))
     ap.add_argument('--run', default='run')
+    ap.add_argument('--labels', default='labels', help='3판: labels3')
+    ap.add_argument('--aug3', action='store_true')
     a = ap.parse_args()
     random.seed(61)
     torch.manual_seed(61)
-    tr, va = rows('train'), rows('val')
+    tr, va = rows('train', a.labels), rows('val', a.labels)
     if a.limit:
         tr, va = tr[:a.limit], va[:max(16, a.limit // 5)]
     gpu_lock()
@@ -124,7 +128,7 @@ def main():
     net = KPNet(stride=a.stride).to(dev)
     opt = torch.optim.AdamW(net.parameters(), lr=1e-3, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, a.epochs)
-    dl = torch.utils.data.DataLoader(DS(tr, True, a.stride), batch_size=16, shuffle=True, num_workers=0, drop_last=True)
+    dl = torch.utils.data.DataLoader(DS(tr, True, a.stride, a.aug3), batch_size=16, shuffle=True, num_workers=0, drop_last=True)
     dv = torch.utils.data.DataLoader(DS(va, False, a.stride), batch_size=16, shuffle=False, num_workers=0)
     out = D / a.run
     out.mkdir(parents=True, exist_ok=True)
