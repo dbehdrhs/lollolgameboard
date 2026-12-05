@@ -113,8 +113,8 @@ class KPNet5(nn.Module):
 
 
 def load_net(ck, dev='cpu'):
-    """best.pt → 모델(1–3판 KPNet, 5판 KPNet5)"""
-    net = KPNet5(stride=ck['stride']) if ck.get('arch') == 'r18' else KPNet(stride=ck.get('stride', 4))
+    """best.pt → 모델(1–3판 KPNet, 5판 KPNet5, 6판 선 분할 KPNet5 k=1)"""
+    net = KPNet5(k=ck.get('k', K), stride=ck['stride']) if ck.get('arch') == 'r18' else KPNet(stride=ck.get('stride', 4))
     net.load_state_dict(ck['state'])
     return net.to(dev).eval()
 
