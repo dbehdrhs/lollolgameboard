@@ -370,7 +370,9 @@ def verify_cmd():
         for y in range(0, 720, 90):
             cv2.line(img, (0, y), (1279, y), (255, 255, 255), 1)
         name = f'{n + 1:02d}-q{q}-f{k}.jpg'
-        cv2.imwrite(str(d / name), img)
+        ok, buf = cv2.imencode('.jpg', img)   # 한글 경로라 imwrite가 조용히 실패한다
+        assert ok
+        buf.tofile(str(d / name))
         index.append({'file': name, 'q': q, 'frame': k, 'sec': k // FPS, 'secs': r['secs'], 'anchor_old': r['anchor_old'], 'res': r['res'], 'white_px': r['white_px']})
     (d / 'index.json').write_text(json.dumps({'note': 'green = new anchor camera, red = original mapping; white grid 160 px × 90 px. Not committed.', 'items': index}, ensure_ascii=False, indent=1), encoding='utf-8')
     print('verify', len(index), d)
