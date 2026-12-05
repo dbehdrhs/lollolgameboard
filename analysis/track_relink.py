@@ -5,6 +5,7 @@
   python3 -m analysis.track_relink sim      → K1–K3 인공 끊기 S·D (1판)
   python3 -m analysis.track_relink sim2     → 2판: 정답 정리한 인공 끊기 1,600회 (문서 3절)
   python3 -m analysis.track_relink sample   → K6 사람 확인용 40쌍
+  python3 -m analysis.track_relink export3|eval3|sim3 → 3판 규칙(문서 6절)
 """
 import json
 import math
@@ -21,7 +22,7 @@ MAX_GAP = int(3.0 * FPS)
 VEL_WIN = int(1.0 * FPS)
 VMAX = 7.0
 PRED_S = 1.0
-R0, RV = 1.5, 2.0
+R0 = 1.5
 H_RATIO = (0.67, 1.5)
 TEAM_CONF = 0.6
 TEAMS = ('team1', 'team2', 'gk', 'other')
@@ -30,6 +31,12 @@ SIM_N = 200
 SIM_GAP = (0.2, 3.0)
 SIM_IOU = 0.1
 SIM_MIN_SAMPLES = 5
+# 판마다 다른 값(문서 0.2절·6절). 1판은 그대로 둔다
+RULES = {1: {'rv': 2.0, 'long_margin': (2.0, 2.0), 'need_team': False},
+         3: {'rv': 1.0, 'long_margin': (3.0, 3.0), 'need_team': True},
+         # 참고(판정 밖, 3판 결과를 본 뒤 만듦, 문서 7.3): 팀 없는 쌍도 애매함 경쟁자로는 남기고 잇지만 않는다
+         '3c': {'rv': 1.0, 'long_margin': (3.0, 3.0), 'need_team': True, 'team_competes': True}}
+LONG_GAP_S = 1.0
 
 
 def prep(t, cols):
@@ -57,12 +64,14 @@ def prep(t, cols):
             'team': team, 'number': t.get('number')}
 
 
-def compatible(a, b):
+def compatible(a, b, v=1, need_team=None):
     """a가 끝나고 b가 시작하는 쌍: 시간·팀·번호·상자. 맞으면 (거리, 허용 반경, 공백 초)."""
     gap = b['first'] - a['last']
     if gap <= 0 or gap > MAX_GAP:
         return None
     if a['team'] and b['team'] and a['team'] != b['team']:
+        return None
+    if (RULES[v]['need_team'] if need_team is None else need_team) and not a['team'] and not b['team']:
         return None
     if a['number'] is not None and b['number'] is not None and a['number'] != b['number']:
         return None
@@ -71,16 +80,17 @@ def compatible(a, b):
     dt = (b['g0'][0] - a['g1'][0]) / FPS
     k = min(max(dt, 0.0), PRED_S)
     px, py = a['g1'][1] + a['v'][0] * k, a['g1'][2] + a['v'][1] * k
-    return math.dist((px, py), b['g0'][1:]), R0 + RV * max(dt, 0.0), gap / FPS
+    return math.dist((px, py), b['g0'][1:]), R0 + RULES[v]['rv'] * max(dt, 0.0), gap / FPS
 
 
-def clear(d, others):
-    """다음 후보가 max(2d, d + 2 m)보다 가까우면 애매하다."""
-    return all(o >= max(2 * d, d + 2.0) for o in others)
+def clear(d, others, gap_s=0.0, v=1):
+    """다음 후보가 max(2d, d + 2 m)보다 가까우면 애매하다. 3판은 공백 > 1초면 max(3d, d + 3 m)."""
+    k, m = RULES[v]['long_margin'] if gap_s > LONG_GAP_S else (2.0, 2.0)
+    return all(o >= max(k * d, d + m) for o in others)
 
 
-def relink(tracks):
-    """tracks: prep 결과 목록 → 이은 쌍 목록."""
+def relink(tracks, v=1):
+    """tracks: prep 결과 목록 → 이은 쌍 목록. v: 규칙 판(RULES)."""
     by_first = sorted(tracks, key=lambda x: x['first'])
     firsts = [x['first'] for x in by_first]
     succ, pred = {}, {}
@@ -89,19 +99,22 @@ def relink(tracks):
         i = bisect.bisect_right(firsts, a['last'])
         while i < len(by_first) and by_first[i]['first'] - a['last'] <= MAX_GAP:
             b = by_first[i]
-            c = compatible(a, b)
+            c, blocked = compatible(a, b, v), False
+            if c is None and RULES[v].get('team_competes'):
+                c = compatible(a, b, v, need_team=False)
+                blocked = c is not None
             if c:
-                succ.setdefault(a['key'], []).append((c[0], b['key'], c))
-                pred.setdefault(b['key'], []).append((c[0], a['key'], c))
+                succ.setdefault(a['key'], []).append((c[0], b['key'], c, blocked))
+                pred.setdefault(b['key'], []).append((c[0], a['key'], c, blocked))
             i += 1
     links = []
     for ak, cands in succ.items():
-        cands.sort()
-        d, bk, (dist, r, gap) = cands[0]
-        if d > r or not clear(d, [x[0] for x in cands[1:]]):
+        cands.sort(key=lambda x: (x[0], x[1]))
+        d, bk, (dist, r, gap), blocked = cands[0]
+        if blocked or d > r or not clear(d, [x[0] for x in cands[1:]], gap, v):
             continue
-        back = sorted(pred[bk])
-        if back[0][1] != ak or not clear(d, [x[0] for x in back[1:]]):
+        back = sorted(pred[bk], key=lambda x: (x[0], x[1]))
+        if back[0][1] != ak or not clear(d, [x[0] for x in back[1:]], gap, v):
             continue
         links.append({'from': ak, 'to': bk, 'gap_s': round(gap, 2), 'd_m': round(d, 2), 'r_m': round(r, 2),
                       'next_from_m': round(cands[1][0], 2) if len(cands) > 1 else None,
@@ -126,15 +139,16 @@ def load(q):
     return p, [x for x in (prep(t, p['columns']) for t in p['tracks']) if x]
 
 
-def export():
+def export(v=1):
     OUT.mkdir(parents=True, exist_ok=True)
+    name = 'links' if v == 1 else f'links{v}'
     for q in (1, 2, 3, 4):
         p, tr = load(q)
-        links = relink(tr)
+        links = relink(tr, v)
         doc = {'schema': 'lollolfc-relink/1', 'quarter': q, 'issue': 'GitHub #53',
-               'note': 'EXPERIMENT: links between player tracks of players-q{q}.json (rule: docs/research/track-relink-53.md section 0). Original keys unchanged; group = first key of the chain.'.format(q=q),
+               'rule_version': v, 'note': 'EXPERIMENT: links between player tracks of players-q{q}.json (rule: docs/research/track-relink-53.md section {sec}). Original keys unchanged; group = first key of the chain.'.format(q=q, sec={1: 0, 3: 6, '3c': 7}[v]),
                'links': links, 'groups': {k: g for k, g in groups([t['key'] for t in p['tracks']], links).items() if k != g}}
-        (OUT / f'links-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding='utf-8')
+        (OUT / f'{name}-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding='utf-8')
         print(q, 'tracks', len(p['tracks']), 'links', len(links))
 
 
@@ -157,11 +171,12 @@ def track_metrics(tracks, grp, skip):
     return {'tracks': len(keep), 'survive_8s': round(surv / len(keep), 4) if keep else None, 'number_clashes': clashes, 'groups_with_two_numbers': multi}
 
 
-def evaluate():
+def evaluate(v=1):
+    links_name = 'links' if v == 1 else f'links{v}'
     res = {}
     for q in (1, 2, 3, 4):
         p = load_json(AUTO / f'players-q{q}.json')
-        doc = load_json(OUT / f'links-q{q}.json')
+        doc = load_json(OUT / f'{links_name}-q{q}.json')
         grp = doc['groups']
         res[q] = {}
         for name, hold in (('all', False), ('excl_holdout', True)):
@@ -169,7 +184,7 @@ def evaluate():
             res[q][name] = {'before': track_metrics(p['tracks'], {}, skip), 'after': track_metrics(p['tracks'], grp, skip)}
         res[q]['links'] = len(doc['links'])
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / 'eval.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    (OUT / ('eval.json' if v == 1 else f'eval{v}.json')).write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
     for q, r in res.items():
         a = r['all']
         print(q, 'links', r['links'], 'survive', a['before']['survive_8s'], '→', a['after']['survive_8s'],
@@ -247,7 +262,7 @@ def jumps(t, cols, f0):
     return False
 
 
-def trial(t, cols, base, cut, rest):
+def trial(t, cols, base, cut, rest, v=1):
     """t를 끊는 점 cut(표본 번호)까지 T1, rest(표본 목록)를 T2로 나눠 S·D 결과를 낸다."""
     fi = cols.index('frame')
     s = t['s']
@@ -259,7 +274,7 @@ def trial(t, cols, base, cut, rest):
     out = {}
     for mode in ('S', 'D'):
         tr = [x for x in (prep(x, cols) for x in near + ([t1, t2] if mode == 'S' else [t1])) if x]
-        links = relink(tr)
+        links = relink(tr, v)
         a_out = [l['to'] for l in links if l['from'] == t1['key']]
         b_in = [l['from'] for l in links if l['to'] == t2['key']]
         if mode == 'S':
@@ -328,6 +343,82 @@ def sim2():
     print(json.dumps(res, ensure_ascii=False))
 
 
+SIM3_SEED = 5303
+SIM3_G = (1, 15)   # 공백 G = 5 × (1–15) 프레임
+
+
+def sim3():
+    """3판(문서 6.1): 프레임 기준 공백 인공 끊기 1,600회. 3판 규칙으로 판정, 같은 표본에 1판 규칙은 참고."""
+    rng = random.Random(SIM3_SEED)
+    data, pool = {}, []
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        cols = p['columns']
+        fi = cols.index('frame')
+        skip = excluded_frames(q, True)
+        data[q] = (cols, {t['key']: t for t in p['tracks']})
+        pool += [(q, t) for t in p['tracks'] if t['end'] - t['start'] >= SURVIVE_FRAMES and len(t['s']) >= 2 * SIM_MIN_SAMPLES + 15
+                 and not any(skip(r[fi]) for r in t['s'])]
+    trials, cleaned, redrawn = [], 0, 0
+    while len(trials) < SIM2_N:
+        q, t = rng.choice(pool)
+        cols, base = data[q]
+        fi, ii = cols.index('frame'), cols.index('max_iou_with_other_person')
+        s = t['s']
+        idx = range(SIM_MIN_SAMPLES - 1, len(s) - SIM_MIN_SAMPLES - 15)
+        occl = [i for i in idx if s[i][ii] > SIM_IOU]
+        cut = rng.choice(occl or list(idx))
+        g = 5 * rng.randint(*SIM3_G)
+        f0 = s[cut][fi]
+        j = next((i for i, r in enumerate(s) if r[fi] == f0 + g), None)
+        if j is None:
+            redrawn += 1
+            continue
+        if jumps(t, cols, f0):
+            cleaned += 1
+            continue
+        rest = s[j:]
+        r3 = trial(t, cols, base, cut, rest, 3)
+        r1 = trial(t, cols, base, cut, rest, 1)
+        trials.append({'q': q, 'key': t['key'], 'cut': f0, 'gap_frames': g, 'occluded': bool(occl), **r3,
+                       'v1': {'S': r1['S'], 'D': r1['D']}})
+    n = len(trials)
+
+    def tally(get):
+        return {'S': {k: sum(1 for x in trials if get(x)['S'] == k) for k in ('right', 'wrong', 'missed')},
+                'D': {k: sum(1 for x in trials if get(x)['D'] == k) for k in ('wrong', 'none')}}
+    t3, t1 = tally(lambda x: x), tally(lambda x: x['v1'])
+    res = {'seed': SIM3_SEED, 'pool_tracks': len(pool), 'trials': n, 'redrawn_missing_sample': redrawn, 'excluded_by_clean': cleaned,
+           'distinct_tracks': len({(x['q'], x['key']) for x in trials}),
+           'per_q': {q: {'n': sum(1 for x in trials if x['q'] == q), 'S_wrong': sum(1 for x in trials if x['q'] == q and x['S'] == 'wrong')} for q in (1, 2, 3, 4)},
+           'v3': t3, 'K1_S_wrong': round(t3['S']['wrong'] / n, 4), 'K1_wilson95': wilson(t3['S']['wrong'], n),
+           'K2_D_wrong': round(t3['D']['wrong'] / n, 4), 'K2_wilson95': wilson(t3['D']['wrong'], n), 'K3_S_right': round(t3['S']['right'] / n, 4),
+           'v1_same_trials': t1, 'v1_S_wrong': round(t1['S']['wrong'] / n, 4), 'v1_D_wrong': round(t1['D']['wrong'] / n, 4), 'v1_S_right': round(t1['S']['right'] / n, 4)}
+    (OUT / 'sim3.json').write_text(json.dumps({**res, 'trial_list': trials}, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False))
+
+
+def sim3c():
+    """참고(판정 밖): sim3.json의 같은 1,600회를 규칙 '3c'로 다시 돌린다."""
+    d = load_json(OUT / 'sim3.json')
+    data = {q: (lambda p: (p['columns'], {t['key']: t for t in p['tracks']}))(load_json(AUTO / f'players-q{q}.json')) for q in (1, 2, 3, 4)}
+    tally = {'S': {'right': 0, 'wrong': 0, 'missed': 0}, 'D': {'wrong': 0, 'none': 0}}
+    for x in d['trial_list']:
+        cols, base = data[x['q']]
+        t, fi = base[x['key']], cols.index('frame')
+        s = t['s']
+        cut = next(i for i, r in enumerate(s) if r[fi] == x['cut'])
+        j = next(i for i, r in enumerate(s) if r[fi] == x['cut'] + x['gap_frames'])
+        r = trial(t, cols, base, cut, s[j:], '3c')
+        tally['S'][r['S']] += 1
+        tally['D'][r['D']] += 1
+    n = len(d['trial_list'])
+    res = {'rule': '3c', 'trials': n, 'tally': tally, 'S_wrong': round(tally['S']['wrong'] / n, 4), 'S_wrong_wilson95': wilson(tally['S']['wrong'], n),
+           'D_wrong': round(tally['D']['wrong'] / n, 4), 'S_right': round(tally['S']['right'] / n, 4)}
+    (OUT / 'sim3c.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False))
+
+
 def sample():
     """K6: 홀드아웃·보호 구간 밖 이은 쌍에서 무작위 40개."""
     rng = random.Random(SEED)
@@ -352,4 +443,6 @@ def sample():
 
 
 if __name__ == '__main__':
-    {'export': export, 'eval': evaluate, 'sim': sim, 'sim2': sim2, 'sample': sample}[sys.argv[1]]()
+    {'export': export, 'eval': evaluate, 'sim': sim, 'sim2': sim2, 'sample': sample,
+     'export3': lambda: export(3), 'eval3': lambda: evaluate(3), 'sim3': sim3,
+     'export3c': lambda: export('3c'), 'eval3c': lambda: evaluate('3c'), 'sim3c': sim3c}[sys.argv[1]]()

@@ -34,6 +34,21 @@ class RelinkTests(unittest.TestCase):
         links = [{'from': 'a', 'to': 'b'}, {'from': 'b', 'to': 'c'}]
         self.assertEqual(R.groups(['a', 'b', 'c', 'd'], links), {'a': 'a', 'b': 'a', 'c': 'a', 'd': 'd'})
 
+    def test_v3_needs_team_and_tighter_radius(self):
+        a, b = track('a', 0, 100, 0, 2, team='unknown', conf=None), track('b', 125, 200, 10, 2, team='unknown', conf=None)
+        self.assertEqual(len(R.relink([a, b], 1)), 1)
+        self.assertEqual(R.relink([a, b], 3), [])                                       # 둘 다 확신 팀 없음
+        self.assertEqual(len(R.relink([track('a', 0, 100, 0, 2), b], 3)), 1)           # 한쪽만 확신이면 잇는다
+        far = track('b', 125, 200, 13, 2)                                               # 1초 공백, 예측과 3 m
+        self.assertEqual(len(R.relink([track('a', 0, 100, 0, 2), far], 1)), 1)         # 1판 반경 3.5 m
+        self.assertEqual(R.relink([track('a', 0, 100, 0, 2), far], 3), [])              # 3판 반경 2.5 m
+
+    def test_v3_long_gap_margin(self):
+        a = track('a', 0, 100, 0, 0)
+        b, c = track('b', 150, 250, 1, 0), track('c', 150, 250, 3.5, 0)                 # 2초 공백, d 1 m, 다음 3.5 m
+        self.assertEqual(len(R.relink([a, b, c], 1)), 1)                                # max(2, 3) ≤ 3.5
+        self.assertEqual(R.relink([a, b, c], 3), [])                                    # max(3, 4) > 3.5
+
     def test_jumps_marks_fast_move_near_cut(self):
         s = [[f, 0, 300, 30, 380, 0, None, None, (0 if f < 200 else 20) + f / 25, 10.0] for f in range(0, 400, 5)]
         t = {'s': s}
