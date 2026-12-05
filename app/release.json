@@ -103,6 +103,11 @@
       "issue": 60,
       "name": "실시간 분석(링크 재생 화면 공유)",
       "state": "experimental"
+    },
+    "track-relink": {
+      "issue": 53,
+      "name": "추적 잇기(끊긴 선수 묶음 번호·지시 자동 따라가기)",
+      "state": "experimental"
     }
   }
 }

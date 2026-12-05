@@ -96,3 +96,24 @@ test('onPitch: arrow points must be on/near the pitch (horizon clicks jump hundr
   assert.equal(C.onPitch([50, 0]), true); assert.equal(C.onPitch([-5, 35]), true);
   assert.equal(C.onPitch([151, -48]), false); assert.equal(C.onPitch([50, -60]), false); assert.equal(C.onPitch(null), false); assert.equal(C.onPitch([NaN, 0]), false);
 });
+
+test('#53 effectiveFollow: next track of the same group takes over; manual links win; autoSkip stops it', () => {
+  const g = C.withKeys({...indexPlayers(doc), next: new Map([['0:1', '0:2'], ['0:2', '0:4']])});
+  const n = note();   // 0–8초, 0:1은 4초에 끝, 0:2는 4.8초 시작, 0:4는 16초 시작(구간 밖)
+  assert.deepEqual(C.effectiveFollow(n, g), [{key: '0:1', from: 0}, {key: '0:2', from: 4.8, auto: true}]);
+  assert.equal(C.followState(C.withAuto(n, g), g, 125).key, '0:2');
+  assert.equal(C.followState(C.withAuto(n, g), g, 110).state, 'lost');            // 사이 공백은 지금처럼 끊김
+  assert.deepEqual(C.effectiveFollow(note({autoSkip: ['0:2']}), g), [{key: '0:1', from: 0}]);
+  const manual = note({follow: [{key: '0:1', from: 0}, {key: '0:3', from: 4.5}]});   // 손 이음이 자동보다 먼저
+  assert.deepEqual(C.effectiveFollow(manual, g), manual.follow);
+  assert.deepEqual(C.effectiveFollow(n, ix), n.follow);                             // 묶음 자료 없으면 그대로
+  assert.equal(C.withAuto({...n, draft: true}, g).follow, n.follow);
+});
+
+test('#53 project JSON keeps autoSkip (optional) and rejects bad keys', () => {
+  const p = freshProject(), videos = [{quarter: 1, duration: 1424}];
+  p.quarters[1].notes = [note({autoSkip: ['0:2']})];
+  assert.deepEqual(validateProject(JSON.parse(JSON.stringify(p)), videos).quarters[1].notes[0].autoSkip, ['0:2']);
+  p.quarters[1].notes = [note({autoSkip: ['x']})];
+  assert.throws(() => validateProject(JSON.parse(JSON.stringify(p)), videos));
+});

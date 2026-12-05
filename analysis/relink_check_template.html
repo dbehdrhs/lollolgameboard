@@ -87,9 +87,13 @@ for (const it of ITEMS.slice().sort((a, b) => a.id - b.id)) {
   c.innerHTML = `<h2>#${it.id} · ${it.q}Q ${mmss(it.end)} → ${mmss(it.start)}</h2>
 <div class="row"><button type="button" data-p="all">이어서 보기</button><button type="button" data-p="a">끊기기 직전</button><button type="button" data-p="b">이어진 직후</button></div>
 <div class="row"><button type="button" data-m="o" aria-pressed="false">같은 선수</button><button type="button" data-m="x" aria-pressed="false">다른 선수</button><button type="button" data-m="?" aria-pressed="false">모르겠음</button></div>`;
-  c.querySelector('[data-p=all]').onclick = () => play(it, it.end - 2 * FPS, it.start + 2 * FPS);
-  c.querySelector('[data-p=a]').onclick = () => play(it, it.end - 2 * FPS, it.end);
-  c.querySelector('[data-p=b]').onclick = () => play(it, it.start, it.start + 2 * FPS);
+  // play: 홀드아웃·보호 구간을 잘라 낸 재생 구간 [[앞 시작, A 끝], [B 시작, 뒤 끝]](문서 11.5). 없으면 앞뒤 2초
+  const [pa, pb] = it.play || [[it.end - 2 * FPS, it.end], [it.start, it.start + 2 * FPS]];
+  c.querySelector('[data-p=all]').onclick = () => play(it, (pa || [it.end])[0], (pb || [0, it.start])[1]);
+  c.querySelector('[data-p=a]').onclick = () => play(it, pa[0], pa[1]);
+  c.querySelector('[data-p=b]').onclick = () => play(it, pb[0], pb[1]);
+  if (!pa) c.querySelector('[data-p=a]').disabled = true;
+  if (!pb) c.querySelector('[data-p=b]').disabled = true;
   const ms = c.querySelectorAll('[data-m]');
   const show = () => ms.forEach(b => b.setAttribute('aria-pressed', String(marks[it.id] === b.dataset.m)));
   ms.forEach(b => b.onclick = () => { marks[it.id] = b.dataset.m; save(); show(); code(); });

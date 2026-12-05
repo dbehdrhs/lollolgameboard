@@ -1,6 +1,6 @@
 // #34 영상 위 선수 표시(실험, 기본 꺼짐): 발밑 링·캡슐·선택·필터·궤적·거리·이동 방향, 링 클릭 보정. 설계: docs/design/player-id.md
 // 자료가 없는 신원(이름·번호·포지션)은 만들지 않는다. 시선 자료는 없어 그리지 않는다.
-import {FPS, KEY_PREFIX, indexPlayers, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt,
+import {FPS, KEY_PREFIX, indexPlayers, applyGroups, playersAt, sampleAt, identityAt, isLow, capsuleText, badgeText, homeAway, passFilter, applyH, ringShape, hAt, susAt,
     trail, velocity, fixRange, fmt, POS_GROUPS, pickRing, buildFix, labelScale, parseTargets, ballPixel, ballJump} from './player_core.mjs';
 import {ballTrackIndex, trackBallAt} from './field_view.mjs';
 
@@ -15,7 +15,7 @@ const el = (tag, attrs = {}, ns = null) => {
 };
 
 export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQuarter, getMode, getTeams, getFixes, addFix, notice, onSelect = null, base = '/app/auto-v5/',
-  playersEl = null, ballEl = null, getShowRef = () => true}) {
+  playersEl = null, ballEl = null, getShowRef = () => true, useGroups = () => false}) {
   let on = false,
     picker = null,
     peek = null,
@@ -46,9 +46,16 @@ export function createPlayerOverlay({video, wrap, toggleEl, boxEl, panelEl, getQ
   const hits = el('div', {class: 'pl-hits'});
   layer.append(svg, hits); wrap.append(layer);
 
+  const groupDocs = new Map();   // #53 쿼터 → 묶음 적용 ix | null(불러오는 중) | false(없음)
   function data(q) {
     if (!docs.has(q)) { docs.set(q, null); fetch(base + `players-q${q}.json`).then(r => r.ok ? r.json() : null).then(d => { if (d) { docs.set(q, indexPlayers(d)); render(true); } }).catch(() => {}); }
-    return docs.get(q);
+    const ix = docs.get(q);
+    if (!ix || !useGroups()) return ix;
+    if (!groupDocs.has(q)) {
+      groupDocs.set(q, null);
+      fetch(base + `tracklinks-q${q}.json`).then(r => r.ok ? r.json() : null).then(g => { groupDocs.set(q, g ? applyGroups(ix, g) : false); render(true); }).catch(() => groupDocs.set(q, false));
+    }
+    return groupDocs.get(q) || ix;
   }
   function ballData(q) {   // #22 공 추적 + 판→지면 Y 되돌림(y_map은 field-q*.json 머리, 쿼터 첫 파일에서 읽는다)
     if (!ballDocs.has(q)) {

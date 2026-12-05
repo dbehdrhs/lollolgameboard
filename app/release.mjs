@@ -30,6 +30,7 @@ export const FEATURES = [
   {id: 'topview-video', issue: 46, name: '영상 펴서 보기(탑뷰) · 보정 점검 개발 도구', kind: 'toggle', def: 'hidden', input: 'topview-video', allowed: ['hidden']},   // #46 보정 점검 개발 도구라 개발 패널(?dev=1)에만
   {id: 'view-3d', issue: null, name: '작전판 3D 보기', kind: 'ui', def: 'live'},
   {id: 'realtime-analysis', issue: 60, name: '실시간 분석(링크 재생 화면 공유)', kind: 'ui', def: 'experimental'},
+  {id: 'track-relink', issue: 53, name: '추적 잇기(끊긴 선수 묶음 번호·지시 자동 따라가기)', kind: 'ui', def: 'experimental'},
 ];
 const BY_ID = new Map(FEATURES.map(f => [f.id, f]));
 const allowedOf = f => f.kind === 'fixed' ? ['live'] : (f.allowed || STATES);

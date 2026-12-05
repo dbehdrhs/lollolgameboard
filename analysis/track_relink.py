@@ -7,11 +7,13 @@
   python3 -m analysis.track_relink sample   → K6 사람 확인용 40쌍
   python3 -m analysis.track_relink export3|eval3|sim3 → 3판 규칙(문서 6절)
   python3 -m analysis.track_relink export4|eval4|sim4|sample4 → 4판(문서 9절), sample4는 사람 확인 페이지를 만든다
+  one5(학습 venv) → export5 → eval5: 5판(문서 11절), app/auto-v5/tracklinks-q*.json
 """
 import json
 import math
 import random
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -531,8 +533,240 @@ def sample():
     print('pool', len(rows), 'picked', len(pick))
 
 
+# ---- 5판(문서 11절): 앱 묶음 자료·묶음 번호·지시 따라가기 측정·약점 조건 시험 ----
+LINKS5 = 4                       # 4판 대응표를 쓴다
+CROWD_GAP_F, CROWD_M = 15, 3.0   # 11.4: 공백 0.6초 이하, 3 m 안
+PLAY_PAD = 2 * FPS               # 확인 페이지 재생: 끊기 앞 2초, 이은 뒤 2초
+
+
+def one5():
+    """11.2: '1' 판독 줄무늬 거르기 결과만 저장한다. opencv가 필요해 학습 venv(CPU)로 돌린다. 영상은 읽기만 한다."""
+    from analysis import player_id as P
+    OUT.mkdir(parents=True, exist_ok=True)
+    for q in (1, 2, 3, 4):
+        res = P.one_filter(q, load_json(P.OUT / f'reads-q{q}.json')['reads'])
+        (OUT / f'one-q{q}.json').write_text(json.dumps([[k, f, list(bb), ok] for (k, f, bb), ok in res.items()]), encoding='utf-8')
+        print(q, 'one reads', len(res), 'passed', sum(res.values()))
+
+
+def valid_reads(q):
+    """#34 2판 한 장 기준을 통과한 판독, 추적 키별."""
+    from analysis import player_id as P
+    ok1 = {(k, f, tuple(bb)): ok for k, f, bb, ok in load_json(OUT / f'one-q{q}.json')}
+    by = {}
+    for r in load_json(P.OUT / f'reads-q{q}.json')['reads']:
+        if P.read_valid(r, ok1.get((r['key'], r['f'], tuple(r['bb'])), False)):
+            by.setdefault(r['key'], []).append(r)
+    return by
+
+
+def group_votes(tracks, links, by):
+    """11.2: 추적 2개 이상 묶음마다 판독을 모아 vote_v2 한 번. 묶음 키 목록은 시작 순."""
+    from analysis.player_id import vote_v2
+    g = groups([t['key'] for t in tracks], links)
+    members = {}
+    for t in sorted(tracks, key=lambda t: (t['start'], t['key'])):
+        members.setdefault(g[t['key']], []).append(t['key'])
+    out = []
+    for gid, keys in members.items():
+        if len(keys) < 2:
+            continue
+        v = vote_v2([r for k in keys for r in by.get(k, [])])
+        item = {'id': gid, 'keys': keys, 'vote': v['status']}
+        if v['status'] == 'estimated':
+            item.update(number=v['number'], number_conf=v['conf'], number_votes={str(k): n for k, n in v['votes'].items()})
+        out.append(item)
+    return out
+
+
+def with_group_numbers(tracks, glist):
+    """묶음 번호를 붙인 추적 사본(원본은 그대로). 투표가 estimated가 아닌 묶음은 원래 번호."""
+    num = {k: g['number'] for g in glist if 'number' in g for k in g['keys']}
+    return [dict(t, number=num[t['key']]) if t['key'] in num else t for t in tracks]
+
+
+def number_stats(tracks, grp, skip):
+    """N1: 번호 붙은 추적 수·표본 수(시작이 skip 밖인 추적, 표본도 skip 밖만)."""
+    n = [t for t in tracks if t.get('number') is not None and not skip(t['start'])]
+    return {'tracks_numbered': len(n), 'samples_numbered': sum(1 for t in n for r in t['s'] if not skip(r[0])),
+            **{k: v for k, v in track_metrics(tracks, grp, skip).items() if k in ('number_clashes', 'groups_with_two_numbers')}}
+
+
+def clash_groups(tracks, grp):
+    """N2 충돌(#51 정의)에 든 묶음 키."""
+    span, num, team = {}, {}, {}
+    for t in tracks:
+        g = grp.get(t['key'], t['key'])
+        a, b = span.get(g, (t['start'], t['end']))
+        span[g] = (min(a, t['start']), max(b, t['end']))
+        if t.get('number') is not None:
+            num.setdefault(g, set()).add(t['number'])
+            team[g] = t['team']
+    ks, bad = list(num), set()
+    for i, a in enumerate(ks):
+        for b in ks[i + 1:]:
+            if team[a] == team[b] and num[a] & num[b] and span[a][0] <= span[b][1] and span[b][0] <= span[a][1]:
+                bad |= {a, b}
+    return bad
+
+
+def sample_at(t, f, step=5):
+    """app/player_core.mjs sampleAt와 같은 규칙(표본 사이 보간, 표본 간격의 두 배 넘게 비면 없음). 반환 (X, Y) 또는 None."""
+    if f < t['start'] or f > t['end']:
+        return None
+    s = [r for r in t['s'] if r[8] is not None]
+    lo = max((i for i, r in enumerate(s) if r[0] <= f), default=None)
+    if lo is None:
+        return None
+    a, b = s[lo], s[min(lo + 1, len(s) - 1)]
+    if a[0] == f or b is a:
+        return (a[8], a[9]) if a[0] == f else None
+    if b[0] - a[0] > step * 2:
+        return (a[8], a[9]) if f - a[0] <= step else None
+    w = (f - a[0]) / (b[0] - a[0])
+    return a[8] + (b[8] - a[8]) * w, a[9] + (b[9] - a[9]) * w
+
+
+def crowded(a, b, alive, gap_f, min_n=2):
+    """11.4: 공백 ≤ 0.6초 이음에서 A 끝·B 시작 3 m 안에 A·B 아닌 같은 팀 추적이 min_n개 이상인가. alive(f) → [(추적, (X, Y))]."""
+    if gap_f > CROWD_GAP_F:
+        return False
+    team = a['team'] if a['team'] in ('team1', 'team2') else b['team'] if b['team'] in ('team1', 'team2') else None
+    if team is None:
+        return False
+    near = set()
+    for t, f in ((a, a['s'][-1][0]), (b, b['s'][0][0])):
+        p = sample_at(t, f)
+        if p is None:
+            continue
+        for o, q in alive(f):
+            if o['key'] not in (a['key'], b['key']) and o['team'] == team and math.dist(p, q) <= CROWD_M:
+                near.add(o['key'])
+    return len(near) >= min_n
+
+
+def play_window(end, start, skip, pad=PLAY_PAD):
+    """11.5: 앞 구간 [A 끝−2초, A 끝]과 뒤 구간 [B 시작, B 시작+2초]에서 제외 프레임을 잘라 낸다.
+    A 끝·B 시작이 모두 제외 밖이고 공백이 3초 이하라 사이 프레임은 제외 구간(250프레임 이상)에 들 수 없다. 못 쓰는 쪽은 None."""
+    bad = [f for f in range(end - pad, end + 1) if skip(f)]
+    a = (bad[-1] + 1 if bad else end - pad, end)
+    bad = [f for f in range(start, start + pad + 1) if skip(f)]
+    b = (start, bad[0] - 1 if bad else start + pad)
+    return [list(a) if a[0] <= a[1] else None, list(b) if b[0] <= b[1] else None]
+
+
+def follow_time(tk, nxt, key, f0, f1):
+    """11.3: [f0, f1]에서 '따라감' 프레임 수. nxt가 있으면 이은 추적이 시작하면 넘어간다."""
+    n, cur = 0, key
+    for f in range(f0, f1 + 1):
+        while nxt and cur in nxt and tk[nxt[cur]]['start'] <= f:
+            cur = nxt[cur]
+        n += sample_at(tk[cur], f) is not None
+    return n
+
+
+def export5():
+    """11.1–11.2: app/auto-v5/tracklinks-q*.json. 먼저 추적별 다시 투표가 players-q 번호와 같은지 본다."""
+    from analysis.player_id import vote_v2
+    rep = {}
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        tracks, by = p['tracks'], valid_reads(q)
+        now = {t['key']: t['number'] for t in tracks if t.get('number') is not None}
+        again = {k: v['number'] for k, v in ((k, vote_v2(r)) for k, r in by.items()) if v['status'] == 'estimated'}
+        if now != again:
+            raise SystemExit(f'{q}Q: per-track re-vote differs from players-q numbers: {now} vs {again}')
+        links = load_json(OUT / f'links{LINKS5}-q{q}.json')['links']
+        glist = group_votes(tracks, links, by)
+        grp = {k: g['id'] for g in glist for k in g['keys']}
+        bad = clash_groups(with_group_numbers(tracks, glist), grp)
+        dropped = []
+        for g in glist:
+            if g['id'] in bad and 'number' in g:
+                dropped.append({'id': g['id'], 'number': g['number']})
+                for k in ('number', 'number_conf', 'number_votes'):
+                    g.pop(k)
+        doc = {'schema': 'lollolfc-tracklinks/1', 'quarter': q, 'issue': 'GitHub #53',
+               'note': 'EXPERIMENT: rule-v4 links between players-q{q}.json tracks (docs/research/track-relink-53.md 9.1) and group jersey vote v5-group (11.2). '
+                       'Original track keys and numbers unchanged; a group number applies to every track of the group. Human check K6: 2 wrong of 40.'.format(q=q),
+               'next': {l['from']: l['to'] for l in links},
+               'groups': [{k: g[k] for k in ('id', 'keys', 'number', 'number_conf', 'number_votes') if k in g} for g in glist]}
+        (AUTO / f'tracklinks-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        rep[q] = {'track_numbers_match': True, 'groups': len(glist), 'group_votes': dict(sorted(Counter(g['vote'] for g in glist).items())), 'dropped_for_clash': dropped}
+        print(q, rep[q])
+    (OUT / 'export5.json').write_text(json.dumps(rep, ensure_ascii=False, indent=1), encoding='utf-8')
+
+
+def eval5():
+    """11.2 N1–N3, 11.3 S1·S2 따라감 시간, 11.4 약점 조건 시험 → analysis/work/issue53/eval5.json."""
+    res = {'numbers': {}, 'follow': {}, 'crowd': {}}
+    k6 = load_json(OUT / 'sample40.json')['items']
+    marks = 'ooxooooooooooooooooooo?ooooooxoooooooooo'   # 10.4절 사용자 결과
+    for q in (1, 2, 3, 4):
+        p = load_json(AUTO / f'players-q{q}.json')
+        tracks = p['tracks']
+        doc = load_json(AUTO / f'tracklinks-q{q}.json')
+        grp = {k: g['id'] for g in doc['groups'] for k in g['keys']}
+        after = with_group_numbers(tracks, doc['groups'])
+        r = {}
+        for name, hold in (('all', False), ('excl_holdout', True)):
+            skip = excluded_frames(q, hold)
+            r[name] = {'before': number_stats(tracks, grp, skip), 'after': number_stats(after, grp, skip)}
+        r['groups'] = len(doc['groups'])
+        r['groups_numbered'] = sum('number' in g for g in doc['groups'])
+        r['vote_conflict'] = load_json(OUT / 'export5.json')[str(q)]['group_votes'].get('unconfirmed_conflict', 0)
+        res['numbers'][q] = r
+        # 11.4 약점 조건
+        tk = {t['key']: t for t in tracks}
+        by_f = {}
+        for t in tracks:
+            for row in t['s']:
+                by_f.setdefault(row[0], []).append(t)
+
+        def alive(f):
+            cand = {t['key']: t for d in range(-10, 11) for t in by_f.get(f + d, [])}
+            return [(t, pt) for t in cand.values() if (pt := sample_at(t, f)) is not None]
+        links = load_json(OUT / f'links{LINKS5}-q{q}.json')['links']
+        c = {}
+        for min_n in (2, 1):
+            blocked = [l for l in links if crowded(tk[l['from']], tk[l['to']], alive, tk[l['to']]['s'][0][0] - tk[l['from']]['s'][-1][0], min_n)]
+            bk = {(l['from'], l['to']) for l in blocked}
+            keep = [l for l in links if (l['from'], l['to']) not in bk]
+            surv = {}
+            for name, hold in (('all', False), ('excl_holdout', True)):
+                skip = excluded_frames(q, hold)
+                surv[name] = {'v4': track_metrics(tracks, groups(list(tk), links), skip)['survive_8s'],
+                              'with_rule': track_metrics(tracks, groups(list(tk), keep), skip)['survive_8s']}
+            k6b = [(it['id'], marks[it['id'] - 1]) for it in k6 if it['q'] == q and (it['from'], it['to']) in bk]
+            c[f'ge{min_n}'] = {'links': len(links), 'blocked': len(blocked), 'survive_8s': surv, 'k6_blocked': k6b}
+        res['crowd'][q] = c
+        if q == 1:   # 11.3 S1·S2 (tests/app_issue26_check.js와 같은 키 고르기)
+            nxt = doc['next']
+            ok = lambda t, f: sample_at(t, f) is not None
+            f46, f55 = 46 * FPS, 55 * FPS
+            s1 = sorted([t for t in tracks if t['team'] == 'team1' and ok(t, f46) and t['end'] >= f46 + 6 * FPS], key=lambda t: -t['end'])[0]
+            s2 = sorted([t for t in tracks if t['team'] == 'team1' and ok(t, f55) and f55 + 2 * FPS < t['end'] < f55 + 7.5 * FPS],
+                        key=lambda t: abs(t['end'] - (f55 + 5 * FPS)))[0]
+            skip = excluded_frames(q, True)
+            for name, t, t0, span in (('S1', s1, 46, 5), ('S2', s2, 55, 8)):
+                f0, f1 = t0 * FPS, (t0 + span) * FPS
+                chain, k = [t['key']], t['key']
+                while k in nxt:
+                    k = nxt[k]
+                    chain.append(k)
+                lim = next(f for f in range(f0, 4 * 60 * 60 * FPS) if skip(f))   # 첫 홀드아웃·보호 프레임
+                res['follow'][name] = {'key': t['key'], 'span_s': span, 'before_s': follow_time(tk, None, t['key'], f0, f1) / FPS,
+                                       'after_s': follow_time(tk, nxt, t['key'], f0, f1) / FPS, 'chain': chain,
+                                       'chain_end_s': round(min(tk[chain[-1]]['end'], lim) / FPS, 2), 'first_excluded_s': lim / FPS,
+                                       'after_to_excluded_s': follow_time(tk, nxt, t['key'], f0, lim - 1) / FPS,
+                                       'before_to_excluded_s': follow_time(tk, None, t['key'], f0, lim - 1) / FPS}
+    (OUT / 'eval5.json').write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps(res, ensure_ascii=False)[:4000])
+
+
 if __name__ == '__main__':
     {'export': export, 'eval': evaluate, 'sim': sim, 'sim2': sim2, 'sample': sample,
      'export3': lambda: export(3), 'eval3': lambda: evaluate(3), 'sim3': sim3,
      'export3c': lambda: export('3c'), 'eval3c': lambda: evaluate('3c'), 'sim3c': sim3c,
-     'export4': lambda: export(4), 'eval4': lambda: evaluate(4), 'sim4': sim4, 'sample4': sample4}[sys.argv[1]]()
+     'export4': lambda: export(4), 'eval4': lambda: evaluate(4), 'sim4': sim4, 'sample4': sample4,
+     'one5': one5, 'export5': export5, 'eval5': eval5}[sys.argv[1]]()

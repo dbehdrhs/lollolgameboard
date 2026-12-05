@@ -2,7 +2,7 @@
 // 설계 docs/design/telestrator-26.md(1단계 + 이어 붙이기). 계산은 coach_core.mjs, 저장(quarters[q].notes)은 main.mjs가 한다.
 // 선수 링은 #34 player_overlay를 빌려 쓴다(그리는 동안만 보임). 분석 원본(선수·좌표 자료)은 읽기만 한다.
 import {FPS, applyH, hAt, susAt, sampleAt, pickRing, identityAt, capsuleText} from './player_core.mjs';
-import {COACH_COLOR, SPANS, DEFAULT_SPAN, toGround, onPitch, notesAt, followState, followKeyAt, actualPoints, pathPieces, compare, compareText, attachCandidates, withKeys} from './coach_core.mjs';
+import {COACH_COLOR, SPANS, DEFAULT_SPAN, toGround, onPitch, notesAt, followState, followKeyAt, actualPoints, pathPieces, compare, compareText, attachCandidates, withKeys, withAuto} from './coach_core.mjs';
 
 const NS = 'http://www.w3.org/2000/svg', DARK = '#0d1a1f', LOST = '#9aa6ab', REAL = '#ffffff';
 const el = (tag, attrs = {}, ns = null) => {
@@ -163,8 +163,8 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
     const G = (X, Y) => h ? P(...applyH(h, X, Y)) : null;
     const geom = {f, h, sus, rings: [], arrows: [], real: [], lost: [], attachMarks: []};
     const gReal = el('g', {class: 'coach-real'}, NS), gCoach = el('g', {class: 'coach-items'}, NS); svg.append(gReal, gCoach);
-    for (const n of items) {
-      const col = n.color || COACH_COLOR, dimG = sus ? 0.45 : 1;
+    for (const n0 of items) {
+      const n = withAuto(n0, ix), col = n.color || COACH_COLOR, dimG = sus ? 0.45 : 1;
       // 실제 이동(자동): 지면 궤적을 지금 h로 투영(카메라가 움직여도 바닥 고정). 위치 계산 실패면 그리지 않는다
       if (showReal && !n.draft && h && (n.follow || []).length) {
         const pts = actualPoints(n, ix, f);
@@ -182,9 +182,17 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
           if (seg.from > t + 1e-6) continue;
           const tr = ix.byKey.get(seg.key), s0 = tr && sampleAt(tr, Math.round(seg.from * FPS), ix.step);
           if (!s0 || s0[8] == null) continue;
-          const [x, y] = G(s0[8], s0[9]);
-          gCoach.append(el('polygon', {points: `${x},${y - 6} ${x + 6},${y} ${x},${y + 6} ${x - 6},${y}`, fill: col, stroke: DARK, 'stroke-width': 1.5, class: 'coach-attach'}, NS));
-          geom.attachMarks.push({id: n.id, key: seg.key, x, y});
+          const [x, y] = G(s0[8], s0[9]), pts = `${x},${y - 6} ${x + 6},${y} ${x},${y + 6} ${x - 6},${y}`;
+          if (seg.auto) {   // #53 자동 이음: 빈 ◆. 멈춰 있을 때 누르면 그 이음을 끊는다(autoSkip, 실행취소 됨)
+            gCoach.append(el('polygon', {points: pts, fill: DARK, stroke: col, 'stroke-width': 2, class: 'coach-attach auto'}, NS));
+            if (video.paused && !attach) {
+              const b = el('button', {type: 'button', class: 'coach-lost-hit', 'data-auto': seg.key, 'aria-label': '자동 이음 · 눌러서 끊기'});
+              Object.assign(b.style, {left: `${x - 30}px`, top: `${y - 26}px`});
+              b.onclick = e => { e.stopPropagation(); updateNote(n.id, m => { m.autoSkip = [...new Set([...(m.autoSkip || []), seg.key])]; }); notice('자동 이음을 끊었습니다. 실행취소로 되돌릴 수 있습니다.'); };
+              hits.append(b);
+            }
+          } else gCoach.append(el('polygon', {points: pts, fill: col, stroke: DARK, 'stroke-width': 1.5, class: 'coach-attach'}, NS));
+          geom.attachMarks.push({id: n.id, key: seg.key, x, y, auto: !!seg.auto});
         }
       }
       if (!showCoach && !n.draft) continue;
@@ -249,15 +257,16 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
 
   // 비교 요약 한 줄(영상 바로 아래): 고른 지시(체크포인트) → 지금 보이는 첫 지시
   const cmpCache = new Map();
+  const links = n => { const k = n.follow.filter(x => x.auto).length, m = n.follow.length - 1 - k; return (m > 0 ? ` · 이음 ${m}회` : '') + (k > 0 ? ` · 자동 이음 ${k}회` : ''); };
   function renderSummary(notes, active, ix) {
     if (!summaryEl) return;
-    const n = (focusId && active.find(x => x.id === focusId)) || active[0] || null;
+    const n0 = (focusId && active.find(x => x.id === focusId)) || active[0] || null, n = n0 && withAuto(n0, ix);
     summaryEl.hidden = !n || !!draft;
     if (summaryEl.hidden) return;
     const ck = `${n.id}|${JSON.stringify(n.follow)}|${JSON.stringify(n.items)}|${n.t1}|${!!ix}`;
     if (!cmpCache.has(ck)) cmpCache.set(ck, ix ? compareText(compare(n, ix)) : '선수 자료를 불러오는 중');
     const txt = summaryEl.querySelector('.coach-sum-text');
-    const s = `⚑ ${n.name || '코치 지시'} · ${format(n.t0)}–${format(n.t1)} · ${cmpCache.get(ck)}${n.follow.length > 1 ? ` · 이음 ${n.follow.length - 1}회` : ''} · 자료: 원본`;
+    const s = `⚑ ${n.name || '코치 지시'} · ${format(n.t0)}–${format(n.t1)} · ${cmpCache.get(ck)}${links(n)} · 자료: 원본`;
     if (txt.textContent !== s) txt.textContent = s;
     summaryEl.dataset.note = n.id;
   }
@@ -279,7 +288,7 @@ export function createCoachOverlay({video, wrap, player, drawBtn, summaryEl, get
   // 타임라인 체크포인트의 '!'(끊김·위치 불확실이 든 지시)
   function flagOf(n) {
     const ix = ixOf(getQuarter()); if (!ix) return null;
-    const c = compare(n, ix);
+    const c = compare(withAuto(n, ix), ix);
     if (c.kind === 'lost') return '추적 끊김';
     if (c.kind === 'uncertain') return '위치 불확실';
     for (let fr = Math.round(n.t0 * FPS); fr <= Math.round(n.t1 * FPS); fr += 5) if (susAt(ix, fr)) return '위치 불확실';

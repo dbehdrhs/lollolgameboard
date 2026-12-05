@@ -170,7 +170,9 @@ export function notes(value, duration = 7200) {
     });
     check(items.length > 0, '지시에 그림이 없습니다.');
     check(typeof n.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(n.color), '지시 색 형식이 잘못됐습니다.');
-    return {id: id(n.id), name: text(n.name ?? '', 100, '지시 이름'), t0, t1, follow, items, color: n.color, at: number(n.at, 0, 1e14, '지시 저장 시각')};
+    // #53 사용자가 끊은 자동 이음(그 추적 키로는 자동으로 넘어가지 않음). 없으면 필드를 만들지 않는다
+    const autoSkip = list(n.autoSkip || [], 50, '끊은 자동 이음').map(k => { check(typeof k === 'string' && NOTE_TRACK_KEY.test(k), '끊은 자동 이음 형식이 잘못됐습니다.'); return k; });
+    return {id: id(n.id), name: text(n.name ?? '', 100, '지시 이름'), t0, t1, follow, items, color: n.color, at: number(n.at, 0, 1e14, '지시 저장 시각'), ...(autoSkip.length ? {autoSkip} : {})};
   }), 'id');
 }
 export function validateProject(raw, videos) {

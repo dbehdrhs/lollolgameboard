@@ -62,5 +62,40 @@ class RelinkTests(unittest.TestCase):
         self.assertAlmostEqual(hi, 0.0374, places=3)
 
 
+    def test_v5_group_vote_pools_reads(self):
+        tr = [{'key': 'a', 'start': 0, 'end': 50}, {'key': 'b', 'start': 60, 'end': 100}, {'key': 'c', 'start': 0, 'end': 40}]
+        by = {'a': [{'text': '23', 'f': 10, 'pmin': 0.9}], 'b': [{'text': '23', 'f': 70, 'pmin': 0.9}]}   # 하나씩이면 각각 미확정
+        g = R.group_votes(tr, [{'from': 'a', 'to': 'b'}], by)
+        self.assertEqual([(x['keys'], x['vote'], x.get('number')) for x in g], [(['a', 'b'], 'estimated', 23)])
+        self.assertEqual([t.get('number') for t in R.with_group_numbers(tr, g)], [23, 23, None])
+
+    def test_v5_play_window_cuts_excluded(self):
+        skip = lambda f: 100 <= f <= 200
+        self.assertEqual(R.play_window(230, 250, skip), [[201, 230], [250, 300]])
+        self.assertEqual(R.play_window(500, 520, skip), [[450, 500], [520, 570]])
+        self.assertEqual(R.play_window(60, 80, skip), [[10, 60], [80, 99]])
+
+    def test_v5_crowded_counts_same_team_near(self):
+        row = lambda f, x: [f, 0, 0, 1, 1, 0, None, None, x, 0.0]
+        a = {'key': 'a', 'team': 'team1', 'start': 0, 'end': 100, 's': [row(f, 0) for f in range(0, 101, 5)]}
+        b = {'key': 'b', 'team': 'team1', 'start': 110, 'end': 200, 's': [row(f, 1) for f in range(110, 201, 5)]}
+        mates = [{'key': f'm{i}', 'team': 'team1', 'start': 0, 'end': 300, 's': [row(f, 2 + i * 0.5) for f in range(0, 301, 5)]} for i in range(2)]
+        foe = {'key': 'o', 'team': 'team2', 'start': 0, 'end': 300, 's': [row(f, 0.5) for f in range(0, 301, 5)]}
+
+        def alive(ts):
+            return lambda f: [(t, p) for t in ts if (p := R.sample_at(t, f)) is not None]
+        self.assertTrue(R.crowded(a, b, alive(mates), 10))
+        self.assertFalse(R.crowded(a, b, alive(mates[:1]), 10))          # 1명이면 2판 조건 아님
+        self.assertTrue(R.crowded(a, b, alive(mates[:1]), 10, min_n=1))
+        self.assertFalse(R.crowded(a, b, alive([foe, foe]), 10))         # 상대 팀은 세지 않음
+        self.assertFalse(R.crowded(a, b, alive(mates), 20))              # 공백 0.6초 넘음
+
+    def test_v5_follow_time_moves_to_next(self):
+        row = lambda f: [f, 0, 0, 1, 1, 0, None, None, 0.0, 0.0]
+        tk = {'a': {'key': 'a', 'start': 0, 'end': 50, 's': [row(f) for f in range(0, 51, 5)]},
+              'b': {'key': 'b', 'start': 60, 'end': 100, 's': [row(f) for f in range(60, 101, 5)]}}
+        self.assertEqual(R.follow_time(tk, None, 'a', 0, 100), 51)
+        self.assertEqual(R.follow_time(tk, {'a': 'b'}, 'a', 0, 100), 92)
+
 if __name__ == '__main__':
     unittest.main()

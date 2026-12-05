@@ -155,3 +155,15 @@ test('ballJump: 앞뒤 모두 40 m/s 넘게 떨어진 점만 튐', () => {
   assert.equal(P.ballJump(u, 5), false);
   assert.equal(P.ballJump(ix([[0, 2, null, null]]), 0), false);
 });
+
+test('#53 applyGroups: group number on every track of the group, original ix untouched', () => {
+  const ix = P.indexPlayers(doc);
+  const g = P.applyGroups(ix, {next: {'0:8': '0:7'}, groups: [{id: '0:8', keys: ['0:8', '0:7'], number: 24, number_conf: 0.9}]});
+  const t7 = g.tracks.find(t => t.key === '0:7');
+  assert.equal(t7.number, 24); assert.equal(t7.number_rule, 'v5-group'); assert.equal(P.identityAt(t7, 100).numberSource, 'ocr');
+  assert.equal(ix.tracks.find(t => t.key === '0:7').number, null);
+  assert.equal(g.next.get('0:8'), '0:7');
+  const none = P.applyGroups(ix, {next: {}, groups: [{id: '0:8', keys: ['0:8', '0:7']}]});   // 투표가 안 된 묶음은 원래 번호
+  assert.equal(none.tracks.find(t => t.key === '0:7').number, null);
+  assert.equal(P.applyGroups(ix, null), ix);
+});

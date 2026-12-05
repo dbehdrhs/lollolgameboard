@@ -16,6 +16,18 @@ export function indexPlayers(doc) {
   return {tracks, h: doc?.h || {}, sus: new Set(doc?.sus_frames || []), step: doc?.sample_every_frames || 5};
 }
 
+// #53 추적 잇기(실험): tracklinks-qN.json의 묶음 번호를 그 묶음 추적들에 붙인 사본과 이음(next: 앞 키 → 뒤 키). 원 ix는 그대로 둔다
+export function applyGroups(ix, gdoc) {
+  if (!ix || !gdoc) return ix;
+  const byKey = new Map();
+  for (const g of gdoc.groups || []) if (g.number != null) for (const k of g.keys) byKey.set(k, g);
+  const tracks = ix.tracks.map(t => {
+    const g = byKey.get(t.key);
+    return g ? {...t, number: g.number, number_source: 'ocr', number_conf: g.number_conf ?? null, number_rule: 'v5-group', status: 'estimated'} : t;
+  });
+  return {tracks, h: ix.h, sus: ix.sus, step: ix.step, next: new Map(Object.entries(gdoc.next || {}))};
+}
+
 const lerp = (a, b, w) => (a == null || b == null) ? (w < 0.5 ? a : b) : a + (b - a) * w;
 
 // 프레임 f의 한 추적 위치(표본 사이는 선형 보간, 표본 간격보다 멀면 없음)

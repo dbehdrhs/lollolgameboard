@@ -924,7 +924,7 @@ $('show-referee').addEventListener('change',()=>{if(feat.on('referee-marks'))try
 let playerOverlay=null;
 try{
   playerOverlay=window.__playerOverlay=createPlayerOverlay({video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),
-      playersEl:$('pl-show-players'),ballEl:$('pl-show-ball'),getShowRef:showRef,panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,
+      playersEl:$('pl-show-players'),ballEl:$('pl-show-ball'),getShowRef:showRef,useGroups:()=>feat.on('track-relink'),panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,
       getTeams:()=>project.teams,getFixes:q=>project.quarters[q]?.identityFixes||[],addFix:(q,fix)=>mutate(()=>{
     const Q=project.quarters[q];
     (Q.identityFixes||(Q.identityFixes=[])).push(fix);

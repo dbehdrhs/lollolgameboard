@@ -34,6 +34,27 @@ export function followKeyAt(note, t) {
 const trackOf = (ix, key) => ix?.byKey?.get(key) || ix?.tracks.find(x => x.key === key) || null;
 export function withKeys(ix) { if (ix && !ix.byKey) ix.byKey = new Map(ix.tracks.map(t => [t.key, t])); return ix; }
 
+// #53 같은 묶음 다음 추적으로 자동 넘어가기(ix.next가 있을 때만). 손 이음이 앞서고 autoSkip에 든 키로는 넘어가지 않는다. 저장하지 않고 그릴 때마다 계산한다
+export function effectiveFollow(note, ix) {
+  const segs = note.follow || [];
+  if (!ix?.next || !segs.length) return segs;
+  const skip = new Set(note.autoSkip || []), out = [];
+  segs.forEach((seg, i) => {
+    out.push(seg);
+    const until = i + 1 < segs.length ? segs[i + 1].from : note.t1;
+    let k = seg.key, last = seg.from;
+    for (const seen = new Set([k]); ;) {
+      const nx = ix.next.get(k), t = nx && !skip.has(nx) && !seen.has(nx) && trackOf(ix, nx);
+      if (!t) break;
+      const from = +(t.start / FPS).toFixed(2);
+      if (from <= last + 1e-6 || from >= until - 1e-6) break;
+      out.push({key: nx, from, auto: true}); seen.add(nx); k = nx; last = from;
+    }
+  });
+  return out;
+}
+export const withAuto = (note, ix) => ix?.next && !note.draft ? {...note, follow: effectiveFollow(note, ix)} : note;
+
 // 선수 강조 원의 상태: follow(그 추적의 지금 표본) / lost(마지막 관측 표본, 다른 선수로 옮기지 않음) / none
 export function followState(note, ix, f) {
   const key = followKeyAt(note, f / FPS);
