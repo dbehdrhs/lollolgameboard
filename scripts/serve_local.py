@@ -140,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
             base=ROOT/'analysis'/path.split('/')[2];candidate=ROOT/path[1:]
         elif path.startswith('/video/'):
             candidate=VIDEOS/path[7:];base=VIDEOS
-            if candidate.suffix.lower()!='.mp4':self.send_error(404);return
+            if candidate.suffix.lower() not in ('.mp4','.mov'):self.send_error(404);return   # #23 고정본 휴대폰 녹화(.MOV)
         else:
             self.send_error(404);return
         candidate=candidate.resolve()
