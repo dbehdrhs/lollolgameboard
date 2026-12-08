@@ -30,7 +30,7 @@
   <section class="sc-pane"><h2>B 편집본(공 따라감) <small id="sc-b-name"></small></h2><video id="sc-b" preload="auto" playsinline controls></video>
    <div class="sc-step"><button id="sc-b-prev" type="button">B ◀ 1프레임</button><button id="sc-b-next" type="button">B 1프레임 ▶</button><output id="sc-b-time"></output></div></section>
   <section class="sc-pane"><h2>A 고정본(경기 시간 기준) <small id="sc-a-name"></small></h2><video id="sc-a" preload="auto" playsinline muted></video>
-   <div class="sc-step"><button id="sc-a-prev" type="button">A ◀ 1프레임</button><button id="sc-a-next" type="button">A 1프레임 ▶</button><output id="sc-a-time"></output></div></section>
+   <div class="sc-step"><button id="sc-a-prev10" type="button">A ◀◀ 10</button><button id="sc-a-prev" type="button">A ◀ 1프레임</button><button id="sc-a-next" type="button">A 1프레임 ▶</button><button id="sc-a-next10" type="button">A 10 ▶▶</button><output id="sc-a-time"></output></div></section>
  </div>
  <div class="sc-bar">
   <button id="sc-play" type="button">재생/일시정지</button>
@@ -38,15 +38,17 @@
   <span>구간 <output id="sc-seg"></output></span>
   <span>시점 <output id="sc-cov"></output></span>
   <span id="sc-manual" hidden class="sc-unc">A를 손으로 맞추는 중(B를 옮기거나 재생하면 자동으로 돌아감)</span>
-  <button id="sc-mark" type="button">기준점 기록(지금 두 화면이 같은 순간)</button>
+  <button id="sc-refstart" type="button">기준점 찍기 시작</button>
+  <span id="sc-refmode" hidden class="sc-unc">기준점 모드: A는 자동 위치에서 일부러 밀어 두었습니다. B를 재생하면 끝납니다</span>
+  <button id="sc-mark" type="button" disabled>기준점 기록(지금 두 화면이 같은 순간)</button>
  </div>
  <div class="sc-cols">
   <div class="sc-box"><h3>대표 장면 3개: 두 영상이 같은 순간인가요?</h3><table><thead><tr><th>장면</th><th>B 시각</th><th>판정</th></tr></thead><tbody id="sc-scenes"></tbody></table>
-   <p>장면을 열면 4초 재생합니다. 공을 차는 순간, 휘슬처럼 짧은 사건으로 보세요. 어긋나 보이면 A를 1프레임씩 옮겨 맞춘 뒤 '기준점 기록'을 누르세요.</p></div>
+   <p>장면을 열면 4초 재생합니다. 공을 차는 순간, 휘슬처럼 짧은 사건으로 보세요. 재생 중에는 A가 B보다 한두 프레임 벌어질 수 있으니 프레임 차이는 멈춘 화면으로 판단하세요. 어긋나 보이면 '기준점 찍기 시작'으로 그 구간에 기준점을 찍으세요.</p></div>
   <div class="sc-box"><h3>편집본 컷</h3><table><thead><tr><th>B 시각</th><th>찾은 방법</th><th>판정</th></tr></thead><tbody id="sc-cuts"></tbody></table>
    <p>컷 앞뒤 2초를 재생합니다. 목록에 없는 컷을 보면 그 순간에 멈추고 <button id="sc-addcut" type="button">지금 B 시각을 놓친 컷으로 추가</button></p></div>
  </div>
- <div class="sc-box" style="margin-top:12px"><h3>기준점 <button id="sc-clear" type="button">모두 지우기</button></h3><table><thead><tr><th>B 시각</th><th>A 시각</th><th>사람 offset</th><th>자동 offset</th><th>차이</th></tr></thead><tbody id="sc-refs"></tbody></table></div>
+ <div class="sc-box" style="margin-top:12px"><h3>기준점 <button id="sc-clear" type="button">모두 지우기</button></h3><table><thead><tr><th>B 시각</th><th>A 시각</th><th>사람 offset</th><th>시작 뒤 옮긴 프레임</th></tr></thead><tbody id="sc-refs"></tbody></table></div>
  <div class="sc-box" style="margin-top:12px"><h3>결과 글(이슈 댓글용) <button id="sc-copy" type="button">복사</button></h3><textarea id="sc-out" readonly></textarea></div>
 </main>
 </body></html>
