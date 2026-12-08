@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {freshProject,frameAt,putFrame,makeTactic,History,clone,validateProject} from '../app/model.mjs';
+import {freshProject,frameAt,putFrame,makeTactic,History,clone,validateProject,DEFAULT_MATCH} from '../app/model.mjs';
 const videos=[1,2,3,4].map(quarter=>({quarter,duration:1500}));
 const player={id:'home-6',team:'home',number:'6',x:.4,y:.5};
 const ball={id:'ball',team:'ball',number:'공',x:.5,y:.55};
@@ -84,4 +84,27 @@ test('team palette: old default colors migrate once, custom colors and records a
  for(const bad of [{team1:''},{team1:'x'.repeat(41)},{team1:3},'롤롤'])assert.throws(()=>{const b=freshProject();b.teams.names=bad;validateProject(b,videos);});
  const chosen=freshProject();chosen.teams={palette:2,colors:{team1:'#4fc3f7',team2:'#ff7043'}};   // 이전 뒤 사용자가 일부러 고른 파랑·주황은 그대로
  assert.deepEqual([validateProject(chosen,videos).teams.colors.team1,validateProject(chosen,videos).teams.colors.team2],['#4fc3f7','#ff7043']);
+});
+// #23 경기 구분: 기본 경기는 인자 없이 예전 자료와 같고, 옛 저장 자료가 그대로 읽힌다. 다른 경기는 자기 쿼터만 받는다
+test('default match project is unchanged and old saved projects still load',()=>{
+ const old={version:1,match:'lollolfc-wons-2026-11-01',teams:freshProject().teams,field:freshProject().field,
+  quarters:Object.fromEntries([1,2,3,4].map(q=>[q,{frames:[],scenes:[],tactics:[],camera:{enabled:true,x:.5,y:.5,width:.82,height:.72},cameraFrames:[],teamFix:{},fieldCalib:[]}]))};
+ assert.deepEqual(freshProject(),old);
+ assert.deepEqual(freshProject(DEFAULT_MATCH),old);
+ const saved=freshProject();putFrame(saved.quarters[3],30,[player]);
+ const raw=JSON.parse(JSON.stringify(saved));
+ assert.deepEqual(validateProject(raw,videos),validateProject(raw,videos,DEFAULT_MATCH));
+ assert.equal(validateProject(raw,videos).quarters[3].frames[0].positions[0].id,'home-6');
+ assert.throws(()=>validateProject({...raw,match:'x'},videos),/이 예제의 프로젝트 JSON이 아닙니다/);
+});
+test('another match keeps its own quarters and rejects other match exports',()=>{
+ const m={id:'261206_01',quarters:[1]},vids=[{quarter:1,duration:1311}];
+ const p=freshProject(m);
+ assert.equal(p.match,'261206_01');assert.deepEqual(Object.keys(p.quarters),['1']);
+ putFrame(p.quarters[1],12.4,[player]);
+ const back=validateProject(JSON.parse(JSON.stringify(p)),vids,m);
+ assert.equal(back.quarters[1].frames[0].time,12.4);
+ assert.throws(()=>validateProject(freshProject(),vids,m),/이 경기의 프로젝트 JSON이 아닙니다/);
+ assert.throws(()=>validateProject(p,videos),/이 예제의 프로젝트 JSON이 아닙니다/);
+ assert.throws(()=>validateProject({...p,quarters:{1:p.quarters[1],2:p.quarters[1]}},vids,m),/쿼터 1 정보가 필요합니다/);
 });

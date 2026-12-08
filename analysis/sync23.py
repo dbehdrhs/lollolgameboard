@@ -5,11 +5,13 @@
   python.exe -u -m analysis.sync23 segments     # 컷 후보 + 구간별 offset → work/sync23/segments.json
   python.exe -u -m analysis.sync23 cutcheck     # 화면 컷과 소리 offset이 바뀌는 시각 비교 → work/sync23/cut-check.json
   python.exe -m analysis.sync23 export         # 확인 화면 자료 → app/auto/sync23-261206_01.json
+  python.exe -m analysis.sync23 matches        # app/auto/sync23-*.json → 경기 목록 app/auto/matches.json(메인 화면 여러 경기, 개발 설정)
 
 경기 시간 = 기준(고정본 WIZZ6811) 영상 시각. 편집본 시각 s의 경기 시간 = s + offset(그 구간).
 원본은 읽기만 하고, 오디오·프레임은 메모리에서만 다룬다. 디스크에는 작은 특징값과 표만 남는다.
 """
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -454,5 +456,33 @@ def cut_check():
     (OUT / 'cut-check.json').write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding='utf-8')
 
 
+MATCHES_OUT = ROOT / 'app/auto/matches.json'
+
+
+def match_title(quarter):
+    """경기 이름은 기준이 아닌 영상 파일 이름에서 쿼터 표기('1Q')를 뺀 것. 없으면 None(화면은 id를 쓴다)."""
+    for v in quarter['videos']:
+        if v['id'] != quarter['ref']:
+            stem = Path(v['file']).stem
+            t = re.sub(r'\s*\b\d\s*Q\b', '', stem).strip()
+            if t:
+                return t
+    return None
+
+
+def matches():
+    """app/auto/sync23-*.json마다 경기 하나. 같은 match_id 파일이 여럿이면 쿼터를 모은다."""
+    by = {}
+    for f in sorted((ROOT / 'app/auto').glob('sync23-*.json')):
+        d = json.loads(f.read_text(encoding='utf-8'))
+        q = d['quarter']
+        m = by.setdefault(d['match_id'], {'id': d['match_id'], 'title': None, 'quarters': []})
+        m['title'] = m['title'] or match_title(q)
+        m['quarters'].append({'q': q['q'], 'sync': f.name, 'views': len(q['videos'])})
+    out = {'source': 'analysis/sync23 matches', 'matches': [{**m, 'title': m['title'] or m['id']} for m in by.values()]}
+    MATCHES_OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(MATCHES_OUT, [(m['id'], m['title'], [x['q'] for x in m['quarters']]) for m in out['matches']])
+
+
 if __name__ == '__main__':
-    {'probe': probe, 'video': video, 'segments': segments, 'cutcheck': cut_check, 'export': export}[sys.argv[1]]()
+    {'probe': probe, 'video': video, 'segments': segments, 'cutcheck': cut_check, 'export': export, 'matches': matches}[sys.argv[1]]()

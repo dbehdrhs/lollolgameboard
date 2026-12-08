@@ -14,9 +14,11 @@ export function freshTeams() { return {ours: null, palette: TEAM_PALETTE, colors
 // 사용자가 아는 실제 구장 치수(m, 선택). 입력하면 dev가 경기장 보정을 그 값으로 고정해 다시 맞춘다(앱은 저장·표시만).
 export const FIELD_KEYS = ['length', 'width', 'box_depth', 'box_width', 'circle_r'];
 export function freshField() { return Object.fromEntries(FIELD_KEYS.map(k => [k, null])); }
-export function freshProject() {
-  return {version: VERSION, match: 'lollolfc-wons-2026-11-01', teams: freshTeams(), field: freshField(),
-      quarters: Object.fromEntries([1,2,3,4].map(q => [q, {frames: [], scenes: [], tactics: [], camera: {enabled: true, x: .5, y: .5, width: .82, height: .72},
+// #23 경기 구분: 기본 경기(원스FC 2026.11.01, 1–4Q)는 인자 없이 지금과 같은 자료를 만든다. 다른 경기는 경기 목록(app/auto/matches.json)에서 온다
+export const DEFAULT_MATCH = Object.freeze({id: 'lollolfc-wons-2026-11-01', quarters: Object.freeze([1, 2, 3, 4])});
+export function freshProject(match = DEFAULT_MATCH) {
+  return {version: VERSION, match: match.id, teams: freshTeams(), field: freshField(),
+      quarters: Object.fromEntries(match.quarters.map(q => [q, {frames: [], scenes: [], tactics: [], camera: {enabled: true, x: .5, y: .5, width: .82, height: .72},
       cameraFrames: [], teamFix: {}, fieldCalib: []}]))};
 }
 export function frameAt(quarter, time) {
@@ -175,15 +177,16 @@ export function notes(value, duration = 7200) {
     return {id: id(n.id), name: text(n.name ?? '', 100, '지시 이름'), t0, t1, follow, items, color: n.color, at: number(n.at, 0, 1e14, '지시 저장 시각'), ...(autoSkip.length ? {autoSkip} : {})};
   }), 'id');
 }
-export function validateProject(raw, videos) {
-  check(object(raw)&&raw.version===VERSION&&raw.match==='lollolfc-wons-2026-11-01'&&object(raw.quarters),'이 예제의 프로젝트 JSON이 아닙니다.');
-  const project=freshProject();
+export function validateProject(raw, videos, match = DEFAULT_MATCH) {
+  const dflt=match.id===DEFAULT_MATCH.id;
+  check(object(raw)&&raw.version===VERSION&&raw.match===match.id&&object(raw.quarters),dflt?'이 예제의 프로젝트 JSON이 아닙니다.':'이 경기의 프로젝트 JSON이 아닙니다.');
+  const project=freshProject(match);
   project.teams=teams(raw.teams);
   if(raw.youtube!=null)project.youtube=validateYouTube(raw.youtube); // #40 YouTube 링크 ↔ 쿼터 대응(선택 필드, 하위 호환)
   project.field=freshField();
   if(raw.field!=null){check(object(raw.field),'구장 치수 형식이 잘못됐습니다.');for(const k of FIELD_KEYS){const v=raw.field[k];if(v!=null)project.field[k]=number(v,1,200,'구장 치수');}}
-  check(Object.keys(raw.quarters).length===4,'쿼터 1–4 정보가 필요합니다.');
-  for(const q of [1,2,3,4]) {
+  check(Object.keys(raw.quarters).length===match.quarters.length,dflt?'쿼터 1–4 정보가 필요합니다.':`쿼터 ${match.quarters.join('·')} 정보가 필요합니다.`);
+  for(const q of match.quarters) {
     const source=raw.quarters[q];check(object(source),'쿼터 정보가 없습니다.');
     const duration=videos.find(v=>v.quarter===q)?.duration || 7200;
     const time=v=>number(v,0,duration+.1,'영상 시각');
