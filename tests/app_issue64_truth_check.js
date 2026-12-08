@@ -1,6 +1,7 @@
 // #64 정답 확인 화면(app/dev/truth64.html): 앱 첫 화면 안 iframe으로 열어 두 영상이 열리는지, 순간을 고르면 A·B가 같은 경기 시각 프레임에 멈추는지,
 // 그림 클릭이 경기장 좌표로 바뀌는지, 결과 글, 1단계에서 미니맵 결과 자료를 읽지 않는지(치수 파일 하나만), 가로 넘침.
-// 2단계: 지도 두 개에 점이 그려지는지, 점 판정이 결과 글(truth64-p2-json)에 들어가는지, 그때 v5·v5i 경기장 파일만 받는지.
+// 2단계: 지도 두 개에 점이 그려지는지, 점 판정이 결과 글(truth64-p2-json)에 들어가는지, 그때 v5·v5i 경기장 파일만 받는지,
+// 두 지도가 같은 순간은 한 번 판정이 양쪽에 들어가는지(same 1), 진행 표시 'k/30'.
 // 이 PC 저장(localStorage)은 점검 전 값으로 되돌린다.
 // python3 scripts/analysis_probe.py appcheck --out <폴더> --check-script tests/app_issue64_truth_check.js --widths 1440,480 --app-port 8792 --cdp-port 9242
 // __CHECK_ARG__ = {}
@@ -54,6 +55,15 @@
   const req2 = w.performance.getEntriesByType('resource').map(e => decodeURIComponent(new URL(e.name).pathname)).filter(p => /\/auto\/261206_01\/v5i?\/field-/.test(p));
   out.phase2 = {m1, m2, labelled: p2[ms[0].id], order0: T.order(0), order1: T.order(1), mapHidden1: doc.getElementById('tr-p1').hidden, mapLabels: doc.getElementById('tr-m1-n').textContent,
     fieldRequests: req2, p1RequestsBeforeStep2: out.requests.results.length};
+  // 두 지도가 같은 순간(M02, B 불확실): '같음' 안내, 지도 2에서 고른 판정이 지도 1에도 같게 들어가는지, 2단계 진행 표시
+  const sameNote1 = !doc.getElementById('tr-same').hidden;
+  T.show(1);
+  await wait(() => !doc.getElementById('tr-same').hidden, 'same note', 300);
+  doc.querySelectorAll('#tr-m2 .pt')[1].dispatchEvent(new w.MouseEvent('click', {bubbles: true}));
+  await sleep(200);
+  const p2s = JSON.parse(T.report().split('truth64-p2-json ')[1])[ms[1].id];
+  out.sameMoment = {id: ms[1].id, noteOnM01: sameNote1, note: !doc.getElementById('tr-same').hidden, same: p2s.same ?? null,
+    m1: p2s.m1, m2: p2s.m2, mirrored: JSON.stringify(p2s.m1) === JSON.stringify(p2s.m2), progress: doc.getElementById('tr-progress').textContent};
   T.setStep(1);
   if (before === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, before);
   out.storageRestored = localStorage.getItem(KEY) === before;

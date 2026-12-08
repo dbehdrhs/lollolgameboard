@@ -34,12 +34,18 @@ async function framePoints(kind, frame) {
   return f ? f.o.filter(o => o.k === 'p').sort((p, q) => String(p.key).localeCompare(String(q.key))).map(o => [o.X, o.Y]) : null;
 }
 const p2 = () => (state.p2[cur().id] ??= {m1: {}, m2: {}});
+// 두 지도 점이 같은 순간(B 불확실 → 통합 = A 단독)은 한 번만 판정해 양쪽에 같게 넣는다. 따로 판정하면 판정 흔들림이 방식 차이로 셈된다
+const p2done = x => !!x && x.n1 != null && x.n2 != null && Object.keys(x.m1).length >= x.n1 && Object.keys(x.m2).length >= x.n2;
 async function drawMaps() {
   const m = cur(), i = idx, o = order(i), kinds = o ? ['ab', 'a'] : ['a', 'ab'];
-  for (const [n, kind] of [[1, kinds[0]], [2, kinds[1]]]) {
-    const s = $('tr-m' + n), pts = await framePoints(kind, m.frame);
-    if (cur() !== m) return;
-    drawLines(s); const lab = p2()['m' + n];
+  const P = await Promise.all(kinds.map(k => framePoints(k, m.frame)));
+  if (cur() !== m) return;
+  const x = p2(), same = !!P[0] && JSON.stringify(P[0]) === JSON.stringify(P[1]);
+  if (same) { x.same = 1; x.m2 = x.m1; } else delete x.same;
+  $('tr-same').hidden = !same;
+  for (const n of [1, 2]) {
+    const s = $('tr-m' + n), pts = P[n - 1];
+    drawLines(s); const lab = x['m' + n];
     (pts || []).forEach(([X, Y], k) => { const [x, y] = toSvg(X, Y); const c = el('circle', {class: 'pt', cx: x, cy: y, r: 1.1, 'data-k': k}); if (lab[k]) c.dataset.l = lab[k]; s.append(c); });
     const cnt = Object.values(lab).reduce((a, l) => (a[l] = (a[l] ?? 0) + 1, a), {});
     $(`tr-m${n}-n`).textContent = pts ? `점 ${pts.length} · 판정 ${Object.keys(lab).length}${Object.keys(cnt).length ? ' (' + Object.entries(cnt).map(([l, c]) => `${LABEL[l]} ${c}`).join(', ') + ')' : ''}` : '자료 없음';
@@ -48,8 +54,9 @@ async function drawMaps() {
 }
 function clickMap(n, ev) {
   const k = ev.target?.dataset?.k; if (k === undefined) return;
-  const l = document.querySelector('input[name=tr-l]:checked')?.value ?? 'ok', lab = p2()['m' + n];
+  const l = document.querySelector('input[name=tr-l]:checked')?.value ?? 'ok', x = p2(), lab = x['m' + n];
   if (lab[k] === l) delete lab[k]; else lab[k] = l;
+  if (x.same) x.m1 = x.m2 = lab;
   save();
 }
 function setStep(n) { state.step = n; save(); }
@@ -128,12 +135,14 @@ function render() {
   const m = cur(), a = state.answers[m.id] ?? {};
   $('tr-title').textContent = `${m.id} (B 구간 ${m.b_seg})`;
   $('tr-time').textContent = fmtSec(m.match_t, 2);
-  $('tr-progress').textContent = `${moments.filter(x => done(state.answers[x.id])).length}/${moments.length} 완료`;
+  $('tr-progress').textContent = state.step === 2
+    ? `2단계 판정 끝난 순간 ${moments.filter(x => p2done(state.p2[x.id])).length}/${moments.length}`
+    : `${moments.filter(x => done(state.answers[x.id])).length}/${moments.length} 완료`;
   const list = $('tr-list');
   if (list.children.length !== moments.length) {
     list.replaceChildren(...moments.map((x, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x.id; b.addEventListener('click', () => show(i)); return b; }));
   }
-  [...list.children].forEach((b, i) => { b.dataset.done = String(done(state.answers[moments[i].id])); b.setAttribute('aria-current', String(i === idx)); });
+  [...list.children].forEach((b, i) => { b.dataset.done = String(state.step === 2 ? p2done(state.p2[moments[i].id]) : done(state.answers[moments[i].id])); b.setAttribute('aria-current', String(i === idx)); });
   const n = $('tr-n');
   if (document.activeElement !== n) n.value = a.n ?? '';
   $('tr-n-unsure').checked = !!a.nUnsure;
@@ -156,7 +165,7 @@ function report() {
   }
   lines.push('', 'truth64-json ' + JSON.stringify(out));
   const p = {};
-  moments.forEach((m, i) => { const x = state.p2[m.id]; if (x && (Object.keys(x.m1).length || Object.keys(x.m2).length)) p[m.id] = {o: order(i), n1: x.n1 ?? null, n2: x.n2 ?? null, m1: x.m1, m2: x.m2}; });
+  moments.forEach((m, i) => { const x = state.p2[m.id]; if (x && (Object.keys(x.m1).length || Object.keys(x.m2).length)) p[m.id] = {o: order(i), n1: x.n1 ?? null, n2: x.n2 ?? null, m1: x.m1, m2: x.m2, ...(x.same ? {same: 1} : {})}; });
   if (Object.keys(p).length) {
     lines.push('', `2단계 점 판정: 순간 ${Object.keys(p).length}개`, 'truth64-p2-json ' + JSON.stringify(p));
   }
