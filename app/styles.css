@@ -451,3 +451,13 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 /* #60 실시간 분석: 실행 중에는 분석 자료 점 대신 실시간 점만 보인다 */
 .rt-layer{position:absolute;inset:0;z-index:3;pointer-events:none}
 .rt-on .field-layer{display:none}
+/* #23 여러 시점(개발 설정): 작은 화면은 영상 오른쪽 위. 크게 볼 시점을 바꾸면 자리만 바꾼다(메인 video는 늘 기준 시점) */
+.video-wrap .mv-side{position:absolute;right:8px;top:8px;width:28%;height:auto;aspect-ratio:16/9;z-index:4;background:#000;border:2px solid var(--accent);border-radius:6px;cursor:pointer}
+.video-wrap.mv-swap .mv-side{inset:0;width:100%;height:100%;border:0;border-radius:0;cursor:default;z-index:1}
+.video-wrap.mv-swap #video{position:absolute;right:8px;top:8px;width:28%;height:auto;aspect-ratio:16/9;z-index:4;background:#000;border:2px solid var(--accent);border-radius:6px}
+.video-wrap .mv-gap{position:absolute;right:8px;top:8px;width:28%;aspect-ratio:16/9;z-index:5;display:grid;place-items:center;text-align:center;padding:6px;font-size:12px;background:#0b1419e6;color:#ffd9a0;border-radius:6px;pointer-events:none}
+.video-wrap.mv-swap .mv-gap{inset:0;width:auto;aspect-ratio:auto}
+.mv-panel{display:grid;gap:4px;padding:8px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+.mv-pick{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mv-pick span{color:var(--text)}.mv-pick button{font-size:12px;min-height:32px;padding:4px 10px}.mv-pick select{width:auto}
+.mv-cov{color:var(--text)}.mv-seg,.mv-src{overflow-wrap:anywhere}
+.mv-board-note{margin:8px 16px 0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px;color:var(--text)}

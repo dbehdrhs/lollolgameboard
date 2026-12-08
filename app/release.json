@@ -108,6 +108,12 @@
       "issue": 53,
       "name": "추적 잇기(끊긴 선수 묶음 번호·지시 자동 따라가기)",
       "state": "experimental"
+    },
+    "multi-view": {
+      "issue": 23,
+      "name": "여러 경기·시점(경기 고르기·시점 전환·동기 재생)",
+      "state": "hidden",
+      "note": "개발 설정에서만 켠다(#23 PM 결정 12-08). 경기 목록 app/auto/matches.json"
     }
   }
 }

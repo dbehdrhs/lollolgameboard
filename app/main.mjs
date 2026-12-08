@@ -15,6 +15,7 @@ import {parseYouTubeId,parseStart,linkFor,linkForQuarter} from './yt_core.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 import {loadRelease,createFeatureGate} from './release.mjs';
 import {createRealtime} from './realtime.mjs';
+import {parseMatches,matchModel,storageKey,videoItem,matchSearch} from './match_core.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #40 YouTube 링크 재생: video 요소를 YouTube 재생기 덮개로(다른 모듈보다 먼저, 화면 갱신 콜백을 옮길 수 있게)
 let ytMedia=null,ytSel=null;try{ytMedia=window.__yt=createYouTubeMedia(video,{notice:(m,e)=>notice(m,e),onFail:e=>ytFailed(e)});}catch(error){console.warn('YouTube 재생을 준비하지 못했습니다',error);}
@@ -24,7 +25,21 @@ if(!DEV)for(const id of ['player-boxes','field-balltrack-ft']){const el=document
 // #47 기능 스위치(app/release.json): live / experimental / hidden. 파일이 없거나 깨지면 지금 화면 그대로. 다른 모듈을 만들기 전에 읽는다
 const feat=window.__features=createFeatureGate(await loadRelease({search:location.search,dev:DEV}));
 if(feat.rel.problems.length)console.info('[#47 release]',feat.rel.problems.join(' · '));
-const KEY='lollolfc-local-mvp-v1';
+// #23 여러 경기(release.json multi-view, 개발 설정에서만): ?match=<id>가 경기 목록(app/auto/matches.json)에 있으면 그 경기를 연다.
+// 기능이 꺼져 있거나 목록에 없으면 기본 경기(원스FC) 그대로(경기 목록도 받지 않는다)
+const MATCH_PARAM=new URLSearchParams(location.search).get('match');
+if(MATCH_PARAM&&feat.state('multi-view')!=='hidden')feat.setOptIn('multi-view',true); // 경기를 고르면 새로 불러오므로 실험 켜기 칸 상태를 주소로 잇는다
+let matchList=null;
+async function loadMatches(){
+  if(!matchList)try{const r=await fetch('/app/auto/matches.json',{cache:'no-store'});matchList=r.ok?parseMatches(await r.json()).matches:[];}catch{matchList=[];}
+  return matchList;
+}
+const MATCH=MATCH_PARAM&&feat.on('multi-view')?(await loadMatches()).find(m=>m.id===MATCH_PARAM)||null:null;
+const MATCH_M=matchModel(MATCH),QS=MATCH_M.quarters;
+const NO_DATA=MATCH?{base:'/app/auto/none/'}:{}; // 다른 경기: 분석 자료(원스FC 쿼터 파일)를 받지 않는다(없는 폴더 → 모두 없음)
+let syncQ=null,multiView=null; // 다른 경기: 쿼터 → 시점 자료(sync_core 구조), 지금 쿼터의 시점 화면
+const createMultiView=MATCH?(await import('./multiview.mjs')).createMultiView:null; // 기본 경기는 시점 화면 모듈을 받지 않는다
+const KEY=storageKey('lollolfc-local-mvp-v1',MATCH?.id);
 const POS_KEY=KEY+':pos'; // #27 P0-2: 마지막 쿼터·시각(프로젝트 자료와 따로, 프로젝트 JSON 형식은 그대로)
 let posReady=false,lastPosSave=0;
 function savePos(force){
@@ -41,7 +56,7 @@ const format=t=>{
   const c=Math.round(Math.max(0,t||0)*100);
   return `${String(Math.floor(c/6000)).padStart(2,'0')}:${((c%6000)/100).toFixed(2).padStart(5,'0')}`;
 }; // 센티초로 먼저 반올림(59.999 → 01:00.00, 00:60.00 방지)
-let project=freshProject(),
+let project=freshProject(MATCH_M),
   videos=[],
   quarter=1,
   mode='analysis',
@@ -61,7 +76,19 @@ function savedView(value){
   const number=(key,fallback,min,max)=>typeof source[key]==='number'&&Number.isFinite(source[key])&&source[key]>=min&&source[key]<=max?source[key]:fallback;
   return {preset:['top','quarter','side','custom'].includes(source.preset)?source.preset:'quarter',tilt:number('tilt',52,0,88),yaw:number('yaw',-4,-180,180),zoom:number('zoom',.92,.65,1.2)};
 }
+const quarterLabel=v=>v.views?`${v.quarter}Q · 시점 ${v.views} · ${format(v.duration)}`:`${v.quarter}Q · ${format(v.duration)}`;
+async function loadMatchVideos(){
+  syncQ=new Map();
+  for(const x of MATCH.quarters){
+    const r=await fetch('/app/auto/'+x.sync,{cache:'no-store'});
+    if(!r.ok)throw Error(`시점 자료 ${x.sync}를 읽지 못했습니다. python.exe -m analysis.sync23 export를 실행해 주세요.`);
+    syncQ.set(x.q,(await r.json()).quarter);
+  }
+  videos=MATCH.quarters.map(x=>videoItem(x.q,syncQ.get(x.q)));
+  $('quarter').replaceChildren(...videos.map(v=>new Option(quarterLabel(v),v.quarter)));
+}
 async function loadVideos(){
+  if(MATCH)return loadMatchVideos();
   const response=await fetch('/api/videos');
   if(!response.ok)throw Error('영상 목록 요청 실패');
   videos=await response.json();
@@ -94,7 +121,7 @@ function mutate(action){
   const before=clone(project);
   try{
     action();
-    project=validateProject(project,videos);
+    project=validateProject(project,videos,MATCH_M);
     history.push(before);
     storage();
     renderAll();
@@ -127,7 +154,7 @@ function loadQuarter(q,time=0){
  posReady=false; // 새 쿼터 영상이 원하는 시각에 도착한 뒤에만 위치를 저장한다
  quarter=Number(q);mode='analysis';tacticId='';selected='';pending=null;arrowStart=null;history.clear();clearSceneForm();ab=AB_EMPTY; // 쿼터를 바꾸면 이전 영상의 반복 구간 해제(#21)
  const item=videos.find(v=>v.quarter===quarter);if(!item)return;
- $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=DEV?`${item.width}×${item.height} · ${item.fps}fps`:'';$('video-loading').hidden=false;
+ $('quarter').value=quarter;$('video-name').textContent=item.name;$('video-info').textContent=DEV?(item.width?`${item.width}×${item.height} · `:'')+`${item.fps}fps`:'';$('video-loading').hidden=false;
  const yl=ytSource(quarter);
  if(yl){
    $('video-name').textContent=`YouTube ${yl.id} · `+(yl.quarter?`${yl.quarter}Q 분석 자료와 맞춤`:'분석 자료 없음');
@@ -139,6 +166,8 @@ function loadQuarter(q,time=0){
    });
  }
  else{ytMedia?.useFile();video.src='/video/'+encodeURIComponent(item.name);video.load();}
+ if(MATCH){multiView?.destroy();multiView=window.__multiView=createMultiView({wrap:video.parentElement,video,quarter:syncQ.get(quarter),panel:$('mv-panel'),
+   src:f=>'/'+f.split('/').map(encodeURIComponent).join('/')});}
  video.onloadedmetadata=()=>{
    video.currentTime=Math.max(0,Math.min(video.duration,time));
    video.playbackRate=Number($('speed').value);
@@ -815,7 +844,7 @@ $('import').onchange=async e=>{
   if(!file)return;
   try{
     if(file.size>5*1024*1024)throw Error('JSON 파일은 5MB 이하여야 합니다.');
-    const next=validateProject(JSON.parse(await file.text()),videos);
+    const next=validateProject(JSON.parse(await file.text()),videos,MATCH_M);
     if(!confirm('현재 브라우저의 모든 쿼터 기록을 이 파일로 교체할까요? 먼저 JSON으로 백업하는 것을 권합니다.'))return;
     history.push(project);
     project=next;
@@ -862,16 +891,16 @@ $('youtube-download').onclick=async()=>{
 };
 async function start(){
  try{await loadVideos();
-  $('quarter').replaceChildren(...videos.map(v=>new Option(`${v.quarter}Q · ${format(v.duration)}`,v.quarter)));
+  $('quarter').replaceChildren(...videos.map(v=>new Option(quarterLabel(v),v.quarter)));
   let initialTime=30;
   try{
     const raw=localStorage.getItem(KEY);
     if(raw){
       const saved=JSON.parse(raw);
-      project=validateProject(saved.project,videos);
+      project=validateProject(saved.project,videos,MATCH_M);
       if(saved.project?.teams?.palette!==project.teams.palette){try{
         localStorage.setItem(KEY,JSON.stringify({...saved,project}));
-      }catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=[1,2,3,4].includes(saved.quarter)?saved.quarter:1;
+      }catch{/* 저장 못 해도 화면은 새 기본색 */}}quarter=QS.includes(saved.quarter)?saved.quarter:QS[0];
       initialTime=typeof saved.time==='number'&&Number.isFinite(saved.time)?saved.time:30;
       viewMode=saved.viewMode==='3d'&&feat.on('view-3d')?'3d':'2d';
       view3d=savedView(saved.view3d);
@@ -882,7 +911,7 @@ async function start(){
   }
   try{
     const p=JSON.parse(localStorage.getItem(POS_KEY)||'null');
-    if(p&&[1,2,3,4].includes(p.quarter)&&Number.isFinite(p.time)&&videos.some(v=>v.quarter===p.quarter)){
+    if(p&&QS.includes(p.quarter)&&Number.isFinite(p.time)&&videos.some(v=>v.quarter===p.quarter)){
       quarter=p.quarter;
       initialTime=Math.max(0,p.time);
     }
@@ -891,7 +920,7 @@ async function start(){
   loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'자동 저장';
  }catch(error){notice(error.message+' · scripts/serve_local.py로 실행해 주세요.',true);$('video-loading').textContent='로컬 서버/영상 목록 확인 필요';}
 }
-autoOverlay=window.__autoOverlay=createAutoOverlay({video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),
+autoOverlay=window.__autoOverlay=createAutoOverlay({...NO_DATA,video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),
     enabledEl:$('auto-enabled'),badgeEl:$('auto-badge'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
  teamEl:$('auto-team'),teamPanel:{root:$('auto-team-panel'),idEl:$('team-fix-id'),guessEl:$('team-guess'),buttons:[...$('dev-team-fix').querySelectorAll('button[data-team]')]},
  getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
@@ -906,7 +935,7 @@ let fieldView=null;
 const FIELD_IDS=['length','width','box_depth','box_width','circle_r'];
 function renderFieldDims(){for(const k of FIELD_IDS){const el=$('field-'+k);if(document.activeElement!==el)el.value=project.field?.[k]??'';}}
 for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.value.trim();project.field=project.field||{};project.field[k]=v===''?null:Number(v);});
-fieldView=createFieldView({video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
+fieldView=createFieldView({...NO_DATA,...(MATCH?{teamsBase:NO_DATA.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
     speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),
     statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
     getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
@@ -923,7 +952,7 @@ function applyRef(){document.documentElement.classList.toggle('ref-off',!showRef
 $('show-referee').addEventListener('change',()=>{if(feat.on('referee-marks'))try{localStorage.setItem(REF_KEY,$('show-referee').checked?'1':'0');}catch{/* 이번 화면만 */}applyRef();});
 let playerOverlay=null;
 try{
-  playerOverlay=window.__playerOverlay=createPlayerOverlay({video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),
+  playerOverlay=window.__playerOverlay=createPlayerOverlay({...NO_DATA,video,wrap:video.parentElement,toggleEl:$('player-overlay'),boxEl:$('player-boxes'),
       playersEl:$('pl-show-players'),ballEl:$('pl-show-ball'),getShowRef:showRef,useGroups:()=>feat.on('track-relink'),panelEl:$('player-panel'),getQuarter:()=>quarter,getMode:()=>mode,
       getTeams:()=>project.teams,getFixes:q=>project.quarters[q]?.identityFixes||[],addFix:(q,fix)=>mutate(()=>{
     const Q=project.quarters[q];
@@ -982,15 +1011,15 @@ try{
 // #46 탑뷰는 보정 점검 개발 도구(개발 패널, ?dev=1). 개발 모드가 아니거나 기능이 꺼져 있으면 만들지 않는다(요소·WebGL·자료 받기 0)
 let topView=null;
 try{
-  if(DEV&&feat.on('topview-video'))topView=window.__topview=createTopView({video,wrap:video.parentElement,toggleEl:$('topview-video'),getQuarter:()=>quarter,isYouTube:()=>!!ytMedia?.active(),notice});
+  if(DEV&&feat.on('topview-video'))topView=window.__topview=createTopView({...NO_DATA,video,wrap:video.parentElement,toggleEl:$('topview-video'),getQuarter:()=>quarter,isYouTube:()=>!!ytMedia?.active(),notice});
 }catch(error){
   console.warn('탑뷰를 준비하지 못했습니다',error);
 }
 let realtime=null;
 try{
-  realtime=window.__rt=createRealtime({video,yt:ytMedia,pitch:$('pitch'),button:$('rt-start'),statusEl:$('rt-status'),getQuarter:()=>quarter,dev:DEV,
+  if(!MATCH)realtime=window.__rt=createRealtime({video,yt:ytMedia,pitch:$('pitch'),button:$('rt-start'),statusEl:$('rt-status'),getQuarter:()=>quarter,dev:DEV,
       calOverride:DEV&&new URLSearchParams(location.search).get('rtcal')==='none'?'none':null});
-  for(const id of ['yt-stop','yt-back'])$(id).addEventListener('click',()=>realtime.stop());
+  for(const id of ['yt-stop','yt-back'])$(id).addEventListener('click',()=>realtime?.stop());
 }catch(error){
   console.warn('실시간 분석을 준비하지 못했습니다',error);
 } // #60 실험: 링크 재생 화면 공유 → 작전판
@@ -1064,7 +1093,7 @@ function renderTeamSettings(){
 $('team-ours').onchange=e=>mutate(()=>{project.teams.ours=e.target.value||null;});
 for(const k of ['team1','team2','gk','other'])$('team-color-'+k).onchange=e=>mutate(()=>{project.teams.colors[k]=e.target.value;});
 // #33 경기 타임라인(영상 바로 아래). 상태는 여기(project·ab), 그리기와 끌기는 timeline.mjs
-try{timeline=window.__timeline=createTimeline({root:$('match-timeline'),format,
+try{timeline=window.__timeline=createTimeline({...NO_DATA,root:$('match-timeline'),format,
  get:()=>({duration:video.duration>0?video.duration:0,time:video.currentTime||0,quarter,mode,scenes:qdata().scenes,frames:qdata().frames,
      ranges:feat.on('ab-repeat')?qdata().ranges||[]:[],notes:feat.on('coach-notes')?qdata().notes||[]:[],ab:feat.on('ab-repeat')?ab:AB_EMPTY,
      fps:videos.find(v=>v.quarter===quarter)?.fps||25}),
@@ -1153,13 +1182,29 @@ function applyFeatures(){
    } // #44: 표시 대상 줄은 선수 표시 칸을 따라간다 // live: '실험' 표시 없이 일반 레이어(기본 꺼짐은 그대로)
   else if(f.kind==='ui'&&s==='experimental'&&!$('feat-'+f.id)&&EXP_GROUP){ // 늘 보이던 기능을 실험으로: 실험 묶음 안의 켜기 칸(기본 꺼짐)
    const lab=document.createElement('label');lab.className='check';lab.dataset.tier='exp';const inp=document.createElement('input');inp.type='checkbox';inp.id='feat-'+f.id;
-   inp.onchange=()=>{feat.setOptIn(f.id,inp.checked);applyFeatures();renderAll();};lab.append(inp,f.name);EXP_GROUP.append(lab);}}
+   inp.checked=feat.on(f.id);inp.onchange=()=>{feat.setOptIn(f.id,inp.checked);applyFeatures();renderAll();};lab.append(inp,f.name);EXP_GROUP.append(lab);}}
  if(!feat.on('ab-repeat')&&(ab.a!==null||ab.b!==null)){ab=AB_EMPTY;$('ab-name-form').hidden=true;}
  if(!feat.on('view-3d')&&viewMode==='3d')viewMode='2d';
  if(!feat.on('youtube-link')&&ytSel)stopYouTube();
  if(!feat.on('fullscreen-minimap')&&minimap?.active?.())minimap.toggle();
  renderExpNotes();
  applyRef();
+ applyMatches();
+}
+// #23 경기 고르기: 기능이 켜졌을 때만 경기 목록을 받는다. 고르면 그 경기로 새로 불러온다(저장 키·자료가 경기마다 따로)
+function applyMatches(){
+ if(MATCH&&!feat.on('multi-view')){location.search=matchSearch(location.search,null);return;}
+ if(!feat.on('multi-view'))return;
+ loadMatches().then(list=>{
+   const sel=$('match');if(sel.options.length)return;
+   sel.replaceChildren(new Option('원스FC 경기 · 2026.11.01',''),...list.map(m=>new Option(m.title,m.id)));
+   sel.value=MATCH?.id??'';
+   sel.onchange=()=>{location.search=matchSearch(location.search,sel.value||null);};
+ });
+}
+if(MATCH){
+ document.querySelector('.app-header p').firstChild.nodeValue=MATCH.title+' ';
+ $('mv-board-note').hidden=false;
 }
 applyFeatures();
 start();
