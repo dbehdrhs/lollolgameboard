@@ -2,6 +2,7 @@
 
   python3 -m analysis.possess62 diag      # R42 뺏김마다 앞·뒤 소유 조각의 추적·팀·team_conf·공 거리·경합 → diag.json
   python3 -m analysis.possess62 metrics   # 사람 정답 없는 자동 지표(묶음 팀 일관성, 쿼터별 팀 비율, gk·other 후보) → metrics.json
+  python3 -m analysis.possess62 fix       # 4.2 튐 조각 규칙 전후(C판 바탕) → fix.json, events-fix-q{Q}.json
 """
 import json
 import math
@@ -140,5 +141,79 @@ def metrics_cmd():
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
+
+# ---------- 4.2 튐 조각 (측정 전 고정) ----------
+BLIP_N = 5                      # 1.0초 이하(0.2초 표본 5개)
+
+
+def blips(segs):
+    """튐 조각 Y의 번호: 팀이 있고 n ≤ 5, 바로 앞·뒤 조각이 같은 팀 X(≠ Y), 두 틈 모두 3초 안."""
+    out = set()
+    for k in range(1, len(segs) - 1):
+        a, y, b = segs[k - 1], segs[k], segs[k + 1]
+        if (y['team'] and a['team'] and y['n'] <= BLIP_N and a['team'] == b['team'] != y['team']
+                and (y['f0'] - a['f1']) / X.FPS <= E.EVENT_GAP_S and (b['f0'] - y['f1']) / X.FPS <= E.EVENT_GAP_S):
+            out.add(k)
+    return out
+
+
+def drop_blip_turnovers(evs, segs):
+    """튐 조각에서 시작하거나 끝나는 뺏김을 뺀다. 나머지 이벤트는 그대로."""
+    bl = blips(segs)
+    start = {(round(segs[k]['f0'] / X.FPS, 2), segs[k]['key']): k for k in range(len(segs))}
+    keep, gone = [], []
+    for e in evs:
+        if e['type'] == 'turnover':
+            k = start[(e['t'], e['to'])]          # 뺏김 = 조각 k-1 → k
+            if k in bl or k - 1 in bl:
+                gone.append(e)
+                continue
+        keep.append(e)
+    return keep, gone
+
+
+def round_trips(evs):
+    t = [e for e in evs if e['type'] == 'turnover']
+    return sum(1 for a, b in zip(t, t[1:]) if b['t'] - a['t'] <= E.EVENT_GAP_S and b['team'] == a['lost'])
+
+
+def fix_cmd():
+    p = json.loads((ROOT / 'analysis/work/issue42/summary.json').read_text(encoding='utf-8'))['params3']
+    ho = E.holdout_frames()
+    before, after, per_q = {}, {}, {}
+    for q in (1, 2, 3, 4):
+        ball, players, dims = X.load_quarter(q, 'b52', True)
+        tab = E.sample_table(ball, players)
+        att = E.attack(tab)
+        segs = X.possession2(tab, p['r'], att['defends_low_x'], dims['length'])
+        evs, dropped = X.events2(tab, segs, p['r'], p['v'], att, dims, X.ball_speed_c, X.turnover_ok_c)
+        keep, gone = drop_blip_turnovers(evs, segs)
+        before[q] = {'events': evs}
+        after[q] = {'events': keep}
+        cnt = lambda es, k: sum(e['type'] == k for e in es)
+        inside = lambda es: sum(1 for e in es if e['type'] == 'turnover' and not E.excluded(q, round(e['t'] * X.FPS), ho))
+        per_q[q] = {'turnover': [cnt(evs, 'turnover'), cnt(keep, 'turnover')], 'turnover_no_holdout': [inside(evs), inside(keep)],
+                    'pass': [cnt(evs, 'pass'), cnt(keep, 'pass')], 'shot': [cnt(evs, 'shot'), cnt(keep, 'shot')],
+                    'round_trip': [round_trips(evs), round_trips(keep)], 'blip_segments': len(blips(segs)),
+                    'removed': [{'t': e['t'], 'mmss': mmss(e['t']), 'team': e['team']} for e in gone]}
+        doc = {'schema': 'lollolfc-events/1', 'quarter': q, 'rules': X.RULES3 + ' + possess-62 4.2', 'variant': 'C-blip', 'issue': 'GitHub #62',
+               'params': p, 'attack': att, 'events': keep, 'dropped_turnovers': {**dropped, 'blip': len(gone)}}
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / f'events-fix-q{q}.json').write_text(json.dumps(doc, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+    items = json.loads(ITEMS.read_text(encoding='utf-8'))['items']
+    r42 = []
+    for i, it in enumerate(items):
+        if it['type'] == 'turnover' and R42[i] in 'ox':
+            kept = any(e['type'] == 'turnover' and e['t'] == it['t'] and e['to'] == it['to'] for e in after[it['quarter']]['events'])
+            r42.append({'id': it['id'], 'mark': R42[i], 'kept': kept})
+    out = {'rule': 'possess-62 4.2', 'blip_n': BLIP_N, 'per_quarter': per_q,
+           'r42_removed': {'x': sum(1 for r in r42 if r['mark'] == 'x' and not r['kept']), 'o': sum(1 for r in r42 if r['mark'] == 'o' and not r['kept'])},
+           'r42': r42, 'e1_turnover': {'before': X.e1_compare(before)['turnover'], 'after': X.e1_compare(after)['turnover']}}
+    (OUT / 'fix.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
+    print(json.dumps({k: v for k, v in out.items() if k != 'per_quarter'}, ensure_ascii=False))
+    for q, v in per_q.items():
+        print(q, {k: v[k] for k in ('turnover', 'turnover_no_holdout', 'pass', 'shot', 'round_trip', 'blip_segments')})
+
+
 if __name__ == '__main__':
-    {'diag': diag_cmd, 'metrics': metrics_cmd}[sys.argv[1]]()
+    {'diag': diag_cmd, 'metrics': metrics_cmd, 'fix': fix_cmd}[sys.argv[1]]()
