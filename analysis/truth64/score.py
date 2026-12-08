@@ -45,7 +45,11 @@ def score(moments, t1, t2, dims, skip=frozenset(), ball_window=(0, -1, 1, -2, 2)
             b = ans.get('ball')
             if b and b.get('kind') == 'pos' and 0 <= b['X'] <= dims['length'] and abs(b['Y']) <= dims['width'] / 2:
                 r['ball_den'] += 1
-                p = next((b for d in ball_window if (b := ball_of(frame(kind, m['frame'] + d)))), None)
+                p = None
+                for d in ball_window:
+                    p = ball_of(frame(kind, m['frame'] + d))
+                    if p:
+                        break
                 if p is None:
                     r['ball_none'] += 1
                 else:
