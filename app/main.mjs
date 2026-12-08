@@ -15,7 +15,7 @@ import {parseYouTubeId,parseStart,linkFor,linkForQuarter} from './yt_core.mjs';
 import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './timeline_core.mjs';
 import {loadRelease,createFeatureGate} from './release.mjs';
 import {createRealtime} from './realtime.mjs';
-import {parseMatches,matchModel,storageKey,videoItem,matchSearch} from './match_core.mjs';
+import {parseMatches,matchModel,storageKey,videoItem,matchSearch,matchBases} from './match_core.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #40 YouTube 링크 재생: video 요소를 YouTube 재생기 덮개로(다른 모듈보다 먼저, 화면 갱신 콜백을 옮길 수 있게)
 let ytMedia=null,ytSel=null;try{ytMedia=window.__yt=createYouTubeMedia(video,{notice:(m,e)=>notice(m,e),onFail:e=>ytFailed(e)});}catch(error){console.warn('YouTube 재생을 준비하지 못했습니다',error);}
@@ -36,7 +36,9 @@ async function loadMatches(){
 }
 const MATCH=MATCH_PARAM&&feat.on('multi-view')?(await loadMatches()).find(m=>m.id===MATCH_PARAM)||null:null;
 const MATCH_M=matchModel(MATCH),QS=MATCH_M.quarters;
-const NO_DATA=MATCH?{base:'/app/auto/none/'}:{}; // 다른 경기: 분석 자료(원스FC 쿼터 파일)를 받지 않는다(없는 폴더 → 모두 없음)
+const MB=matchBases(MATCH); // #64 경기별 분석 자료(app/auto/<id>/, v5/). 없으면 null
+const NO_DATA=MATCH?{base:MB?MB.v5:'/app/auto/none/'}:{}; // 다른 경기: 원스FC 쿼터 파일을 받지 않는다(자료 없는 경기는 없는 폴더 → 모두 없음)
+const AUTO_BASE=MATCH?{base:MB?MB.auto:'/app/auto/none/'}:{}; // 작전판 v4·팀 파일 폴더
 let syncQ=null,multiView=null; // 다른 경기: 쿼터 → 시점 자료(sync_core 구조), 지금 쿼터의 시점 화면
 const createMultiView=MATCH?(await import('./multiview.mjs')).createMultiView:null; // 기본 경기는 시점 화면 모듈을 받지 않는다
 const KEY=storageKey('lollolfc-local-mvp-v1',MATCH?.id);
@@ -920,7 +922,7 @@ async function start(){
   loadQuarter(quarter,initialTime);$('save-state').textContent=storageBlocked?'저장자료 오류 · 원본 유지':'자동 저장';
  }catch(error){notice(error.message+' · scripts/serve_local.py로 실행해 주세요.',true);$('video-loading').textContent='로컬 서버/영상 목록 확인 필요';}
 }
-autoOverlay=window.__autoOverlay=createAutoOverlay({...NO_DATA,video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),
+autoOverlay=window.__autoOverlay=createAutoOverlay({...AUTO_BASE,video,pitch:$('pitch'),layer:$('auto-layer'),statusEl:$('auto-status'),bannerEl:$('auto-banner'),
     enabledEl:$('auto-enabled'),badgeEl:$('auto-badge'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
  teamEl:$('auto-team'),teamPanel:{root:$('auto-team-panel'),idEl:$('team-fix-id'),guessEl:$('team-guess'),buttons:[...$('dev-team-fix').querySelectorAll('button[data-team]')]},
  getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
@@ -935,7 +937,7 @@ let fieldView=null;
 const FIELD_IDS=['length','width','box_depth','box_width','circle_r'];
 function renderFieldDims(){for(const k of FIELD_IDS){const el=$('field-'+k);if(document.activeElement!==el)el.value=project.field?.[k]??'';}}
 for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.value.trim();project.field=project.field||{};project.field[k]=v===''?null:Number(v);});
-fieldView=createFieldView({...NO_DATA,...(MATCH?{teamsBase:NO_DATA.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
+fieldView=createFieldView({...NO_DATA,...(MATCH?{teamsBase:AUTO_BASE.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
     speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),
     statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
     getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
@@ -1204,7 +1206,7 @@ function applyMatches(){
 }
 if(MATCH){
  document.querySelector('.app-header p').firstChild.nodeValue=MATCH.title+' ';
- $('mv-board-note').hidden=false;
+ $('mv-board-note').hidden=!!MB;
 }
 applyFeatures();
 start();

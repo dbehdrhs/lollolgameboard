@@ -479,7 +479,9 @@ def matches():
         m = by.setdefault(d['match_id'], {'id': d['match_id'], 'title': None, 'quarters': []})
         m['title'] = m['title'] or match_title(q)
         m['quarters'].append({'q': q['q'], 'sync': f.name, 'views': len(q['videos'])})
-    out = {'source': 'analysis/sync23 matches', 'matches': [{**m, 'title': m['title'] or m['id']} for m in by.values()]}
+    # #64 분석 자료가 app/auto/<id>/index.json에 있으면 data: true(앱이 그 폴더를 읽는다)
+    out = {'source': 'analysis/sync23 matches', 'matches': [{**m, 'title': m['title'] or m['id'], **({'data': True} if (ROOT / 'app/auto' / m['id'] / 'index.json').exists() else {})}
+                                                          for m in by.values()]}
     MATCHES_OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
     print(MATCHES_OUT, [(m['id'], m['title'], [x['q'] for x in m['quarters']]) for m in out['matches']])
 

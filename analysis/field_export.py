@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from analysis.board_export import load_chunks  # noqa: E402
 from analysis.field_ptz import CX, CY, W as IW, H as IH, backproject, view_polygon  # noqa: E402
+from analysis import team_colors as TC  # noqa: E402
 from analysis.team_colors import replay  # noqa: E402
 
 SCHEMA = 'lollolfc-auto-board-field/1'
@@ -129,15 +130,19 @@ def export(fit_p, homog_p, series_p, out_dir, quarter=1):
 
 
 def ball_picks(quarter):
-    """공 표본 프레임 → (bbox, conf). analysis/board_export.py의 B2t 2판과 같은 선택(구조 규칙·픽셀 특징·골대 거리 파일이 있으면 사용)."""
+    """공 표본 프레임 → (bbox, conf). analysis/board_export.py의 B2t 2판과 같은 선택(구조 규칙·픽셀 특징·골대 거리 파일이 있으면 사용).
+    TC.MATCH(#64 다른 경기)면 그 경기 검출을 읽고, 원스FC 경기장 대응·특징 파일은 쓰지 않는다(board_export match와 같음)."""
     from analysis import board_export as BE
-    frames = load_chunks(ROOT / f'analysis/work/full/q{quarter}/persons')
+    d = TC.full_dir(quarter)
+    frames = load_chunks(d / 'persons')
     motions = {f['index']: {**f['motion'], 'histL1': f['motion'].get('histL1', 0)} for f in frames if f.get('motion')}
-    ball_frames = load_chunks(ROOT / f'analysis/work/full/q{quarter}/ball')
-    fp, gp = ROOT / f'analysis/work/board/ballfeat-q{quarter}.json', ROOT / f'analysis/work/board/goaldist-q{quarter}.json'
+    ball_frames = load_chunks(d / 'ball')
+    tag = f'{TC.MATCH}-q{quarter}' if TC.MATCH else f'q{quarter}'
+    fp, gp = ROOT / f'analysis/work/board/ballfeat-{tag}.json', ROOT / f'analysis/work/board/goaldist-{tag}.json'
     feats = json.loads(fp.read_text(encoding='utf-8')) if fp.exists() else None
     goal = json.loads(gp.read_text(encoding='utf-8')) if gp.exists() else None
-    sel, cands_of = BE.b2t_full(frames, ball_frames, motions, ROOT / f'analysis/work/field/map-q{quarter}-v2.json', ROOT / 'analysis/work/field/fit-J.json', {}, feats, goal)
+    map_p = None if TC.MATCH else ROOT / f'analysis/work/field/map-q{quarter}-v2.json'
+    sel, cands_of = BE.b2t_full(frames, ball_frames, motions, map_p, ROOT / 'analysis/work/field/fit-J.json', {}, feats, goal)
     out = {}
     for i, v in sel.items():
         if v['source'] in ('B2_score', 'track_lowscore_candidate'):
@@ -306,12 +311,82 @@ def export_map(fit_p, map_p, series_p, out_dir, quarter=1, suspect_ranges=(), no
     print({'dropped_seconds': len(drop_sec), 'unverified_anchor_frames': unverified_frames, 'width_gate': width_info, 'goal_only_seconds': len(goal_only), 'files': len(clips), 'frames': len(frames), 'objects': sum(len(f['o']) for f in frames), 'suspect_frames': sum(f['sus'] for f in frames), 'bytes': total})
 
 
+def camera_foot(Hg):
+    """화면 세로선(x=200, x=1080)의 지면 상(직선) 두 개의 교점 ≈ 카메라 바로 아래 지점(기울기 없는 카메라 근사). 작전판 그림용."""
+    def line(x):
+        a, b = apply(Hg, (x, IH * 0.6)), apply(Hg, (x, IH))
+        return a, (b[0] - a[0], b[1] - a[1])
+    (p, u), (q, v) = line(200), line(IW - 200)
+    den = u[0] * v[1] - u[1] * v[0]
+    if abs(den) < 1e-9:
+        return None
+    t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den
+    return p[0] + t * u[0], p[1] + t * u[1]
+
+
+def export_fixed(calib_p, out_dir, quarter, match):
+    """#64 고정 카메라 경기: 보정 하나를 모든 프레임에 쓴다(카메라가 움직이지 않음은 검출 움직임 측정으로 확인).
+    calib의 cam = field_ptz 카메라(위치·방향·초점·k1, 광각 휨 포함) 또는 Hg = 화면(1280x720) → 지면 호모그래피.
+    선수 = 추적(team_colors replay, 작전판 v4와 같은 ID), 공 = B2t 2판 관측·낮은 신뢰. 원스FC PTZ 대응·폭/골 검사는 쓰지 않는다(그 대응의 실패를 거르는 장치라).
+    좌표·문서 모양은 export_map과 같다(앱 field_view가 그대로 읽음)."""
+    TC.MATCH = match
+    cal = json.loads(Path(calib_p).read_text(encoding='utf-8'))
+    cam = cal['cam'] if 'cam' in cal else {'Hg': cal['Hg']}
+    I = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    d = cal['dims']
+    hw = d['width'] / 2
+    keep = lambda g: g is not None and -15 <= g[0] <= d['length'] + 15 and abs(g[1]) <= hw + 15
+    tracks, _, _, _ = replay(quarter)
+    per = {}
+    for (seg, tid), dets in tracks.items():
+        for fi, b, sc in dets:
+            g = ground(cam, I, ((b[0] + b[2]) / 2, b[3]))
+            if keep(g):
+                per.setdefault(fi, []).append({'k': 'p', 'key': f'{seg}:{tid}', 'id': tid, 'X': round(g[0], 2), 'Y': round(g[1], 2), 's': round(sc, 3)})
+    for i, (b, conf) in ball_picks(quarter).items():
+        g = ground(cam, I, ((b[0] + b[2]) / 2, (b[1] + b[3]) / 2))
+        if keep(g):
+            per.setdefault(i, []).append({'k': 'b', 'X': round(g[0], 2), 'Y': round(g[1], 2), 'conf': conf})
+    idx = sorted(f['index'] for f in load_chunks(TC.full_dir(quarter) / 'persons'))
+    lo, hi = idx[0], idx[-1]
+    vv = view_of(cam, I, n=4)
+    frames = [{'i': fi, 'sus': 0, 'v': vv, 'o': per.get(fi, [])} for fi in idx]
+    foot = cam['C'][:2] if 'C' in cam else camera_foot(cal['Hg']) or (d['length'] / 2, hw + 5)
+    doc = {'schema': SCHEMA, 'data_version': 'auto-board-v5-fixed', 'match': match, 'quarter': quarter, 'start_frame': lo, 'end_frame': hi, 'generated': time.strftime('%Y-%m-%d'),
+           'label': 'EXPERIMENT: pitch coordinates (meters) under ASSUMED dimensions; dev metric only, not human judgment',
+           'coordinate': cal['coordinate'],
+           'person_point': 'bbox bottom-center projected to the ground with one fixed-camera homography (approximation, not footpoint)',
+           'ball_point': 'B2t (2nd version) selected ball center projected to the ground (wrong if the ball is in the air); conf obs = score >= 0.3, low = low-score candidate',
+           'calibration': {k: cal[k] for k in ('method', 'residual_px', 'landmarks_used') if k in cal},
+           'dims_assumed': d, 'dims_label_ko': cal.get('dims_label_ko', '추정 치수'), 'camera': {'X': round(foot[0], 2), 'Y': round(foot[1], 2), 'Z': round(cam['C'][2], 2) if 'C' in cam else None},
+           'error_note': cal.get('note', ''), 'suspect': 'none: one calibration for the whole video (fixed camera)', 'protected': [], 'frames': frames}
+    out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob(f'field-q{quarter}-*.json'):
+        old.unlink()
+    clips = []
+    for fs in range(lo - lo % 1500, hi + 1, 1500):
+        part = [f for f in frames if fs <= f['i'] < fs + 1500]
+        if not part:
+            continue
+        name = f'field-q{quarter}-{fs:06d}.json'
+        (out / name).write_text(json.dumps({**doc, 'start_frame': part[0]['i'], 'end_frame': part[-1]['i'], 'frames': part}, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+        clips.append({'quarter': quarter, 'file': name, 'start_frame': part[0]['i'], 'end_frame': part[-1]['i'], 'bytes': (out / name).stat().st_size})
+    (out / 'index.json').write_text(json.dumps({'schema': 'lollolfc-auto-board-field-index/3', 'match': match,
+                                                'ranges': {str(quarter): {'start_frame': lo, 'end_frame': hi, 'note': cal.get('note', '')}},
+                                                'protected': [], 'clips': clips}, ensure_ascii=False, indent=1), encoding='utf-8')
+    n_p = [sum(1 for o in f['o'] if o['k'] == 'p') for f in frames]
+    print(json.dumps({'files': len(clips), 'frames': len(frames), 'persons_per_frame_median': sorted(n_p)[len(n_p) // 2],
+                      'ball_frames': sum(1 for f in frames if any(o['k'] == 'b' for o in f['o'])), 'camera_foot': [round(v, 1) for v in foot]}))
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--fit', required=True)
+    ap.add_argument('--fixed', help='#64 고정 카메라 보정 JSON(Hg·dims·coordinate). --match·--out과 함께')
+    ap.add_argument('--match', help='#64 경기 id(analysis/work/full/<id>)')
+    ap.add_argument('--fit')
     ap.add_argument('--homog')
     ap.add_argument('--map', help='1Q 전체 대응(analysis/work/field/q1map.py 결과)')
-    ap.add_argument('--series', required=True)
+    ap.add_argument('--series')
     ap.add_argument('--suspect-ranges', default='', help='보정 의심 구간 프레임 범위 a-b,a-b')
     ap.add_argument('--note', default='')
     ap.add_argument('--quarter', type=int, default=1)
@@ -325,7 +400,11 @@ def main():
     ap.add_argument('--dims-label', help='앱 표기용 치수 출처(예: 사용자 제공 치수(대략 95×56m))')
     ap.add_argument('--data-version', default='auto-board-v5.1-field')
     a = ap.parse_args()
-    if a.map:
+    if a.fixed:
+        if not a.match or a.out == ap.get_default('out'):
+            raise SystemExit('--fixed에는 --match와 --out(경기 폴더)이 필요하다')
+        export_fixed(a.fixed, a.out, a.quarter, a.match)
+    elif a.map:
         rng = [tuple(int(v) for v in r.split('-')) for r in a.suspect_ranges.split(',') if r]
         export_map(a.fit, a.map, a.series, a.out, quarter=a.quarter, suspect_ranges=rng, note=a.note, extra_suspect=a.goal_suspect,
                    width=a.width, dims_label=a.dims_label, data_version=a.data_version, y_shift=a.y_shift, touch_obs=a.touch_obs, goal_depth_gate=a.goal_depth_gate, goal_res=a.goal_res)

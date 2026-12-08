@@ -1,5 +1,6 @@
 // #23 여러 경기: 경기 목록(app/auto/matches.json, python3 -m analysis.sync23 matches)과 경기별 저장 키·영상 목록. 화면 없이 계산만 한다.
-// 경기 목록: {matches: [{id, title, quarters: [{q, sync}]}]}. sync = app/auto/ 안 시점 자료 파일(sync_core.mjs 구조의 quarter를 담음).
+// 경기 목록: {matches: [{id, title, quarters: [{q, sync}], data?}]}. sync = app/auto/ 안 시점 자료 파일(sync_core.mjs 구조의 quarter를 담음).
+// data: true = 분석 자료가 app/auto/<id>/(작전판 v4·팀)와 app/auto/<id>/v5/(경기장 좌표)에 있다(#64). 시각·프레임은 기준 시점(A) 25fps 격자.
 // 기본 경기(원스FC)는 목록에 없고, 저장 키·영상 목록(/api/videos)이 지금 그대로다.
 import {DEFAULT_MATCH} from './model.mjs';
 
@@ -18,10 +19,13 @@ export function parseMatches(doc) {
     if (!qs.length || qs.length !== m.quarters.length || new Set(qs.map(x => x.q)).size !== qs.length) { problems.push(`${id}: 쿼터 오류`); continue; }
     seen.add(id);
     matches.push({id, title: typeof m.title === 'string' && m.title.trim() ? m.title.trim().slice(0, 100) : id,
-      quarters: qs.map(x => ({q: x.q, sync: x.sync})).sort((a, b) => a.q - b.q)});
+      quarters: qs.map(x => ({q: x.q, sync: x.sync})).sort((a, b) => a.q - b.q), ...(m.data === true ? {data: true} : {})});
   }
   return {matches, problems};
 }
+
+/** 분석 자료 주소. 자료 없는 경기·기본 경기는 null(기본 경기는 지금 주소 그대로). */
+export const matchBases = m => m?.data ? {auto: `/app/auto/${m.id}/`, v5: `/app/auto/${m.id}/v5/`} : null;
 
 /** model.mjs의 경기 모양 {id, quarters}. */
 export const matchModel = m => m ? {id: m.id, quarters: m.quarters.map(x => x.q)} : DEFAULT_MATCH;
