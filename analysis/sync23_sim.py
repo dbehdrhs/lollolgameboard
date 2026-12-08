@@ -31,11 +31,15 @@ FPS_CHOICES = (25, 30, 60)
 SAMPLE_S = 0.2                           # 통합·채점 샘플 간격
 
 # 조정 seed 99에서 고른 값(평가 전 고정)
-ALIGN = dict(grid_s=0.05, inlier_m=2.0, min_pairs=60, peak_ratio=1.5, excl_s=1.0, fine_s=0.002, fine_win_s=0.12)
+ALIGN = dict(grid_s=0.05, inlier_m=2.0, min_pairs=60, peak_ratio=1.5, excl_s=1.0, fine_s=0.004, fine_win_s=0.08, mid_s=0.02, mid_win_s=0.5, player_hz=5, player_inl_m=1.5)
 FUSE = dict(px_sigma=3.0, floor_m=0.3, gate2=9.21, conflict_m=3.0, ball_score=0.3, calib_fail_px=4.0)
 DET_PLAYER = dict(p=0.9, px_sigma=2.0)
 TRACK_S = 15.0           # 카메라 안 선수 추적의 평균 ID 유지 시간(초). 짝 판단은 ASSOC_S초 동안의 평균 거리로 한다
 ASSOC_S = 6.0
+SHIFT_KEEP_S = 2.0       # 한 번 잡힌 카메라 쌍의 일정한 위치 차는 이 시간 동안 이어진다고 본다
+SHIFT_GAIN = 2.0         # 위치 차를 인정했을 때 마할라노비스² 평균이 이만큼 넘게 줄어야 시점 간 충돌로 본다
+BALL_VMAX = 35.0         # 공 최고 속도(m/s): 이보다 빠른 예측 속도는 쓰지 않는다
+BALL_ACC = 15.0          # 예측에서 벗어날 수 있는 속도 변화(m/s, 킥·굴절): 충돌을 궤적으로 풀 때 반경 = conflict_m + BALL_ACC × 경과
 
 
 def rot180(x, y):
@@ -336,6 +340,65 @@ def _interp_score(ref_t, ref_xy, t, xy, off, inl):
     return (float(d.mean()), len(d)) if len(d) >= ALIGN['min_pairs'] else (float('inf'), len(d))
 
 
+def player_frames(rec, E, flip, step=1):
+    """녹화의 선수 점: 프레임마다 (녹화 시각, {track: (팀, 지면 xy)})."""
+    out = []
+    for fr in rec['frames'][::step]:
+        if not fr['people']:
+            continue
+        g = to_field(fr, [p['px'] for p in fr['people']], E, flip)
+        out.append((fr['tau'], {p['track']: (p['team'], q) for p, q in zip(fr['people'], g) if np.isfinite(q).all()}))
+    return out
+
+
+def _ref_players_at(ref_pf, ref_tau, q):
+    """기준 녹화의 선수 위치를 녹화 시각 q로 선형 보간(앞뒤 프레임에 같은 track이 있을 때만)."""
+    i = int(np.searchsorted(ref_tau, q))
+    if i <= 0 or i >= len(ref_tau) or ref_tau[i] - ref_tau[i - 1] > 0.1:
+        return None
+    (t0, a), (t1, b) = ref_pf[i - 1], ref_pf[i]
+    w = (q - t0) / (t1 - t0)
+    pts = [(a[k][0], (1 - w) * a[k][1] + w * b[k][1]) for k in a if k in b]
+    return pts or None
+
+
+def _player_cost(ref_pf, ref_tau, rec_pf, off, aff):
+    """offset off에서 카메라 선수 점(아핀 aff로 옮김)과 보간한 기준 선수 점(같은 팀 최근접)의 거리 중 player_inl_m 안의 평균.
+    둘째 반환값은 그 짝들로 다시 맞춘 아핀(2×3). 보정의 이동뿐 아니라 배율·회전 오차도 빼야 한다: 배율 0.6% 오차는 40 m에서
+    0.24 m라, 선수들이 한 방향으로 움직이면 시간 차로 흡수된다(조정 seed 99: 두 절반이 함께 47 ms 틀림)."""
+    ds, src, dst = [], [], []
+    for tau, pts in rec_pf:
+        r = _ref_players_at(ref_pf, ref_tau, tau + off)
+        if r is None:
+            continue
+        for team in (0, 1):
+            A = np.array([q for k, (tm, q) in pts.items() if tm == team]); B = np.array([q for tm, q in r if tm == team])
+            if len(A) == 0 or len(B) == 0:
+                continue
+            A2 = A @ aff[:, :2].T + aff[:, 2]
+            n = np.linalg.norm(A2[:, None, :] - B[None, :, :], axis=2); j = n.argmin(1)
+            ds.append(n[np.arange(len(A)), j]); src.append(A); dst.append(B[j])
+    if not ds:
+        return float('inf'), aff
+    d = np.concatenate(ds); keep = d < ALIGN['player_inl_m']
+    if keep.sum() < ALIGN['min_pairs']:
+        return float('inf'), aff
+    S_ = np.concatenate(src)[keep]; T_ = np.concatenate(dst)[keep]
+    X = np.column_stack([S_, np.ones(len(S_))])
+    sol, *_ = np.linalg.lstsq(X, T_, rcond=None)
+    return float(d[keep].mean()), sol.T
+
+
+def _fit_aff(ref_pf, ref_tau, rec_pf, off, iters=3):
+    aff = np.array([[1.0, 0, 0], [0, 1.0, 0]])
+    for _ in range(iters):
+        c, a2 = _player_cost(ref_pf, ref_tau, rec_pf, off, aff)
+        if not math.isfinite(c):
+            break
+        aff = a2
+    return aff
+
+
 def align(ref, rec, E):
     """rec의 offset(경기 시각 = 녹화 시각 + offset)과 좌우(뒤집기)를 함께 찾는다.
     거친 단계: grid_s 간격 모든 offset에서 inlier 비율 → 최고점이 다음 봉우리(±excl_s 밖)의 peak_ratio배 이상이고 짝 min_pairs 이상이면 자동.
@@ -366,12 +429,38 @@ def align(ref, rec, E):
     out.update({'score': float(top), 'second': float(other), 'pairs': int(npair), 'flip': flip})
     if top <= 0 or (other > 0 and top / other < ALIGN['peak_ratio']):
         out['why'] = 'ambiguous'; return out
-    fine = np.arange(o0 - ALIGN['fine_win_s'], o0 + ALIGN['fine_win_s'] + 1e-9, ALIGN['fine_s'])
-    cost = [(_interp_score(ref_t, ref_xy, t, xy, o, ALIGN['inlier_m'])[0], o) for o in fine]
-    c, o = min(cost)
+    # 세밀 단계: 선수 점(카메라 안 track으로 기준 프레임 사이 보간). 공 하나보다 점이 많아 시간 분해능이 높다
+    # (조정 seed 99: 공 궤적만으로는 앞·뒤 절반의 offset이 50–190 ms 달랐다)
+    ref_pf = ref['players']; ref_tau = np.array([x[0] for x in ref_pf])
+    rec_pf = player_frames(rec, E, flip, step=max(1, rec['fps'] // ALIGN['player_hz']))
+    # 기준 녹화와 겹치는 프레임만 쓴다: 그래야 아래 앞·뒤 절반이 같은 만큼의 짝을 가진다
+    rec_pf = [x for x in rec_pf if ref_tau[0] + 1 <= x[0] + o0 <= ref_tau[-1] - 1]
+    bias = _fit_aff(ref_pf, ref_tau, rec_pf, o0)
+
+    def best_off(sel, center, win, step, b=None):
+        part = [x for x, s_ in zip(rec_pf, sel) if s_]
+        if b is None:     # 쓰는 표본마다 아핀을 다시 맞춘다
+            b = _fit_aff(ref_pf, ref_tau, part, center)
+        grid = np.arange(center - win, center + win + 1e-9, step)
+        return min((_player_cost(ref_pf, ref_tau, part, o, b)[0], o) for o in grid)
+    t = np.array([x[0] for x in rec_pf])
+    allx = np.ones(len(t), bool)
+    c, o = best_off(allx, o0, ALIGN['mid_win_s'], ALIGN['mid_s'], bias)     # 공 궤적의 거친 offset은 ±0.25초까지 틀린다
+    c, o = best_off(allx, o, ALIGN['mid_s'] * 2, ALIGN['fine_s'], bias)
+    fine_center = o
     if not math.isfinite(c):
         out['why'] = 'fine_failed'; return out
-    out.update({'status': 'auto', 'offset': float(o), 'fine_cost_m': c})
+    # 안정성: 앞·뒤 절반이 각각 찾은 offset이 반 프레임(두 영상 중 낮은 fps) 넘게 다르면 확정하지 않는다
+    # 안정성: 겹친 구간을 시간순 3조각으로 나눠 각각 찾은 offset이 모두 전체 값에서 반 프레임(낮은 fps) 안이어야 확정한다.
+    # 두 조각으로는 겹침이 짧고 기준이 골대 뒤일 때 두 조각이 함께 틀린 채 맞았다(조정 seed 99: 43초·23초 겹침에서 −47·−44 ms)
+    edges = np.quantile(t, [0, 1 / 3, 2 / 3, 1])
+    parts = [(t >= edges[i]) & (t <= edges[i + 1]) for i in range(3)]
+    found = [best_off(sel, fine_center, ALIGN['fine_win_s'], ALIGN['fine_s']) for sel in parts]
+    tol = 0.5 / min(ref['fps'], rec['fps'])
+    out.update({'offset_parts': [float(x[1]) for x in found], 'fine_cost_m': c})
+    if not all(math.isfinite(x[0]) and abs(x[1] - o) <= tol for x in found):
+        out['why'] = 'unstable'; return out
+    out.update({'status': 'auto', 'offset': float(o)})
     return out
 
 
@@ -437,6 +526,44 @@ def _remember(hist, players, tm):
                         h.pop(0)
 
 
+def _ball_by_track(balls, hist, tm):
+    """시점 간 공 충돌을 궤적으로 푼다: 후보를 conflict_m 안끼리 묶고, 직전 통합 공(1초 안, 두 점이 있으면 등속 예측)에서
+    conflict_m + BALL_ACC × 경과 안의 묶음이 하나뿐이면 그 묶음을 쓴다. 둘 다 되거나 둘 다 안 되거나 직전 공이 없으면 None(충돌 그대로).
+    임의로 고르지 않는다: 가려진 동안 한 카메라가 신발·머리를 공으로 볼 때가 대부분이다(조정 seed 99: 놓친 103개 중 97개)."""
+    if hist is None:
+        return None
+    groups = []
+    for b in balls:
+        for g in groups:
+            if all(np.linalg.norm(b['xy'] - x['xy']) <= FUSE['conflict_m'] for x in g):
+                g.append(b); break
+        else:
+            groups.append([b])
+    # 둘째 규칙(첫째로 못 풀 때): 카메라마다 자기 직전 후보에서 이어지는 묶음이 하나뿐이면 그것. 참 공은 카메라 안에서 이어 움직이고
+    # 오검출(신발·머리·잡음)은 샘플마다 자리가 바뀐다. 첫째 규칙만으로는 장면이 바뀐 뒤 직전 통합 공이 멀어 풀지 못했다(조정 seed 99: 131건)
+    def own_cont(g):
+        for x in g:
+            prev = hist.get(('cam_ball', x['cam']))
+            if prev and tm - prev[0] <= 0.5 and np.linalg.norm(x['xy'] - prev[1]) <= FUSE['conflict_m'] + BALL_ACC * (tm - prev[0]):
+                return True
+        return False
+    if not hist.get('ball') or tm - hist['ball'][-1][0] > 1.0:
+        cont = [g for g in groups if own_cont(g)]
+        return cont[0] if len(cont) == 1 else None
+    t0, xy0 = hist['ball'][-1]
+    if len(hist['ball']) > 1 and t0 - hist['ball'][-2][0] <= 0.5:     # 직전 두 점의 속도로 예측
+        t1, xy1 = hist['ball'][-2]
+        v = (xy0 - xy1) / (t0 - t1)
+        if np.linalg.norm(v) <= BALL_VMAX:
+            xy0 = xy0 + v * (tm - t0)
+    reach = BALL_ACC * (tm - t0) + FUSE['conflict_m']
+    ok = [g for g in groups if min(np.linalg.norm(x['xy'] - xy0) for x in g) <= reach]
+    if len(ok) == 1:
+        return ok[0]
+    cont = [g for g in (ok or groups) if own_cont(g)]
+    return cont[0] if len(cont) == 1 else None
+
+
 def _camera_shift(pa, pb, tol=1.5, near=8.0):
     """두 카메라 선수 점 사이에 conflict_m보다 큰 일정한 위치 차가 있는가. 같은 팀 짝(near 안)의 차 벡터마다
     그 차로 옮겼을 때 tol 안에 드는 짝 수를 세고, 가장 많이 맞는 차가 conflict_m보다 크고 3짝 이상이며 차 0일 때보다 2배 넘게 맞으면 그렇다.
@@ -449,8 +576,23 @@ def _camera_shift(pa, pb, tol=1.5, near=8.0):
     d = np.array([q['xy'] - p['xy'] for p, q in pairs])
     votes = (np.linalg.norm(d[:, None, :] - d[None, :, :], axis=2) < tol).sum(1)
     k = int(np.argmax(votes))
-    zero = sum(_maha2(p['xy'], p['cov'], q['xy'], q['cov']) < FUSE['gate2'] for p, q in pairs)
-    return votes[k] >= 3 and np.linalg.norm(d[k]) > FUSE['conflict_m'] and votes[k] > 2 * zero
+    v = d[k]
+    if votes[k] < 3 or np.linalg.norm(v) <= FUSE['conflict_m']:
+        return False
+    # 차 v를 인정한 모형이 차 0보다 확실히 낫는가: A의 모든 점에 대해 B의 같은 팀 최적 짝(마할라노비스²)을 차 0과 차 v에서 각각 구해,
+    # 평균이 SHIFT_GAIN 넘게 줄고 70% 넘는 점에서 줄어야 한다. v를 지지하는 짝만 보면 그 짝은 v에 맞아서 뽑혔으니 늘 v가 이긴다(거짓 충돌).
+    # 짝 수로 세면 골대 뒤 카메라(깊이 방향 오차 2–3 m)의 5 m 밀림을 '차 0에서도 맞음'으로 세어 놓쳤다(조정 seed 99 주입: 28–96%)
+    d0, dv = [], []
+    for p in pa:
+        same = [q for q in pb if q['team'] == p['team'] and np.linalg.norm(q['xy'] - p['xy']) < near + np.linalg.norm(v)]
+        if not same:
+            continue
+        d0.append(min(min(_maha2(p['xy'], p['cov'], q['xy'], q['cov']) for q in same), 4 * FUSE['gate2']))
+        dv.append(min(min(_maha2(p['xy'] + v, p['cov'], q['xy'], q['cov']) for q in same), 4 * FUSE['gate2']))
+    if len(d0) < 3:
+        return False
+    d0, dv = np.array(d0), np.array(dv)
+    return float(d0.mean() - dv.mean()) > SHIFT_GAIN and float((dv < d0).mean()) > 0.7
 
 
 def fuse_at(recs, tm, shift=None, hist=None):
@@ -464,7 +606,7 @@ def fuse_at(recs, tm, shift=None, hist=None):
     shift = shift or {}
     views, N = [], len(recs)
     for r in recs:
-        if r['calib_fail'] or r['align']['status'] != 'auto':
+        if r['calib_fail'] or r['align']['status'] not in ('auto', 'manual'):
             continue
         j = nearest_frame(r, tm - r['align']['offset'])
         if j is None:
@@ -491,7 +633,11 @@ def fuse_at(recs, tm, shift=None, hist=None):
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
             pa = [p for p in players if p['cam'] == a]; pb = [p for p in players if p['cam'] == b]
-            if _camera_shift(pa, pb):
+            key = ('bad',) + tuple(sorted((a, b)))
+            now = _camera_shift(pa, pb)
+            if now and hist is not None:
+                hist[key] = tm
+            if now or (hist is not None and tm - hist.get(key, -1e9) <= SHIFT_KEEP_S):
                 bad.add((a, b)); bad.add((b, a))
     # 카메라를 정밀한 순서로 하나씩 더하며, 지금까지의 통합 점과 새 카메라 검출을 1:1 최적 짝(헝가리안)으로 묶는다.
     # 하나씩 가장 가까운 점에 붙이면 붙어 선 두 선수가 엇갈려 묶여 한 명은 합쳐지고 한 명은 두 번 보인다(조정 seed 99: 중복 18%).
@@ -528,11 +674,23 @@ def fuse_at(recs, tm, shift=None, hist=None):
         clash = any(np.linalg.norm(a['xy'] - b['xy']) > FUSE['conflict_m'] and _maha2(a['xy'], a['cov'], b['xy'], b['cov']) > FUSE['gate2']
                     for i, a in enumerate(balls) for b in balls[i + 1:])
         clash = clash or any((a['cam'], b['cam']) in bad for i, a in enumerate(balls) for b in balls[i + 1:])
+        resolved = False
+        cands = list(balls)
         if clash:
+            keep = _ball_by_track(balls, hist, tm)
+            if keep is not None:
+                balls, resolved = keep, True
+        if clash and not resolved:
             ball = {'kind': 'ball', 'state': 'conflict', 'members': balls, 'xy': None}
         else:
             xy, cov = _merge(balls)
-            ball = {'kind': 'ball', 'state': 'obs' if any(b['ref'] for b in balls) else 'other_view', 'members': balls, 'xy': xy, 'cov': cov}
+            ball = {'kind': 'ball', 'state': 'obs' if any(b['ref'] for b in balls) else 'other_view', 'members': balls, 'xy': xy, 'cov': cov,
+                    'resolved_by_track': resolved}
+            if hist is not None:
+                hist['ball'] = (hist.get('ball') or [])[-1:] + [(tm, xy)]
+        if hist is not None:      # 판단이 끝난 뒤에 카메라별 직전 후보를 남긴다
+            for c_ in cands:
+                hist[('cam_ball', c_['cam'])] = (tm, c_['xy'])
     _remember(hist, players, tm)
     return {'t': tm, 'n': len(views), 'N': N, 'players': fused, 'ball': ball, 'bad': sorted(bad)}
 
@@ -548,8 +706,10 @@ def match(seed, k, inject=None):
     for c, name in enumerate(names):
         cam = slots[name]
         start = 0.0 if c == 0 else rng.uniform(0, 120)
+        if inject and c == k - 1:
+            start = rng.uniform(0, 80)          # 주입 카메라는 기준과 40초 넘게 겹치게 둔다(주입 효과를 볼 샘플이 있어야 한다)
         fps = rng.choice(FPS_CHOICES)
-        stop = REC_S / 2 if (inject == 'cut' and c == k - 1) else None
+        stop = (REC_S - start) / 2 if (inject == 'cut' and c == k - 1) else None   # 기준과 겹친 구간 가운데에서 끊는다
         frames = record(rng, w, cam, start, fps, stop=stop)
         E, rms, fail = calibrate(rng, cam, corrupt=(inject == 'calib' and c == k - 1))
         recs.append({'id': f'v{c}', 'slot': name, 'fps': fps, 'start': start, 'frames': frames, 'E': E if E is not None else np.eye(3),
@@ -561,6 +721,7 @@ def match(seed, k, inject=None):
             r['E'] = np.array([[-1, 0, FIELD_X], [0, -1, 0], [0, 0, 1.0]]) @ r['E']
     ref['align'] = {'status': 'auto', 'offset': 0.0, 'flip': ref['flipped']}
     ref['track'] = ball_track(ref, ref['E'], ref['flipped'])
+    ref['players'] = player_frames(ref, ref['E'], ref['flipped'])
     # 기준 카메라의 좌우는 경기 좌표의 정의다(실제에서는 사용자가 '오른쪽 골대'를 정한다). 시뮬레이션은 정답 좌우를 준다.
     res = {'seed': seed, 'K': k, 'cams': []}
     for r in recs[1:]:
@@ -568,6 +729,9 @@ def match(seed, k, inject=None):
             r['align'] = {'status': 'uncertain', 'offset': None, 'flip': None, 'why': 'calib_fail'}
         else:
             r['align'] = align(ref, r, r['E'])
+            if inject and r['align']['status'] != 'auto':
+                # 불확실은 실제로 수동 기준점으로 맞춘다(1절). 주입 검사는 표시를 보는 것이라, 그 카메라를 정답 offset(사람 기준점)으로 둔다
+                r['align'] = {'status': 'manual', 'offset': r['start'], 'flip': r['flipped'], 'why': r['align'].get('why')}
     for r in recs:
         overlap = max(0.0, min(ref['start'] + len(ref['frames']) / ref['fps'], r['start'] + len(r['frames']) / r['fps']) - max(ref['start'], r['start']))
         min_fps = min(ref['fps'], r['fps'])
@@ -612,7 +776,7 @@ def match(seed, k, inject=None):
         if jr is not None and not ref['frames'][jr]['ball_seen']:
             others = False
             for r in recs[1:]:
-                if r['calib_fail'] or r['align']['status'] != 'auto':
+                if r['calib_fail'] or r['align']['status'] not in ('auto', 'manual'):
                     continue
                 j = nearest_frame(r, tm - r['align']['offset'])
                 if j is not None and any(b.get('true') and b['score'] >= FUSE['ball_score'] for b in r['frames'][j]['balls']):
@@ -642,10 +806,10 @@ def match(seed, k, inject=None):
                 'conflicts': conflicts})
     if inject == 'cut':
         r = recs[-1]
-        if r['align']['status'] == 'auto':
+        if r['align']['status'] in ('auto', 'manual'):
             cut_t = r['align']['offset'] + r['stop']
             after = [(n, N) for tm, n, N in cover if tm > cut_t + 0.1 and tm < r['start'] + REC_S - 0.1]
-            res['inject'] = {'kind': 'cut', 'after': len(after), 'flagged': sum(n < N for n, N in after), 'aligned': True}
+            res['inject'] = {'kind': 'cut', 'after': len(after), 'flagged': sum(n < N for n, N in after), 'aligned': r['align']['status']}
         else:
             res['inject'] = {'kind': 'cut', 'aligned': False}
     elif inject == 'calib':
@@ -653,7 +817,7 @@ def match(seed, k, inject=None):
         used = any(r['id'] in p['cams'] for tm in samples[::25] if 0 <= tm < MATCH_S for p in fuse_at(recs, tm)['players'])
         res['inject'] = {'kind': 'calib', 'flagged': r['calib_fail'], 'used': used, 'rms': r['calib_rms'] if math.isfinite(r['calib_rms']) else None}
     elif inject == 'shift':
-        res['inject'] = {'kind': 'shift', 'aligned': recs[-1]['align']['status'] == 'auto', **conflicts}
+        res['inject'] = {'kind': 'shift', 'aligned': recs[-1]['align']['status'], **conflicts}
     return res
 
 
