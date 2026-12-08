@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>롤롤FC 미니맵 정답 확인</title><link rel="stylesheet" href="/app/styles.css"><script type="module" src="/app/dev/truth64.mjs"></script>
+<style>
+.tr-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.tr-pane{border:1px solid #253640;border-radius:10px;background:#111c23;overflow:hidden}
+.tr-pane h2{font-size:13px;margin:0;padding:8px 12px;border-bottom:1px solid #253640;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tr-pane h2 small{color:var(--muted);font-weight:400;overflow-wrap:anywhere}
+.tr-pane video{display:block;width:100%;aspect-ratio:16/9;background:#000}
+.tr-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0;padding:10px 14px;border:1px solid #253640;border-radius:10px;background:#111c23;font-size:13px}
+.tr-bar output{font-variant-numeric:tabular-nums}
+.tr-bar button,.tr-box button{font-size:12px;min-height:32px;padding:6px 9px}
+.tr-warn{color:#ffb8ac}.tr-ok{color:#9be7b7}
+.tr-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.tr-box{border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px}
+.tr-box h3{font-size:13px;margin:0 0 8px}
+.tr-box fieldset{border:0;margin:0 0 8px;padding:0;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.tr-box input[type=number]{width:5em;min-height:32px}
+#tr-pitch{display:block;width:100%;height:auto;background:#1d4d2b;border-radius:6px;cursor:crosshair;touch-action:manipulation}
+#tr-pitch .ln{fill:none;stroke:#e8f2ea;stroke-width:.25;opacity:.8}
+#tr-pitch .ball{fill:#ffe066;stroke:#000;stroke-width:.3}
+.tr-list{display:flex;flex-wrap:wrap;gap:4px}
+.tr-list button{min-width:3.4em}
+.tr-list button[data-done=true]{border-color:#5fbf86}
+.tr-list button[aria-current=true]{outline:2px solid #ffe066}
+#tr-out{width:100%;min-height:160px;font:12px/1.4 monospace;background:#0b1317;color:#dfe9ed;border:1px solid var(--line);border-radius:6px}
+@media(max-width:900px){.tr-grid,.tr-cols{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header class="app-header"><div><strong class="brand">롤롤FC <span>미니맵 정답 확인(#64)</span></strong><p>26.12.26 1Q에서 미리 고른 30개 순간입니다. 순간마다 경기장 안 선수 수와 공 위치를 적습니다. 미니맵 결과는 보이지 않습니다. 답은 이 PC 브라우저에만 저장되고, 아래 결과 글을 이슈 댓글에 붙여 넣습니다.</p></div><div class="header-actions"><a class="button" href="/?dev=1&amp;match=261206_01">← 경기 영상·작전판(개발 모드)</a></div></header>
+<main>
+ <p id="tr-msg" role="status"></p>
+ <div class="tr-box"><h3>순간 <output id="tr-progress"></output></h3><div id="tr-list" class="tr-list"></div></div>
+ <div class="tr-bar">
+  <button id="tr-prev" type="button">◀ 이전 순간</button>
+  <strong id="tr-title"></strong>
+  <span>경기 시각 <output id="tr-time"></output></span>
+  <button id="tr-replay" type="button">앞뒤 2초 다시 보기</button>
+  <button id="tr-next" type="button">다음 순간 ▶</button>
+ </div>
+ <div class="tr-grid">
+  <section class="tr-pane"><h2>A 고정본(경기 전체) <small id="tr-a-name"></small></h2><video id="tr-a" preload="auto" playsinline muted></video></section>
+  <section class="tr-pane"><h2>B 편집본(공 따라감) <small id="tr-b-name"></small></h2><video id="tr-b" preload="auto" playsinline muted></video></section>
+ </div>
+ <div class="tr-cols" style="margin-top:12px">
+  <div class="tr-box"><h3>1. 경기장 안 선수 수</h3>
+   <p>두 팀 선수(골키퍼 포함). 심판·벤치·관중은 빼세요.</p>
+   <fieldset><label>선수 <input id="tr-n" type="number" min="0" max="30" inputmode="numeric"></label><label><input id="tr-n-unsure" type="checkbox"> 모르겠음</label></fieldset>
+  </div>
+  <div class="tr-box"><h3>2. 공 위치</h3>
+   <p>그림은 A 화면 방향입니다(아래 = 카메라 쪽 터치라인, 오른쪽 = A 오른쪽 골문). 공이 있는 곳을 누르세요.</p>
+   <fieldset><label><input type="radio" name="tr-ball" value="pos"> 그림에 찍음</label><label><input type="radio" name="tr-ball" value="hidden"> 안 보임</label><label><input type="radio" name="tr-ball" value="out"> 경기장 밖</label><output id="tr-ball-text"></output></fieldset>
+   <svg id="tr-pitch" role="img" aria-label="경기장 그림, 공 위치를 누르세요"></svg>
+  </div>
+ </div>
+ <div class="tr-box" style="margin-top:12px"><h3>결과 글(이슈 댓글용) <button id="tr-copy" type="button">복사</button></h3><textarea id="tr-out" readonly></textarea></div>
+</main>
+</body></html>
