@@ -4,8 +4,9 @@
 매개변수는 조정 seed 99에서만 고르고, 평가는 seed 2323 한 번이다.
 
     python -m analysis.sync23_sim run --seed 99 --matches 12          # 조정
-    python -m analysis.sync23_sim run --seed 2323 --out analysis/work/sync23/sim-2323.json
-    python -m analysis.sync23_sim inject --seed 2323 --matches 20
+    python -m analysis.sync23_sim run --seed 2424 --out analysis/work/sync23/sim-2424.json            # 2차 평가(5-2절)
+    python -m analysis.sync23_sim run --seed 2424 --auto-only --out analysis/work/sync23/sim-2424-auto.json
+    python -m analysis.sync23_sim inject --seed 2424 --matches 20 --out analysis/work/sync23/inject-2424.json
 """
 from __future__ import annotations
 
@@ -36,7 +37,11 @@ FUSE = dict(px_sigma=3.0, floor_m=0.3, gate2=9.21, conflict_m=3.0, ball_score=0.
 DET_PLAYER = dict(p=0.9, px_sigma=2.0)
 TRACK_S = 15.0           # 카메라 안 선수 추적의 평균 ID 유지 시간(초). 짝 판단은 ASSOC_S초 동안의 평균 거리로 한다
 ASSOC_S = 6.0
+LINK_MIN_N = 10          # track을 잇는 데 필요한 함께 보인 샘플 수(2초)
+LINK_GATE = 4.0          # 이은 track끼리는 지금 거리가 gate2의 이 배수 안이면 묶는다
+MIN_OVERLAP_S = 30.0     # 5절 1항: 이보다 짧게 겹치면 자동 확정하지 않는다
 SHIFT_KEEP_S = 2.0       # 한 번 잡힌 카메라 쌍의 일정한 위치 차는 이 시간 동안 이어진다고 본다
+SHIFT_FRAC = 0.1         # 사후 판단: 함께 본 샘플 중 이 비율 넘게 위치 차가 잡힌 카메라 쌍을 경기 내내 '충돌'로 둔다(조정 seed 99: 정상 ≤0.008, 5 m 밀림 0.26–0.43)
 SHIFT_GAIN = 2.0         # 위치 차를 인정했을 때 마할라노비스² 평균이 이만큼 넘게 줄어야 시점 간 충돌로 본다
 BALL_VMAX = 35.0         # 공 최고 속도(m/s): 이보다 빠른 예측 속도는 쓰지 않는다
 BALL_ACC = 15.0          # 예측에서 벗어날 수 있는 속도 변화(m/s, 킥·굴절): 충돌을 궤적으로 풀 때 반경 = conflict_m + BALL_ACC × 경과
@@ -460,6 +465,10 @@ def align(ref, rec, E):
     out.update({'offset_parts': [float(x[1]) for x in found], 'fine_cost_m': c})
     if not all(math.isfinite(x[0]) and abs(x[1] - o) <= tol for x in found):
         out['why'] = 'unstable'; return out
+    # 5절 1항: 기준과 30초 미만 겹치는 카메라는 '불확실'이다(찾은 offset으로 겹침을 잰다, 리뷰 F2)
+    overlap = min(ref['frames'][-1]['tau'] + ref['start'], o + rec['frames'][-1]['tau']) - max(ref['start'], o)
+    if overlap < MIN_OVERLAP_S:
+        out.update({'why': 'short_overlap', 'overlap_est_s': float(overlap)}); return out
     out.update({'status': 'auto', 'offset': float(o)})
     return out
 
@@ -504,16 +513,66 @@ def _track_cost(hist, f, p, d2, tm):
     if hist is None:
         return d2
     vals = [d2]
+    sym = hist.get('_sym', False)
     for m in f['members']:
         key = (m['track'], p['track']) if m['track'] < p['track'] else (p['track'], m['track'])
-        vals += [v for t, v in hist.get(key, []) if tm - t <= ASSOC_S]
+        if sym:     # 사후 분석: 앞뒤 ASSOC_S/2초(같은 시각은 이번 값으로 이미 들어 있음)
+            vals += [v for t, v in hist.get(key, []) if 0 < abs(tm - t) <= ASSOC_S / 2]
+        else:
+            vals += [v for t, v in hist.get(key, []) if tm - t <= ASSOC_S]
     return float(np.mean(vals))
+
+
+def _link_state(hist, f, p, present):
+    """track 연결(사후 1회차로 정함): 'linked' = f의 관측 중 하나가 p의 track과 연결됨, 'other' = 둘 중 하나가 지금 보이는 다른 track과
+    연결돼 있어 이 짝을 묶으면 안 됨, None = 근거 없음(샘플 비용으로 정함)."""
+    links = hist.get('_links') if hist else None
+    if not links:
+        return None
+    pl = links.get(p['track'], set())
+    if any(m['track'] in pl for m in f['members']):
+        return 'linked'
+    fl = set().union(*(links.get(m['track'], set()) for m in f['members']))
+    if any(t in present and t[0] == p['cam'] for t in fl) or any(t in present and t[0] in f['cams'] for t in pl):
+        return 'other'
+    return None
+
+
+def track_links(pre, min_n=LINK_MIN_N):
+    """1회차 기록으로 track 쌍을 잇는다: 함께 보인 샘플(둘 다 관측됨)마다의 마할라노비스²(기록 없는 샘플은 4·gate2)를 평균해
+    gate2보다 작고, 두 track 모두 상대 카메라에서 이 짝이 가장 낮을 때(서로 최선) 잇는다. 시간이 겹치지 않는 track끼리는 각자 따로 이을 수 있다."""
+    pres = pre.get('_pres', {})
+    cost = {}
+    for key, h in pre.items():
+        if not (isinstance(key, tuple) and len(key) == 2 and isinstance(key[0], tuple)):
+            continue
+        a, b = key
+        both = pres.get(a, set()) & pres.get(b, set())
+        if len(both) < min_n:
+            continue
+        rec = {t: v for t, v in h}
+        cost[key] = sum(rec.get(t, 4 * FUSE['gate2']) for t in both) / len(both)
+    best = {}
+    for (a, b), c in cost.items():
+        for x, y in ((a, b), (b, a)):
+            k = (x, y[0])                    # x track의 y 카메라 쪽 최선
+            if c < best.get(k, (np.inf, None))[0]:
+                best[k] = (c, y)
+    links = {}
+    for (a, b), c in cost.items():
+        if c < FUSE['gate2'] and best[(a, b[0])][1] == b and best[(b, a[0])][1] == a:
+            links.setdefault(a, set()).add(b); links.setdefault(b, set()).add(a)
+    return links
 
 
 def _remember(hist, players, tm):
     """다음 샘플을 위해 서로 다른 카메라·같은 팀 track 쌍의 이번 마할라노비스²를 남긴다(gate 4배 안만)."""
-    if hist is None:
+    if hist is None or hist.get('_frozen'):
         return
+    if hist.get('_keep'):
+        pres = hist.setdefault('_pres', {})
+        for p in players:
+            pres.setdefault(p['track'], set()).add(round(tm, 3))
     for i, a in enumerate(players):
         for b in players[i + 1:]:
             if a['cam'] != b['cam'] and a['team'] == b['team']:
@@ -521,8 +580,8 @@ def _remember(hist, players, tm):
                 if d2 < 4 * FUSE['gate2']:
                     key = (a['track'], b['track']) if a['track'] < b['track'] else (b['track'], a['track'])
                     h = hist.setdefault(key, [])
-                    h.append((tm, d2))
-                    while h and tm - h[0][0] > ASSOC_S:
+                    h.append((round(tm, 3), d2))
+                    while not hist.get('_keep') and h and tm - h[0][0] > ASSOC_S:
                         h.pop(0)
 
 
@@ -633,8 +692,18 @@ def fuse_at(recs, tm, shift=None, hist=None):
     for i, a in enumerate(ids):
         for b in ids[i + 1:]:
             pa = [p for p in players if p['cam'] == a]; pb = [p for p in players if p['cam'] == b]
-            key = ('bad',) + tuple(sorted((a, b)))
+            pair = tuple(sorted((a, b)))
+            if hist is not None and '_bad_pairs' in hist:
+                # 사후 2회차: 1회차에서 경기 전체로 정한 카메라 쌍. 보정 위치 차는 녹화 내내 같아서, 샘플마다 정하면 드문 거짓 판정이
+                # 그 샘플의 묶기를 막는다(조정 seed 99, 수동 기준점 포함: 묶이지 않은 중복 361건이 모두 이것)
+                if pair in hist['_bad_pairs']:
+                    bad.add((a, b)); bad.add((b, a))
+                continue
+            key = ('bad',) + pair
             now = _camera_shift(pa, pb)
+            if hist is not None and hist.get('_keep'):
+                cnt = hist.setdefault('_shift_cnt', {}).setdefault(pair, [0, 0])
+                cnt[0] += bool(now); cnt[1] += 1
             if now and hist is not None:
                 hist[key] = tm
             if now or (hist is not None and tm - hist.get(key, -1e9) <= SHIFT_KEEP_S):
@@ -642,6 +711,7 @@ def fuse_at(recs, tm, shift=None, hist=None):
     # 카메라를 정밀한 순서로 하나씩 더하며, 지금까지의 통합 점과 새 카메라 검출을 1:1 최적 짝(헝가리안)으로 묶는다.
     # 하나씩 가장 가까운 점에 붙이면 붙어 선 두 선수가 엇갈려 묶여 한 명은 합쳐지고 한 명은 두 번 보인다(조정 seed 99: 중복 18%).
     fused = []
+    present = {p['track'] for p in players}
     order = sorted(ids, key=lambda c: np.median([np.trace(p['cov']) for p in players if p['cam'] == c] or [np.inf]))
     for cid in order:
         new = [p for p in players if p['cam'] == cid]
@@ -653,7 +723,10 @@ def fuse_at(recs, tm, shift=None, hist=None):
                 for j, p in enumerate(new):
                     if f['team'] == p['team']:
                         d2 = _maha2(f['xy'], f['cov'], p['xy'], p['cov'])
-                        if d2 < FUSE['gate2']:
+                        link = _link_state(hist, f, p, present)
+                        if link == 'linked' and d2 < LINK_GATE * FUSE['gate2']:
+                            cost[i, j] = 0.1 * d2; cur[i, j] = 0.0       # track 단위로 이미 같은 사람으로 정한 짝
+                        elif link != 'other' and d2 < FUSE['gate2']:
                             cost[i, j] = _track_cost(hist, f, p, d2, tm); cur[i, j] = d2
             rows, cols = linear_sum_assignment(cost)
             used = set()
@@ -696,7 +769,7 @@ def fuse_at(recs, tm, shift=None, hist=None):
 
 
 # ---------------------------------------------------------------- 경기 하나
-def match(seed, k, inject=None):
+def match(seed, k, inject=None, manual=True):
     """경기 하나: 세계 → 카메라 k대 녹화 → 보정 → 정렬 → 통합 → 채점. inject ∈ {None, 'cut', 'calib', 'shift'}."""
     rng = random.Random(seed)
     base = bs.base_cam(); slots = camera_slots(base)
@@ -729,8 +802,9 @@ def match(seed, k, inject=None):
             r['align'] = {'status': 'uncertain', 'offset': None, 'flip': None, 'why': 'calib_fail'}
         else:
             r['align'] = align(ref, r, r['E'])
-            if inject and r['align']['status'] != 'auto':
-                # 불확실은 실제로 수동 기준점으로 맞춘다(1절). 주입 검사는 표시를 보는 것이라, 그 카메라를 정답 offset(사람 기준점)으로 둔다
+            if (inject or manual) and r['align']['status'] != 'auto':
+                # 불확실은 실제로 수동 기준점으로 맞춘다(1절). 그 카메라를 정답 offset(사람 기준점)으로 두고 통합에 넣는다.
+                # 평가도 이 흐름으로 잰다(리뷰 F1: 자동만 넣으면 중복·가림 보완을 카메라 1–2대로 재게 된다). manual=False는 자동만 쓴 값.
                 r['align'] = {'status': 'manual', 'offset': r['start'], 'flip': r['flipped'], 'why': r['align'].get('why')}
     for r in recs:
         overlap = max(0.0, min(ref['start'] + len(ref['frames']) / ref['fps'], r['start'] + len(r['frames']) / r['fps']) - max(ref['start'], r['start']))
@@ -744,15 +818,24 @@ def match(seed, k, inject=None):
                             'score': a.get('score'), 'second': a.get('second'), 'is_ref': r['is_ref']})
     # 통합·채점
     shift = {recs[-1]['id']: (5.0, 0.0)} if inject == 'shift' else None
-    samples, hist = [], {}
+    samples = []
     t = 0.1
     while t < MATCH_S:
         samples.append(t); t += SAMPLE_S
+    # 두 번 돈다(사후 분석이라 뒤 시각도 쓸 수 있다): 1회차는 모든 샘플의 track 쌍 마할라노비스²만 모으고,
+    # 2회차는 그것으로 앞뒤 ±ASSOC_S/2초 평균을 써서 짝을 정한다. 지난 시간만 보면 ID가 막 바뀐 track은 근거가 없어 엇갈렸다.
+    pre = {'_keep': True}
+    for tm in samples:
+        if 0 <= tm - ref['start'] < len(ref['frames']) / ref['fps']:
+            fuse_at(recs, tm, shift, pre)
+    hist = {k: v for k, v in pre.items() if isinstance(k, tuple) and len(k) == 2 and isinstance(k[0], tuple)}
+    hist.update({'_sym': True, '_frozen': True, '_links': track_links(pre),
+                 '_bad_pairs': {k for k, (n, tot) in pre.get('_shift_cnt', {}).items() if tot >= 10 and n / tot > SHIFT_FRAC}})
     dup_p = dup_b = n_s = merge_p = 0
     occl_n = occl_fill = 0; fill_err = []
     trace_n = trace_ok_n = 0
     cover = []
-    conflicts = {'player': 0, 'ball': 0, 'shift_samples': 0, 'shift_flagged': 0}
+    conflicts = {'player': 0, 'ball': 0, 'shift_samples': 0, 'shift_flagged': 0, 'shift_unflagged_merged': 0, 'shift_unflagged_separate': 0}
     for tm in samples:
         if not (0 <= tm - ref['start'] < len(ref['frames']) / ref['fps']):
             continue
@@ -800,7 +883,11 @@ def match(seed, k, inject=None):
             conflicts['shift_samples'] += len(both)
             for who in both:
                 pts = [p for p in f['players'] if any(m['who'] == who for m in p['members'])]
-                conflicts['shift_flagged'] += any(p['conflict'] for p in pts) and len(pts) > 1
+                flagged = any(p['conflict'] for p in pts) and len(pts) > 1
+                conflicts['shift_flagged'] += flagged
+                if not flagged:     # 표시되지 않은 샘플: 밀린 관측이 다른 카메라 관측과 한 점으로 묶였는가, 따로 남았는가(리뷰 F4)
+                    one = any(len({m['cam'] for m in p['members'] if m['who'] == who}) > 1 for p in pts)
+                    conflicts['shift_unflagged_merged' if one else 'shift_unflagged_separate'] += 1
     res.update({'samples': n_s, 'dup_player': dup_p, 'merge_player': merge_p, 'dup_ball': dup_b, 'occl_n': occl_n, 'occl_fill': occl_fill,
                 'fill_err_med': float(np.median(fill_err)) if fill_err else None, 'trace_n': trace_n, 'trace_ok': trace_ok_n,
                 'conflicts': conflicts})
@@ -894,12 +981,13 @@ def main(argv=None):
     ap.add_argument('--seed', type=int, default=99)
     ap.add_argument('--matches', type=int, default=60)
     ap.add_argument('--out')
+    ap.add_argument('--auto-only', action='store_true', help="통합에 자동 정렬 카메라만 넣는다(기본: 불확실은 수동 기준점으로 넣음)")
     a = ap.parse_args(argv)
     results = []
     if a.mode == 'run':
         for i in range(a.matches):
             k = (2, 3, 4)[i * 3 // a.matches] if a.matches >= 3 else 2
-            results.append(match(a.seed * 1000 + i, k))
+            results.append(match(a.seed * 1000 + i, k, manual=not a.auto_only))
             print(json.dumps({'i': i, 'K': k, 'cams': [(c['slot'], c['fps'], c['status'], c['err_ms'], c['overlap_s']) for c in results[-1]['cams'][1:]]}, ensure_ascii=False), flush=True)
         out = {'seed': a.seed, 'summary': summarize(results), 'matches': results}
     else:
