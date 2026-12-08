@@ -4,6 +4,7 @@ import sys, json, math, argparse, statistics
 
 MAPS = {'a': 'app/auto/261206_01/v5/', 'ab': 'app/auto/261206_01/v5i/'}
 HIT_M = 5.0
+NO_MAX = 4   # 조건 5: B만 '선수 아님' 상한(중복·합침과 같은 1%p: (442 + 11) × 1% = 4.5)
 
 
 def tagged(text, tag):
@@ -64,6 +65,7 @@ def players(t1, p2b, bonly):
     """선수 조건 1·3·4를 통합에만 있는 점(B만) 판정으로 정한다(docs/truth64-rules.md '2단계 줄임').
     두 지도의 나머지 점은 같은 추적이라 판정이 같다고 보고, 차이만 센다.
     - 조건 1: 순간마다 줄어든 빠진 선수 = min(새 선수 + 2×두 명 이상, max(0, 정답 선수 수 − A 점 수)). A 점이 저마다 한 명 이하를 대신한다고 본다(A 합침이 있으면 줄어든 수는 그보다 작을 수 있다).
+    - 조건 5: '선수 아님' ≤ '새 선수' 그리고 ≤ NO_MAX.
     - 조건 3·4: A 단독의 중복·합침 수를 모르므로 가장 불리한 경우(A 0개)로 본다. 통합 비율 = B만 중복(합침) / (A 점 + B만 점) ≤ 1%p면 A 값이 무엇이든 만족한다."""
     n_a, cnt, per = bonly['a_points'], {'new': 0, 'dup': 0, 'merge': 0, 'no': 0, 'unlabelled': 0}, {}
     gain = 0
@@ -78,7 +80,9 @@ def players(t1, p2b, bonly):
         per[x['id']] = {**c, 'truth_n': n, 'a_points': len(x['others']), 'missing_reduced': g}
     n_b = sum(len(x['b']) for x in bonly['moments'])
     dup_rate, merge_rate = cnt['dup'] / (n_a + n_b), cnt['merge'] / (n_a + n_b)
-    cond = None if cnt['unlabelled'] else {'missing': gain > 0, 'dup': dup_rate <= 0.01, 'merge': merge_rate <= 0.01}
+    # 조건 5(PM 2026-12-09, 사용자 2단계 답 전): 더한 가짜 점이 되찾은 선수보다 많지 않고, 1%p(4개) 이하
+    cond = None if cnt['unlabelled'] else {'missing': gain > 0, 'dup': dup_rate <= 0.01, 'merge': merge_rate <= 0.01,
+                                           'not_player': cnt['no'] <= cnt['new'] and cnt['no'] <= NO_MAX}
     return {'b_points': n_b, 'a_points': n_a, **cnt, 'missing_reduced': gain, 'dup_rate_worst': dup_rate, 'merge_rate_worst': merge_rate,
             'per_moment': per, 'conditions': cond}
 
@@ -96,7 +100,7 @@ def main():
     pl = players(t1, p2b, bonly) if p2b else None
     cond = {'ball': ball['ball'], **pl['conditions']} if pl and pl['conditions'] else None
     out = {'ball': ball, 'ball_frame_only': fo, 'players': pl, 'adopt_conditions': cond, 'adopt': all(cond.values()) if cond else None,
-           'note': 'adopt = 통합 채택(docs/truth64-rules.md 채택 조건 1–4, 2단계 줄임). 2단계 판정이 없거나 덜 됐으면 공 지표만'}
+           'note': 'adopt = 통합 채택(docs/truth64-rules.md 채택 조건 1–5, 2단계 줄임). 2단계 판정이 없거나 덜 됐으면 공 지표만'}
     json.dump(out, open(a.out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     brief = json.loads(json.dumps(out))
     for k in ('ball', 'ball_frame_only'):

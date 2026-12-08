@@ -42,12 +42,24 @@ class Players(unittest.TestCase):
         r = S.players(T1, {'M01': lab}, BONLY)
         self.assertEqual(r['missing_reduced'], 2)
         self.assertAlmostEqual(r['dup_rate_worst'], 2 / 406)
-        self.assertEqual(r['conditions'], {'missing': True, 'dup': True, 'merge': True})
+        self.assertEqual(r['conditions'], {'missing': True, 'dup': True, 'merge': True, 'not_player': True})
 
     def test_too_many_dups_and_unlabelled(self):
         r = S.players(T1, {'M01': {f'B:{k}': 'dup' for k in range(6)}}, {**BONLY, 'a_points': 100})
-        self.assertEqual(r['conditions'], {'missing': False, 'dup': False, 'merge': True})
+        self.assertEqual(r['conditions'], {'missing': False, 'dup': False, 'merge': True, 'not_player': True})
         self.assertIsNone(S.players(T1, {'M01': {'B:0': 'new'}}, BONLY)['conditions'])
+
+    def test_condition5_not_player(self):
+        # 선수 아님 2 > 새 선수 1 → 어김
+        r = S.players(T1, {'M01': {'B:0': 'new', 'B:1': 'no', 'B:2': 'no', 'B:3': 'dup', 'B:4': 'dup', 'B:5': 'dup'}}, BONLY)
+        self.assertFalse(r['conditions']['not_player'])
+        # 선수 아님 = 새 선수 = 3 → 만족(같으면 됨)
+        r = S.players(T1, {'M01': {'B:0': 'new', 'B:1': 'new', 'B:2': 'new', 'B:3': 'no', 'B:4': 'no', 'B:5': 'no'}}, BONLY)
+        self.assertTrue(r['conditions']['not_player'])
+        # 선수 아님 5개 > 4 → 새 선수가 더 많아도 어김
+        b = {**BONLY, 'moments': [{**BONLY['moments'][0], 'b': [{'key': f'B:{k}'} for k in range(11)]}]}
+        r = S.players(T1, {'M01': {**{f'B:{k}': 'new' for k in range(6)}, **{f'B:{k}': 'no' for k in range(6, 11)}}}, b)
+        self.assertFalse(r['conditions']['not_player'])
 
 
 if __name__ == '__main__':
