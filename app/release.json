@@ -114,6 +114,12 @@
       "name": "여러 경기·시점(경기 고르기·시점 전환·동기 재생)",
       "state": "hidden",
       "note": "개발 설정에서만 켠다(#23 PM 결정 12-08). 경기 목록 app/auto/matches.json"
+    },
+    "minimap-ab": {
+      "issue": 64,
+      "name": "통합 미니맵(A+B) 비교 · 개발 도구",
+      "state": "hidden",
+      "note": "개발 패널 '미니맵 출처'(A 단독 / 통합). 통합이 판정 기준(docs/truth64-rules.md)을 넘기 전까지 숨김(#64 PM 12-08)"
     }
   }
 }

@@ -37,7 +37,10 @@ async function loadMatches(){
 const MATCH=MATCH_PARAM&&feat.on('multi-view')?(await loadMatches()).find(m=>m.id===MATCH_PARAM)||null:null;
 const MATCH_M=matchModel(MATCH),QS=MATCH_M.quarters;
 const MB=matchBases(MATCH); // #64 경기별 분석 자료(app/auto/<id>/, v5/). 없으면 null
-const NO_DATA=MATCH?{base:MB?MB.v5:'/app/auto/none/'}:{}; // 다른 경기: 원스FC 쿼터 파일을 받지 않는다(자료 없는 경기는 없는 폴더 → 모두 없음)
+const NO_DATA=MATCH?{base:MB?MB.v5:'/app/auto/none/'}:{};
+// #64 미니맵 출처(개발 패널, ?src=ab): 통합(A+B) 경기장 좌표는 app/auto/<id>/v5i/. 작전판 미니맵(fieldView)에만 쓴다(선수 표시·탑뷰·타임라인은 A 자료 그대로)
+const SRC_AB=!!(DEV&&MB&&feat.on('minimap-ab')&&new URLSearchParams(location.search).get('src')==='ab');
+ // 다른 경기: 원스FC 쿼터 파일을 받지 않는다(자료 없는 경기는 없는 폴더 → 모두 없음)
 const AUTO_BASE=MATCH?{base:MB?MB.auto:'/app/auto/none/'}:{}; // 작전판 v4·팀 파일 폴더
 let syncQ=null,multiView=null; // 다른 경기: 쿼터 → 시점 자료(sync_core 구조), 지금 쿼터의 시점 화면
 const createMultiView=MATCH?(await import('./multiview.mjs')).createMultiView:null; // 기본 경기는 시점 화면 모듈을 받지 않는다
@@ -937,7 +940,7 @@ let fieldView=null;
 const FIELD_IDS=['length','width','box_depth','box_width','circle_r'];
 function renderFieldDims(){for(const k of FIELD_IDS){const el=$('field-'+k);if(document.activeElement!==el)el.value=project.field?.[k]??'';}}
 for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.value.trim();project.field=project.field||{};project.field[k]=v===''?null:Number(v);});
-fieldView=createFieldView({...NO_DATA,...(MATCH?{teamsBase:AUTO_BASE.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
+fieldView=createFieldView({...NO_DATA,...(SRC_AB?{base:MB.v5.replace(/v5\/$/,'v5i/')}:{}),...(MATCH?{teamsBase:AUTO_BASE.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
     speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),
     statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
     getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),
@@ -1117,6 +1120,7 @@ try{timeline=window.__timeline=createTimeline({...NO_DATA,root:$('match-timeline
  }catch(error){
    console.warn('타임라인을 준비하지 못했습니다',error);
  } // #39 경기 이벤트(실험, 기본 꺼짐)
+{const s=$('minimap-src');if(s&&DEV&&MB&&feat.on('minimap-ab')){s.closest('label').hidden=false;s.value=SRC_AB?'ab':'a';s.onchange=()=>{const u=new URL(location.href);if(s.value==='ab')u.searchParams.set('src','ab');else u.searchParams.delete('src');location.href=u.href;};}}
 if(DEV){const n=$('game-events')?.nextSibling;if(n?.nodeType===3)n.textContent=n.textContent.replace('패스·','패스·뺏김(정확도 50%)·');} // #39 뺏김은 정확도 50%라 개발 모드만
 // #33 좁은 화면(≤480px)에서는 정보 줄([반복][저장][해제])을 타임라인 블록 안 보기 단추 줄 아래로 옮긴다.
 // 390에서 재생 줄은 작전판 뒤라 막대와 915px 떨어졌다. 1440 배치는 그대로.

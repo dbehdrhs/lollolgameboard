@@ -109,6 +109,9 @@ body[data-mode=tactics] .field-warning,.board-panel:has(.pitch.view-3d) .field-w
 
 .field-fan{fill:none;stroke:rgba(120,230,140,.85);stroke-width:.35}
 .field-marker.field-adj{outline:1px dashed rgba(255,255,255,.8);outline-offset:1px}
+/* #64 통합 미니맵 출처: B만 = 주황 점선 테두리, 둘 다 = 흰 실선 테두리, A만 = 그대로 */
+.field-marker.via-b{outline:2px dashed #ffb347;outline-offset:1px}
+.field-marker.via-ab{outline:1px solid rgba(255,255,255,.9);outline-offset:1px}
 
 /* 수동 토큰도 같은 팀 색(A팀 = 롤롤 team1,B팀 = 상대 team2) — 2026-11-20 */
 .token{background:var(--team-team1,#ff5fa2);color:#2a0716;border-color:var(--team-ring,#0d1a1f)}
