@@ -6,7 +6,8 @@
    (두 fps 중 낮은 쪽) 안이면 맞음. 반전·잘라내기에도 크게 바뀌지 않는 전역 신호다.
 2. 좌우 통일: B의 검출은 A의 자동 분석(app/auto/auto-q1-full-*.json) 검출을 B의 프레임 시각에 맞춰 가져와, 반전이면 보드 x를 1−x로 둔다
    (B 화면에서 보정하면 거울상 좌표가 나온다). 후보 {그대로, x 반전, y 반전, 180°}마다 A와 같은 시각 같은 대상의 거리로 고른다.
-3. 통합 = 단일: 고른 변환으로 B를 A 좌표에 놓고 같은 시각에 묶는다(같은 자리 0.02 안). 통합 점 수·대상이 A 단독과 같아야 한다(중복 0).
+3. 통합 = 단일: 고른 변환으로 B를 A 좌표에 놓고 같은 시각에 묶는다(같은 종류, MERGE_D 안). 같은 원본 프레임을 보여 준 짝에서
+   통합 점 수·대상이 A 단독과 같아야 한다(중복 0). fps 재표본으로 B가 A와 한 프레임 다른 화면을 보여 준 짝은 따로 센다.
 한계: B의 검출은 A 검출을 옮긴 것이다(검출기를 다시 돌리지 않았다). 잘라내기는 정렬 신호에만 적용했다(보드 좌표에는 화면 위치가 없다).
 
     python -m analysis.derive23 run --out analysis/work/sync23/derive-q1.json
@@ -37,6 +38,7 @@ CASES = [
     (100.01, 25, True, (0.05, 0.10, 0.95, 0.90)),
     (3.70, 20, False, (0.25, 0.20, 0.75, 0.80)),
 ]
+MERGE_D = 0.03           # 보드 좌표에서 같은 대상으로 묶는 거리(한 프레임 움직임 + 여유)
 TRANSFORMS = {'same': (1, 1), 'flip_x': (-1, 1), 'flip_y': (1, -1), 'rot180': (-1, -1)}
 
 
@@ -106,13 +108,20 @@ def align(a_sig, b_sig, lo=-5.0, hi=A_SPAN - B_LEN + 5, step=0.01):
 
 
 def load_objects():
-    """A 자동 분석의 프레임별 대상: {프레임 번호: (좌표 구간, [(종류, id, x, y)])}. 선수(p)는 det만, 공(b)은 det만."""
+    """A 자동 분석의 프레임별 대상: {프레임 번호: (좌표 구간, [(종류, id, x, y)])}. 관측(det)만 쓴다."""
     out = {}
     for p in sorted((ROOT / 'app/auto').glob('auto-q1-full-*.json')):
         d = json.loads(p.read_text(encoding='utf-8'))
         for seg in d['segments']:
             for fr in seg['frames']:
-                objs = [(o['k'], o.get('id'), o['x'], o['y']) for o in fr.get('o', []) if o.get('src') == 'det' and o.get('x') is not None]
+                objs, nb = [], 0
+                for o in fr.get('o', []):
+                    if o.get('src') != 'det' or o.get('x') is None:
+                        continue
+                    oid = o.get('id')
+                    if oid is None:            # 공 후보는 id가 없고 한 프레임에 둘일 때가 있다(그 프레임 안 순서로 구별)
+                        oid = f'n{nb}'; nb += 1
+                    objs.append((o['k'], oid, o['x'], o['y']))
                 out[fr['i']] = (seg['coord_seg'], objs)
     return out
 
@@ -136,11 +145,11 @@ def unify_and_fuse(objs, a_t, b_t, b_objs, off, fps_a=25.0):
         sa, oa = objs[ja]
         if sa != seg:
             continue
-        pairs.append((ja, oa, ob))
+        pairs.append((ja, oa, ob, ai == ja))
     res = {}
     for name, (sx, sy) in TRANSFORMS.items():
         ds = []
-        for ja, oa, ob in pairs:
+        for ja, oa, ob, _ in pairs:
             A = {(k, i): (x, y) for k, i, x, y in oa}
             for k, i, x, y in ob:
                 xx = x if sx == 1 else 1 - x
@@ -151,22 +160,31 @@ def unify_and_fuse(objs, a_t, b_t, b_objs, off, fps_a=25.0):
     best = min((v, k) for k, v in res.items() if v is not None)[1]
     sx, sy = TRANSFORMS[best]
     same_count = dup = extra = 0
+    q = {'frames': 0, 'equal': 0, 'dup': 0}       # A·B가 서로 다른 원본 프레임을 보여 준 짝(fps 재표본의 시간 양자화)
     pos_err = []
-    for ja, oa, ob in pairs:
-        fused = [{'xy': (x, y), 'who': {(k, i)}} for k, i, x, y in oa]
+    for ja, oa, ob, same_src in pairs:
+        # 같은 경기 시각이라도 fps가 다르면 A·B가 서로 한 프레임 다른 화면을 보여 준다(그 사이 움직임만큼 어긋난다)
+        fused = [{'xy': (x, y), 'who': {(k, i)}, 'cams': {'A'}} for k, i, x, y in oa]
         for k, i, x, y in ob:
             p = (x if sx == 1 else 1 - x, y if sy == 1 else 1 - y)
-            near = [f for f in fused if (k, i) not in f['who'] and np.hypot(p[0] - f['xy'][0], p[1] - f['xy'][1]) < 0.02]
+            near = [f for f in fused if 'B' not in f['cams'] and f['who'] and next(iter(f['who']))[0] == k
+                    and np.hypot(p[0] - f['xy'][0], p[1] - f['xy'][1]) < MERGE_D]
             if near:
                 f = min(near, key=lambda f: np.hypot(p[0] - f['xy'][0], p[1] - f['xy'][1]))
-                f['who'].add((k, i)); pos_err.append(np.hypot(p[0] - f['xy'][0], p[1] - f['xy'][1]))
+                f['who'].add((k, i)); f['cams'].add('B'); pos_err.append(np.hypot(p[0] - f['xy'][0], p[1] - f['xy'][1]))
             else:
-                fused.append({'xy': p, 'who': {(k, i)}})
+                fused.append({'xy': p, 'who': {(k, i)}, 'cams': {'B'}})
+        # 중복: 같은 대상(id)이 통합 점 둘 이상에 있음. 엇묶임: 한 점에 다른 대상 둘
         whos = [w for f in fused for w in f['who']]
-        dup += len(whos) != len(set(whos)) or any(len({w for w in f['who']}) > 1 for f in fused)
+        is_dup = len(whos) != len(set(whos)) or any(len(f['who']) > 1 for f in fused)
+        if not same_src:
+            q['frames'] += 1; q['equal'] += len(fused) == len(oa); q['dup'] += is_dup
+            continue
+        dup += is_dup
         same_count += len(fused) == len(oa)
         extra += max(0, len(fused) - len(oa))
-    return {'orientation': best, 'orientation_median_dist': res, 'frames': len(pairs), 'fused_equals_single': same_count,
+    return {'orientation': best, 'orientation_median_dist': res, 'frames': len(pairs) - q['frames'], 'fused_equals_single': same_count,
+            'other_source_frames': q,
             'dup_frames': dup, 'extra_points': extra, 'pos_err_median': float(np.median(pos_err)) if pos_err else None}
 
 
@@ -191,7 +209,8 @@ def main(argv=None):
     out = {'video': VIDEO, 'cases': rows,
            'summary': {'aligned_ok': sum(r['ok'] for r in rows), 'orientation_ok': sum(r['orientation_ok'] for r in rows), 'n': len(rows),
                        'frames': sum(r['frames'] for r in rows), 'fused_equals_single': sum(r['fused_equals_single'] for r in rows),
-                       'dup_frames': sum(r['dup_frames'] for r in rows)}}
+                       'dup_frames': sum(r['dup_frames'] for r in rows),
+                       'other_source': {k: sum(r['other_source_frames'][k] for r in rows) for k in ('frames', 'equal', 'dup')}}}
     print(json.dumps(out['summary'], ensure_ascii=False))
     if a.out:
         p = ROOT / a.out; p.parent.mkdir(parents=True, exist_ok=True)
