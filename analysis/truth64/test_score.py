@@ -21,15 +21,33 @@ class BallScore(unittest.TestCase):
         S.frame = self.orig
 
     def test_distance_uses_truth_position(self):
-        r = S.score(MOMENTS, T1, {}, DIMS)
+        r = S.score(MOMENTS, T1, DIMS)
         self.assertEqual(r['A']['ball_err'], [3.0, 12.0])
         self.assertEqual((r['A']['ball_hit'], r['A']['ball_den']), (1, 2))
         self.assertEqual(r['AB']['ball_err'], [4.0])
         self.assertEqual((r['AB']['ball_hit'], r['AB']['ball_none']), (1, 1))
 
     def test_frame_only_ignores_neighbour_sample(self):
-        r = S.score(MOMENTS, T1, {}, DIMS, ball_window=(0,))
+        r = S.score(MOMENTS, T1, DIMS, ball_window=(0,))
         self.assertEqual((r['AB']['ball_hit'], r['AB']['ball_none']), (0, 2))
+
+
+# 2단계 줄임: M01 정답 14명, A 점 12개 → 줄일 수 있는 빠진 선수 최대 2. 새 선수 3개여도 2만 줄어든다
+BONLY = {'a_points': 400, 'moments': [{'id': 'M01', 'others': [[0, 0, 'team1']] * 12, 'b': [{'key': f'B:{k}'} for k in range(6)]}]}
+
+
+class Players(unittest.TestCase):
+    def test_gain_capped_and_worst_case_rates(self):
+        lab = {'B:0': 'new', 'B:1': 'new', 'B:2': 'new', 'B:3': 'dup', 'B:4': 'dup', 'B:5': 'no'}
+        r = S.players(T1, {'M01': lab}, BONLY)
+        self.assertEqual(r['missing_reduced'], 2)
+        self.assertAlmostEqual(r['dup_rate_worst'], 2 / 406)
+        self.assertEqual(r['conditions'], {'missing': True, 'dup': True, 'merge': True})
+
+    def test_too_many_dups_and_unlabelled(self):
+        r = S.players(T1, {'M01': {f'B:{k}': 'dup' for k in range(6)}}, {**BONLY, 'a_points': 100})
+        self.assertEqual(r['conditions'], {'missing': False, 'dup': False, 'merge': True})
+        self.assertIsNone(S.players(T1, {'M01': {'B:0': 'new'}}, BONLY)['conditions'])
 
 
 if __name__ == '__main__':

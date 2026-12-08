@@ -1,19 +1,16 @@
 // #64 통합 미니맵 판정용 사람 정답. 순간 목록·규칙은 결과 전에 고정(docs/truth64-rules.md).
 // 1단계(선수 수·공 위치)는 미니맵 결과를 읽지 않는다(경기장 치수만 field 파일 dims_assumed).
-// 2단계(가린 비교)는 단계를 바꿀 때만 A 단독(v5)·통합(v5i) 점을 받아 순간마다 섞은 '지도 1·2'로 보인다.
+// 2단계(줄임)는 통합에만 있는 점(B만, 3순간 11개)만 판정한다. 두 지도의 차이가 이 점들뿐이라서다(docs/truth64-rules.md '2단계 줄임').
 import {toVideo, fmtSec} from '/app/sync_core.mjs';
-import {teamOf} from '/app/auto_overlay.mjs';
 
 const MOMENTS = '/app/dev/truth64-moments.json';
 const SYNC = '/app/auto/sync23-261206_01.json';
 const DIMS = '/app/auto/261206_01/v5/field-q1-000000.json';
 const KEY = 'lollolfc-truth64-v1';
-// 2단계(가린 비교) 자료: A 단독 = v5, 통합 = v5i. 2단계를 열 때만 받는다(1단계는 결과를 읽지 않음)
-const MAPS = {a: '/app/auto/261206_01/v5/', ab: '/app/auto/261206_01/v5i/'};
-// 점 팀 색(앱 작전판과 같은 자동 색 분류: team1 = 분홍 = 롤롤FC). 사람이 점마다 어느 선수인지 영상과 맞춰 보게 한다
-const TEAMS = '/app/auto/261206_01/teams-q1.json';
-let teamsDoc;
-const LABEL = {ok: '맞음', dup: '중복', merge: '합침', no: '선수 아님'};
+// 2단계 자료(analysis/truth64/bonly.py): 순간별 B만 점과 나머지 점(팀 색). 2단계를 열 때만 받는다(1단계는 결과를 읽지 않음)
+const BONLY = '/app/dev/truth64-bonly.json';
+let bonly = null;
+const LABEL = {new: '새 선수', dup: '이미 있는 점과 같은 선수', merge: '두 명 이상', no: '선수 아님'};
 const M = 3;   // 그림 여백(m)
 // 25fps 격자 프레임 i는 (i+0.5)/25에 보이는 화면이다(검출 실행기와 같음)
 const HALF_FRAME = 0.02;
@@ -21,51 +18,41 @@ const $ = id => document.getElementById(id);
 const A = $('tr-a'), B = $('tr-b'), NS = 'http://www.w3.org/2000/svg';
 let moments = [], va, vb, dims, idx = 0, replayTimer = null;
 const state = (() => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } })();
-state.answers ??= {}; state.idx ??= 0; state.p2 ??= {}; state.step ??= 1;
+state.answers ??= {}; state.idx ??= 0; state.p2b ??= {}; state.step ??= 1;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* 저장 못 해도 결과 글은 남는다 */ } render(); };
 const msg = (t, cls = '') => { $('tr-msg').textContent = t; $('tr-msg').className = cls; };
 const src = f => '/' + f.split('\\').join('/').split('/').map(encodeURIComponent).join('/');
 const cur = () => moments[idx];
 const ans = () => (state.answers[cur().id] ??= {});
 const done = a => !!a && (a.n !== undefined || a.nUnsure) && !!a.ball;
-// 순간마다 지도 1이 통합인지(1) A 단독인지(0): seed 64 + 순번으로 정한다(analysis/truth64/score.py가 같은 식으로 되푼다)
-function order(i) { let t = (64 * 1000 + i + 0x6D2B79F5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) % 2; }
-const docs = new Map();   // 'a|000000' → 경기장 자료
-async function framePoints(kind, frame) {
-  const k = `${kind}|${String(Math.floor(frame / 1500) * 1500).padStart(6, '0')}`;
-  if (!docs.has(k)) docs.set(k, getJSON(`${MAPS[kind]}field-q1-${k.split('|')[1]}.json`).catch(() => null));
-  teamsDoc ??= getJSON(TEAMS).catch(() => null);
-  const [d, td] = await Promise.all([docs.get(k), teamsDoc]), f = d?.frames.find(x => x.i === frame);
-  const team = o => String(o.key).startsWith('B:') ? 'unknown' : teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +String(o.key).split(':')[0]}, teamsDoc: td, frame})?.team ?? 'unknown';
-  return f ? f.o.filter(o => o.k === 'p').sort((p, q) => String(p.key).localeCompare(String(q.key))).map(o => [o.X, o.Y, team(o)]) : null;
+const bOf = id => bonly?.moments.find(x => x.id === id);
+const p2b = () => (state.p2b[cur().id] ??= {});
+const nB = () => bonly ? bonly.moments.reduce((a, x) => a + x.b.length, 0) : 0;
+const nJudged = () => bonly ? bonly.moments.reduce((a, x) => a + x.b.filter(o => state.p2b[x.id]?.[o.key]).length, 0) : 0;
+async function drawB() {
+  if (!bonly) { bonly = await getJSON(BONLY).catch(e => (msg(String(e.message ?? e), 'tr-warn'), null)); if (!bonly) return; if (!bOf(cur().id)) return show(moments.findIndex(m => m.id === bonly.moments[0].id)); render(); return; }
+  const x = bOf(cur().id), s = $('tr-bm'), lab = p2b();
+  drawLines(s);
+  $('tr-bnone').hidden = !!x;
+  const rows = $('tr-bpts'); rows.replaceChildren();
+  if (!x) return;
+  for (const [X, Y, t] of x.others) { const [cx, cy] = toSvg(X, Y); s.append(el('circle', {class: `pt team-${t}`, cx, cy, r: 1.0})); }
+  x.b.forEach((o, k) => {
+    const [cx, cy] = toSvg(o.X, o.Y), c = el('circle', {class: 'pt bpt', cx, cy, r: 1.5});
+    if (lab[o.key]) c.dataset.l = lab[o.key];
+    const tx = el('text', {class: 'bnum', x: cx, y: cy - 2}); tx.textContent = String(k + 1);
+    s.append(c, tx);
+    const row = document.createElement('fieldset'); row.className = 'tr-brow';
+    row.append(Object.assign(document.createElement('strong'), {textContent: `점 ${k + 1}`}));
+    for (const [v, t] of Object.entries(LABEL)) {
+      const l = document.createElement('label'), r = Object.assign(document.createElement('input'), {type: 'radio', name: `tr-b-${k}`, value: v, checked: lab[o.key] === v});
+      r.addEventListener('change', () => { p2b()[o.key] = v; save(); });
+      l.append(r, ' ' + t); row.append(l);
+    }
+    rows.append(row);
+  });
 }
-const p2 = () => (state.p2[cur().id] ??= {m1: {}, m2: {}});
-// 두 지도 점이 같은 순간(B 불확실 → 통합 = A 단독)은 한 번만 판정해 양쪽에 같게 넣는다. 따로 판정하면 판정 흔들림이 방식 차이로 셈된다
-const p2done = x => !!x && x.n1 != null && x.n2 != null && Object.keys(x.m1).length >= x.n1 && Object.keys(x.m2).length >= x.n2;
-async function drawMaps() {
-  const m = cur(), i = idx, o = order(i), kinds = o ? ['ab', 'a'] : ['a', 'ab'];
-  const P = await Promise.all(kinds.map(k => framePoints(k, m.frame)));
-  if (cur() !== m) return;
-  const x = p2(), same = !!P[0] && JSON.stringify(P[0]) === JSON.stringify(P[1]);
-  if (same) { x.same = 1; x.m2 = x.m1; } else delete x.same;
-  $('tr-same').hidden = !same;
-  for (const n of [1, 2]) {
-    const s = $('tr-m' + n), pts = P[n - 1];
-    drawLines(s); const lab = x['m' + n];
-    (pts || []).forEach(([X, Y, t], k) => { const [x, y] = toSvg(X, Y); const c = el('circle', {class: `pt team-${t}`, cx: x, cy: y, r: 1.1, 'data-k': k}); if (lab[k]) c.dataset.l = lab[k]; s.append(c); });
-    const cnt = Object.values(lab).reduce((a, l) => (a[l] = (a[l] ?? 0) + 1, a), {});
-    $(`tr-m${n}-n`).textContent = pts ? `점 ${pts.length} · 판정 ${Object.keys(lab).length}${Object.keys(cnt).length ? ' (' + Object.entries(cnt).map(([l, c]) => `${LABEL[l]} ${c}`).join(', ') + ')' : ''}` : '자료 없음';
-    p2()['n' + n] = pts ? pts.length : null;
-  }
-}
-function clickMap(n, ev) {
-  const k = ev.target?.dataset?.k; if (k === undefined) return;
-  const l = document.querySelector('input[name=tr-l]:checked')?.value ?? 'ok', x = p2(), lab = x['m' + n];
-  if (lab[k] === l) delete lab[k]; else lab[k] = l;
-  if (x.same) x.m1 = x.m2 = lab;
-  save();
-}
-function setStep(n) { state.step = n; save(); }
+function setStep(n) { state.step = n; if (n === 2 && bonly && !bOf(cur().id)) return show(moments.findIndex(m => m.id === bonly.moments[0].id)); save(); }
 
 function seekBoth(t) {
   const rb = toVideo(vb, t);
@@ -142,13 +129,18 @@ function render() {
   $('tr-title').textContent = `${m.id} (B 구간 ${m.b_seg})`;
   $('tr-time').textContent = fmtSec(m.match_t, 2);
   $('tr-progress').textContent = state.step === 2
-    ? `2단계 판정 끝난 순간 ${moments.filter(x => p2done(state.p2[x.id])).length}/${moments.length}`
+    ? (bonly ? `2단계 판정 ${nJudged()}/${nB()}점` : '')
     : `${moments.filter(x => done(state.answers[x.id])).length}/${moments.length} 완료`;
   const list = $('tr-list');
   if (list.children.length !== moments.length) {
     list.replaceChildren(...moments.map((x, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = x.id; b.addEventListener('click', () => show(i)); return b; }));
   }
-  [...list.children].forEach((b, i) => { b.dataset.done = String(state.step === 2 ? p2done(state.p2[moments[i].id]) : done(state.answers[moments[i].id])); b.setAttribute('aria-current', String(i === idx)); });
+  [...list.children].forEach((b, i) => {
+    const x = state.step === 2 ? bOf(moments[i].id) : null;
+    b.hidden = state.step === 2 && !x;
+    b.dataset.done = String(x ? x.b.every(o => state.p2b[x.id]?.[o.key]) : done(state.answers[moments[i].id]));
+    b.setAttribute('aria-current', String(i === idx));
+  });
   const n = $('tr-n');
   if (document.activeElement !== n) n.value = a.n ?? '';
   $('tr-n-unsure').checked = !!a.nUnsure;
@@ -157,7 +149,7 @@ function render() {
   drawPitch();
   $('tr-p1').hidden = state.step === 2; $('tr-p2').hidden = state.step !== 2;
   $('tr-step1').setAttribute('aria-pressed', String(state.step !== 2)); $('tr-step2').setAttribute('aria-pressed', String(state.step === 2));
-  if (state.step === 2) drawMaps();
+  if (state.step === 2) drawB();
   $('tr-out').value = report();
 }
 
@@ -170,10 +162,11 @@ function report() {
     out[m.id] = {n: a.nUnsure ? null : a.n ?? null, ball: a.ball ?? null};
   }
   lines.push('', 'truth64-json ' + JSON.stringify(out));
-  const p = {};
-  moments.forEach((m, i) => { const x = state.p2[m.id]; if (x && (Object.keys(x.m1).length || Object.keys(x.m2).length)) p[m.id] = {o: order(i), n1: x.n1 ?? null, n2: x.n2 ?? null, m1: x.m1, m2: x.m2, ...(x.same ? {same: 1} : {})}; });
+  const p = Object.fromEntries(Object.entries(state.p2b).filter(([, v]) => Object.keys(v).length));
   if (Object.keys(p).length) {
-    lines.push('', `2단계 점 판정: 순간 ${Object.keys(p).length}개`, 'truth64-p2-json ' + JSON.stringify(p));
+    lines.push('', `2단계(통합에만 있는 점) 판정: ${Object.values(p).reduce((a, v) => a + Object.keys(v).length, 0)}점`);
+    for (const [id, v] of Object.entries(p)) lines.push(`- ${id}: ` + (bOf(id)?.b ?? []).map((o, k) => `점 ${k + 1} ${LABEL[v[o.key]] ?? '미입력'}`).join(' · '));
+    lines.push('truth64-p2b-json ' + JSON.stringify(p));
   }
   return lines.join('\n');
 }
@@ -192,8 +185,10 @@ async function init() {
   B.addEventListener('error', () => msg(`B 영상을 열 수 없습니다(${B.error?.code}).`, 'tr-warn'));
   A.addEventListener('loadedmetadata', () => seekBoth(cur().match_t), {once: true});
   B.addEventListener('loadedmetadata', () => seekBoth(cur().match_t), {once: true});
-  $('tr-prev').addEventListener('click', () => show(idx - 1));
-  $('tr-next').addEventListener('click', () => show(idx + 1));
+  // 2단계에서는 판정할 점이 있는 순간 사이만 오간다
+  const step = d => { if (state.step !== 2 || !bonly) return show(idx + d); let i = idx + d; while (i >= 0 && i < moments.length && !bOf(moments[i].id)) i += d; if (i >= 0 && i < moments.length) show(i); };
+  $('tr-prev').addEventListener('click', () => step(-1));
+  $('tr-next').addEventListener('click', () => step(1));
   $('tr-replay').addEventListener('click', replay);
   $('tr-n').addEventListener('input', e => { const v = e.target.value === '' ? undefined : Math.max(0, Math.min(30, Math.round(+e.target.value))); ans().n = v; if (v !== undefined) ans().nUnsure = false; save(); });
   $('tr-n-unsure').addEventListener('change', e => { ans().nUnsure = e.target.checked; if (e.target.checked) delete ans().n; save(); });
@@ -202,13 +197,12 @@ async function init() {
     ans().ball = {kind: r.value}; save();
   });
   $('tr-pitch').addEventListener('click', clickPitch);
-  $('tr-m1').addEventListener('click', e => clickMap(1, e)); $('tr-m2').addEventListener('click', e => clickMap(2, e));
   $('tr-step1').addEventListener('click', () => setStep(1)); $('tr-step2').addEventListener('click', () => setStep(2));
   $('tr-copy').addEventListener('click', () => navigator.clipboard?.writeText($('tr-out').value).then(() => msg('복사했습니다.', 'tr-ok'), () => msg('복사하지 못했습니다. 글을 직접 선택해 복사하세요.', 'tr-warn')));
   idx = Math.min(state.idx, moments.length - 1);
   render();
   msg(`순간 ${moments.length}개. 영상이 멈춘 화면이 그 순간입니다. '앞뒤 2초 다시 보기'로 움직임을 볼 수 있습니다.`);
-  window.__truth64 = {A, B, moments: () => moments, state: () => state, show, report, order, setStep, clickMapPoint: (n, k, l) => { p2()['m' + n][k] = l; save(); }, clickAt: (X, Y) => { ans().ball = {kind: 'pos', X, Y}; save(); }};   // 점검 스크립트용
+  window.__truth64 = {A, B, moments: () => moments, state: () => state, show, report, setStep, bonly: () => bonly, clickAt: (X, Y) => { ans().ball = {kind: 'pos', X, Y}; save(); }};   // 점검 스크립트용
 }
 
 init();
