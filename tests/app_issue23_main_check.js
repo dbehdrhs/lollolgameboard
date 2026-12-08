@@ -1,6 +1,6 @@
 // #23 메인 화면 여러 경기·시점(release.json multi-view). 두 가지로 돌린다.
 // 1) 경기 모드: python3 scripts/analysis_probe.py appcheck --out <폴더> --check-script tests/app_issue23_main_check.js --check-arg '{"mode":"match"}' --app-query match=261206_01 --release dev --widths 1440 --app-port 8792 --cdp-port 9242
-//    경기 이름·영상 목록·'분석 자료 없음'·분석 자료 요청 0, 작은 화면이 경기 시각(기준 시각 − 구간 offset)을 따라가는지(멈춤·재생 중), 덮지 않는 시각, 크게 볼 시점 바꾸기, 위치 저장 키.
+//    경기 이름·영상 목록·원스FC 분석 자료 요청 0(#64부터 이 경기 자료가 있으면 app/auto/<id>/만 읽음), 작은 화면이 경기 시각(기준 시각 − 구간 offset)을 따라가는지(멈춤·재생 중), 덮지 않는 시각, 크게 볼 시점 바꾸기, 위치 저장 키.
 //    마지막 상태(B를 크게, 314.6초)가 화면 캡처로 남는다.
 // 2) 기본·라이브: --check-arg '{"mode":"plain"}' 에 --release live(같은 주소 match=…도 무시) 또는 --release dev(주소 없음)
 //    원스FC 그대로인지(경기 이름, 1–4Q, 시점 화면 없음), 경기 고르기 칸이 라이브에서 숨는지.
@@ -63,6 +63,6 @@
   out.storage = {keys: Object.keys(localStorage).filter(k => k.startsWith('lollolfc-local-mvp-v1')),
     matchPos: JSON.parse(localStorage.getItem('lollolfc-local-mvp-v1:match:261206_01:pos') || 'null'), wonsPosUnchanged: localStorage.getItem('lollolfc-local-mvp-v1:pos') === wons};
   out.requests = autoRequests();
-  out.wonsDataRequests = out.requests.filter(p => !p.includes('/auto/none/') && !/matches\.json|sync23-/.test(p));
+  out.wonsDataRequests = out.requests.filter(p => !p.includes('/auto/none/') && !p.includes('/auto/261206_01/') && !/matches\.json|sync23-/.test(p));
   return out;
 })();
