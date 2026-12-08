@@ -48,6 +48,10 @@
   out.ref.headers = [...doc.querySelectorAll('#sc-refs')[0].closest('table').querySelectorAll('th')].map(x => x.textContent);
   doc.getElementById('sc-b-next').click(); await sleep(400);
   out.ref.aStillPushed = Math.abs(A.currentTime - S.target().a) > 0.25;
+  // 화면 글자에 A의 자동 목표 시각(경기 시각)이 없어야 한다
+  const want = S.target().a.toFixed(2), shown = doc.body.innerText;
+  out.ref.targetShown = shown.includes(want + '초') || shown.includes(want);
+  out.ref.matchText = txt('sc-match');
   doc.getElementById('sc-a-next').click(); await sleep(400);
   doc.getElementById('sc-mark').click(); await sleep(100);
   const r = S.state().refs.at(-1);

@@ -64,7 +64,8 @@ function status() {
   const t = target();
   if (!t) { $('sc-match').textContent = '—'; $('sc-seg').textContent = '—'; $('sc-cov').textContent = '—'; return; }
   const {seg, t: mt} = t.m, k = segIndex(vb, seg);
-  $('sc-match').textContent = fmtSec(mt, 2);
+  // 경기 시각 = A의 자동 목표 시각이라, 기준점 모드에서는 숨긴다(리뷰 R1 재검)
+  $('sc-match').textContent = refStart ? '— (기준점 모드)' : fmtSec(mt, 2);
   $('sc-seg').innerHTML = '';
   const s = document.createElement('span');
   s.className = seg.status === 'auto' ? 'sc-ok' : 'sc-unc';
