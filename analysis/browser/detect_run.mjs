@@ -129,7 +129,7 @@ export async function experiment(cfg) {
   if (!report.load.ok) return report;
   const modes = cfg.modes || ['full', 'tile2x2'];
   // 영상 프레임
-  await probe.open(cfg.video);
+  report.video = await probe.open(cfg.video, cfg.frame || null);
   const canvas = probe.getCanvas();
   const first = await probe.grabFrame(cfg.startIndex);
   const w0 = now(); await infer(canvas, core.inputRegions('full')[0], false, 'warmup'); report.warmupFirstRunMs = r2(now() - w0);

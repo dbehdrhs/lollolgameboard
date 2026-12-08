@@ -301,7 +301,18 @@ def winpath(p: Path) -> str:
     return subprocess.check_output(['wslpath', '-w', str(p)], text=True).strip()
 
 
-def video_name(quarter):
+# #64 원스FC 밖 영상(--video): 1280x720 캔버스에 줄여 그리고 25fps 격자 프레임을 쓴다(frame_probe.js open). 평가 보호 구간은 원스FC 시각이라 적용하지 않는다.
+OTHER_FRAME = {'width': 1280, 'height': 720, 'maxGap': 0.07}   # maxGap: 원본 프레임 간격 최대 40/600초 + 여유
+FRAME = [None]
+
+
+def video_name(quarter, video=None):
+    if video:
+        p = (ROOT / 'video' / video).resolve()
+        if not p.is_relative_to((ROOT / 'video').resolve()) or not p.is_file():
+            raise SystemExit(f'video/ 아래 파일이 아니다: {video}')
+        FRAME[0] = OTHER_FRAME
+        return video
     inv = json.loads((ROOT / 'docs' / 'video-inventory.json').read_text(encoding='utf-8-sig'))
     return next(v['name'] for v in inv if f' {quarter}Q ' in v['name'])
 
@@ -323,6 +334,8 @@ def validation_allowance(allow, quarter, mode):
 
 
 def check_interval(t0, t1):
+    if FRAME[0]:
+        return
     for a, b in FORBIDDEN:
         if (a, b) in ALLOWED:
             continue
@@ -335,6 +348,8 @@ RUN_PORT = [SERVER_PORT]   # --server-port로 바꾼다(사용자 앱 서버가 
 
 def run_eval(expr: str, out: Path, timeout=1800, server_script='serve_local.py', port=None, server_args=()):
     port = port or RUN_PORT[0]
+    if FRAME[0]:
+        expr = f'(probe.setFrame({json.dumps(FRAME[0])}),{expr})'
     run_id = time.strftime('%Y%m%dT%H%M%S') + '-' + uuid.uuid4().hex[:8]
     log = {'run_id': run_id, 'expr': expr[:300], 'started': time.strftime('%Y-%m-%dT%H:%M:%S%z')}
     busy = [p for p in (port, CDP_PORT) if not port_free(p)]
@@ -426,6 +441,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('mode', choices=['capabilities', 'characterize', 'burst', 'crop', 'detect', 'turfring', 'sheet', 'colors', 'feats', 'judgecheck', 'appcheck', 'roidetect'])
     ap.add_argument('--quarter', type=int, choices=[1, 2, 3, 4])
+    ap.add_argument('--video', default='', help='#64 원스FC 밖 영상: video/ 아래 경로(예 261206_01/WIZZ6811.MOV). 1280x720·25fps 격자로 읽는다')
     ap.add_argument('--start', type=float)
     ap.add_argument('--end', type=float)
     ap.add_argument('--count', type=int, default=13)
@@ -509,7 +525,7 @@ def main():
         (WORK / 'capabilities.json').write_text(json.dumps(value, ensure_ascii=False, indent=1), encoding='utf-8')
         print(json.dumps(value, ensure_ascii=False, indent=1))
         return
-    name = video_name(a.quarter)
+    name = video_name(a.quarter, a.video)
     if a.mode == 'detect':
         check_interval(a.start, a.end)
         reviewer = []
@@ -526,7 +542,7 @@ def main():
                'modes': a.modes.split(','), 'overlayEvery': a.overlay_every, 'reviewer': reviewer,
                'provider': a.provider, 'normalize': a.normalize, 'wasmFiles': a.wasm_files, 'keepRaw': a.keep_raw, 'minScore': a.min_score,
                'step': a.frame_step, 'withMotion': a.with_motion,
-               'seedIndex': (round(a.start * 25) - 1) if a.seed_prev and round(a.start * 25) > 0 else None}
+               'seedIndex': (round(a.start * 25) - 1) if a.seed_prev and round(a.start * 25) > 0 else None, 'frame': FRAME[0]}
         if cfg['seedIndex'] is not None:
             check_interval(cfg['seedIndex'] / 25, cfg['seedIndex'] / 25 + .04)
         expr = f"(async()=>{{const m=await import('/analysis/browser/detect_run.mjs');return await m.experiment({json.dumps(cfg, ensure_ascii=False)});}})()"

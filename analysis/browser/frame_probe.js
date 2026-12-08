@@ -7,14 +7,18 @@ const SMALL_W=160, SMALL_H=90;
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let video=null, canvas=null, ctx=null, small=null, sctx=null;
 
-async function open(name){
- video?.remove();
+// frame(#64, 원스FC 외 영상): {width,height,maxGap}. 캔버스를 이 크기로 고정해 줄여 그리고, 프레임 i = 시각 (i+0.5)/25의 표시 프레임(25fps 격자).
+// 그래서 뒤 단계(추적·보드·앱)의 25fps·1280x720 가정이 그대로 맞는다. 원본 파일은 바꾸지 않는다. 없으면 원본 크기·원스FC 틱 정렬 그대로.
+let FRAME=null,lastMedia=null,FRAME_DEFAULT=null;
+function setFrame(f){FRAME_DEFAULT=f;}
+async function open(name,frame=FRAME_DEFAULT){
+ video?.remove();FRAME=frame;lastMedia=null;
  video=document.createElement('video');video.muted=true;video.preload='auto';video.crossOrigin='anonymous';
  video.src='/video/'+encodeURIComponent(name);document.body.append(video);
  await new Promise((ok,fail)=>{video.onloadeddata=ok;video.onerror=()=>fail(Error('video error '+video.error?.code));});
- canvas=new OffscreenCanvas(video.videoWidth,video.videoHeight);ctx=canvas.getContext('2d',{willReadFrequently:true});
+ canvas=new OffscreenCanvas(FRAME?FRAME.width:video.videoWidth,FRAME?FRAME.height:video.videoHeight);ctx=canvas.getContext('2d',{willReadFrequently:true});
  small=new OffscreenCanvas(SMALL_W,SMALL_H);sctx=small.getContext('2d',{willReadFrequently:true});
- return {name,width:video.videoWidth,height:video.videoHeight,duration:video.duration};
+ return {name,width:video.videoWidth,height:video.videoHeight,duration:video.duration,canvas:[canvas.width,canvas.height]};
 }
 
 // 프레임 index의 표시 구간 가운데로 이동해 실제로 표시된 프레임의 mediaTime(PTS)을 받는다.
@@ -24,10 +28,18 @@ async function grabFrame(index){
  video.currentTime=target;
  await new Promise(r=>video.addEventListener('seeked',r,{once:true}));
  const meta=await Promise.race([presented,sleep(2000).then(()=>null)]);
- ctx.drawImage(video,0,0);
- const mediaTime=meta?meta.mediaTime:null;
+ if(!FRAME){
+  ctx.drawImage(video,0,0);
+  const mediaTime=meta?meta.mediaTime:null;
+  const ptsTicks=mediaTime==null?null:Math.round(mediaTime*TIMESCALE);
+  return {requestedIndex:index,requestedTime:target,mediaTime,ptsTicks,decodedIndex:ptsTicks==null?null:ptsTicks/FPS_TICKS,aligned:ptsTicks===index*FPS_TICKS};
+ }
+ ctx.drawImage(video,0,0,canvas.width,canvas.height);
+ // 새 프레임이 안 오면(원본 프레임 빠짐: 격자 두 점이 같은 원본 프레임) 직전 표시 프레임이 그대로 보이는 것이다.
+ const repeated=!meta,mediaTime=meta?meta.mediaTime:lastMedia;lastMedia=mediaTime;
  const ptsTicks=mediaTime==null?null:Math.round(mediaTime*TIMESCALE);
- return {requestedIndex:index,requestedTime:target,mediaTime,ptsTicks,decodedIndex:ptsTicks==null?null:ptsTicks/FPS_TICKS,aligned:ptsTicks===index*FPS_TICKS};
+ const aligned=mediaTime!=null&&mediaTime<=target+1e-6&&target-mediaTime<FRAME.maxGap;
+ return {requestedIndex:index,requestedTime:target,mediaTime,ptsTicks,decodedIndex:index,aligned,repeated};
 }
 
 function grayFrom(c,w,h,source){c.drawImage(source,0,0,w,h);const d=c.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0;i<w*h;i++)g[i]=.299*d[4*i]+.587*d[4*i+1]+.114*d[4*i+2];return g;}
@@ -134,5 +146,5 @@ function torsoFeat(b,rg=[.25,.75,.18,.48]){const w=b[2]-b[0],h=b[3]-b[1];const x
 async function boxFeats(name,items,rg){await open(name);const out=[];
  for(const it of items){const f=await grabFrame(it.index);out.push({index:it.index,ptsTicks:f.ptsTicks,aligned:f.aligned,feats:it.boxes.map(b=>torsoFeat(b,rg||undefined))});}
  return out;}
-self.probe={open,grabFrame,characterize,burst,capabilities,crop,turfRing,sheet,boxColors,boxFeats,resetMotion,motionStep,getCanvas:()=>canvas};
+self.probe={setFrame,open,grabFrame,characterize,burst,capabilities,crop,turfRing,sheet,boxColors,boxFeats,resetMotion,motionStep,getCanvas:()=>canvas};
 })();true

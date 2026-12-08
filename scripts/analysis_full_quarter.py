@@ -8,6 +8,8 @@
 재개: 청크 폴더에 DONE 파일이 있으면 건너뛴다. 중단: 이 프로세스에 Ctrl+C(SIGINT).
 진행 중이던 청크는 러너가 자기 Chrome·서버·임시 프로필만 정리하고, 다음 실행 때 그 청크부터 다시 한다.
 사용: python3 scripts/analysis_full_quarter.py --quarter 1 --pass persons
+#64 다른 경기: --video 261206_01/WIZZ6811.MOV --frames 32780 --out analysis/work/full/261206_01/q1
+  (--frames = 25fps 격자 프레임 수 floor(마지막 표시 시각×25). 평가 보호 구간은 원스FC에만 있어 빼지 않는다.)
 """
 from __future__ import annotations
 
@@ -31,10 +33,10 @@ def frame_count(quarter):
     return summarize(ROOT / 'video' / name)['frame_count']
 
 
-def plan(n_frames, chunk_s):
+def plan(n_frames, chunk_s, forbidden=FORBIDDEN):
     """[start, end) 프레임 청크 목록과 시드 가능 여부. 평가 보호 구간을 뺀다."""
     chunk = int(chunk_s * FPS)
-    blocked = [(int(a * FPS), int(b * FPS)) for a, b in FORBIDDEN]
+    blocked = [(int(a * FPS), int(b * FPS)) for a, b in forbidden]
     out, s = [], 0
     while s < n_frames:
         hit = next(((a, b) for a, b in blocked if a <= s < b), None)
@@ -56,15 +58,20 @@ def main():
     ap.add_argument('--pass', dest='which', required=True, choices=['persons', 'ball'])
     ap.add_argument('--chunk-seconds', type=float, default=30.0)
     ap.add_argument('--out', default=None)
+    ap.add_argument('--video', default='', help='#64 원스FC 밖 영상(video/ 아래 경로). --frames·--out 필요')
+    ap.add_argument('--frames', type=int, default=0, help='--video의 25fps 격자 프레임 수')
     ap.add_argument('--limit', type=int, default=0, help='시험용: 앞에서 이 개수만')
     a = ap.parse_args()
+    if a.video and not (a.frames and a.out):
+        raise SystemExit('--video에는 --frames와 --out이 필요하다(원스FC 작업 폴더를 덮지 않게)')
+    forbidden = [] if a.video else FORBIDDEN
     out = Path(a.out or ROOT / 'analysis' / 'work' / 'full' / f'q{a.quarter}') / a.which
     out.mkdir(parents=True, exist_ok=True)
-    n = frame_count(a.quarter)
-    chunks = plan(n, a.chunk_seconds)
+    n = a.frames if a.video else frame_count(a.quarter)
+    chunks = plan(n, a.chunk_seconds, forbidden)
     if a.limit:
         chunks = chunks[:a.limit]
-    (out / 'plan.json').write_text(json.dumps({'quarter': a.quarter, 'pass': a.which, 'frames': n, 'chunks': chunks, 'excluded_seconds': FORBIDDEN}, indent=1), encoding='utf-8')
+    (out / 'plan.json').write_text(json.dumps({'quarter': a.quarter, 'pass': a.which, 'frames': n, 'chunks': chunks, 'excluded_seconds': forbidden, 'video': a.video or None}, indent=1), encoding='utf-8')
     log = out / 'progress.log'
     def say(msg):
         line = time.strftime('%Y-%m-%d %H:%M:%S ') + msg
@@ -76,7 +83,7 @@ def main():
     t_start, done_now = time.time(), 0
     for c in todo:
         d = out / f"chunk_{c['start']:06d}_{c['end']:06d}"
-        args = [sys.executable, str(ROOT / 'scripts/analysis_probe.py'), 'detect', '--quarter', str(a.quarter),
+        args = [sys.executable, str(ROOT / 'scripts/analysis_probe.py'), 'detect', '--quarter', str(a.quarter), *(['--video', a.video] if a.video else []),
                 '--start', f"{c['start'] / FPS:.2f}", '--end', f"{c['end'] / FPS:.2f}", '--overlay-every', '100000000',
                 '--provider', 'webgpu', '--wasm-files', 'default', '--detect-out', str(d)]
         args += ['--modes', 'full', '--with-motion'] + (['--seed-prev'] if c['seed'] else []) if a.which == 'persons' else ['--modes', 'sq420', '--frame-step', '5']
