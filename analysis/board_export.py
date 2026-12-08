@@ -463,8 +463,9 @@ def load_chunks(folder):
     return sorted(frames, key=lambda f: f['index'])
 
 
-def export_full(quarter, persons_dir, ball_dir, out, file_frames=1500, protected=((7500, 7750), (15000, 15250))):
-    """쿼터 전체(청크 결과) → 1분 단위 파일들. 좌표 구간은 컷·연속 측정 끊김에서 나뉘고, 파일에 걸치면 같은 기준을 공유한다."""
+def export_full(quarter, persons_dir, ball_dir, out, file_frames=1500, protected=((7500, 7750), (15000, 15250)), match=None):
+    """쿼터 전체(청크 결과) → 1분 단위 파일들. 좌표 구간은 컷·연속 측정 끊김에서 나뉘고, 파일에 걸치면 같은 기준을 공유한다.
+    match(#64 원스FC 밖 경기): 원스FC 경기장 대응(map·fit)과 공 픽셀·골대 특징 파일을 쓰지 않는다(다른 경기장이라). 그 규칙만 빠지고 나머지는 같다."""
     frames = load_chunks(persons_dir)
     motions = {f['index']: {**f['motion'], 'histL1': f['motion'].get('histL1', 0)} for f in frames if f.get('motion')}
     balls = {}
@@ -473,11 +474,13 @@ def export_full(quarter, persons_dir, ball_dir, out, file_frames=1500, protected
     if ball_dir and Path(ball_dir).exists():
         ball_frames = load_chunks(ball_dir)
         struct_stats = {}
-        fp = ROOT / f'analysis/work/board/ballfeat-q{quarter}.json'   # 픽셀 특징(analysis/ball_pixel_features.py, 학습 venv). 없으면 픽셀 규칙 없이
+        tag = f'{match}-q{quarter}' if match else f'q{quarter}'
+        fp = ROOT / f'analysis/work/board/ballfeat-{tag}.json'   # 픽셀 특징(analysis/ball_pixel_features.py, 학습 venv). 없으면 픽셀 규칙 없이
         feats = json.loads(fp.read_text(encoding='utf-8')) if fp.exists() else None
-        gp = ROOT / f'analysis/work/board/goaldist-q{quarter}.json'   # 골대 틀까지 거리(b2t_goal_explore.py, 학습 venv). 없으면 골대 규칙 없이
+        gp = ROOT / f'analysis/work/board/goaldist-{tag}.json'   # 골대 틀까지 거리(b2t_goal_explore.py, 학습 venv). 없으면 골대 규칙 없이
         goal = json.loads(gp.read_text(encoding='utf-8')) if gp.exists() else None
-        sel, cands_of = b2t_full(frames, ball_frames, motions, ROOT / f'analysis/work/field/map-q{quarter}-v2.json', ROOT / 'analysis/work/field/fit-J.json', struct_stats, feats, goal)
+        map_path = None if match else ROOT / f'analysis/work/field/map-q{quarter}-v2.json'
+        sel, cands_of = b2t_full(frames, ball_frames, motions, map_path, ROOT / 'analysis/work/field/fit-J.json', struct_stats, feats, goal)
         b2t_lookup = b2t_lookup_for(sel, cands_of)
         b2t_counts = dict(Counter(v['source'] for v in sel.values()))
         for f in ball_frames:
@@ -535,11 +538,11 @@ def main_full(cfg_path, out_dir):
     full_q = {f['quarter'] for f in cfg.get('full', [])}
     clips, resets, protected = [], {}, {}
     for f in cfg.get('full', []):
-        files, segs = export_full(f['quarter'], ROOT / f['persons'], ROOT / f['ball'] if f.get('ball') else None, out)
+        files, segs = export_full(f['quarter'], ROOT / f['persons'], ROOT / f['ball'] if f.get('ball') else None, out, match=f.get('match'))
         clips += files
         resets[str(f['quarter'])] = [{'frame': s['start_frame'], 'started_by': s['started_by']} for s in segs if s['started_by'] not in ('start', 'refit')]
         print(f"q{f['quarter']} board refits (30s): {sum(1 for s in segs if s['started_by'] == 'refit')}")
-        protected[str(f['quarter'])] = [[7500, 7749], [15000, 15249]]
+        protected[str(f['quarter'])] = [] if f.get('match') else [[7500, 7749], [15000, 15249]]   # 평가 보호 구간은 원스FC에만
         print(f"q{f['quarter']} full: files {len(files)}, segments {len(segs)}, bytes {sum(x['bytes'] for x in files)}")
     for c in cfg.get('windows', []):
         if c['quarter'] in full_q:

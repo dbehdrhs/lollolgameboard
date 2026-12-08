@@ -28,12 +28,21 @@ from analysis.track import Tracker, iou  # noqa: E402
 W, H = 1280, 720
 SAMPLE_MIN_SCORE, SAMPLE_MIN_H, SAMPLES_PER_TRACK, MIN_DET = 0.6, 30.0, 5, 10
 PROTECTED = ((7500, 7750), (15000, 15250))
+MATCH = None   # #64 원스FC 밖 경기 id(--match): 검출 analysis/work/full/<id>/qN, 작전판 app/auto/<id>/. 평가 보호 구간·원스FC 팀 이름 없음
+
+
+def full_dir(quarter):
+    return ROOT / (f'analysis/work/full/{MATCH}/q{quarter}' if MATCH else f'analysis/work/full/q{quarter}')
+
+
+def board_dir():
+    return ROOT / 'app/auto' / MATCH if MATCH else ROOT / 'app/auto'
 SCHEMA = 'lollolfc-auto-teams/1'
 
 
 def replay(quarter):
     """(좌표 구간 번호, ID) → [(frame, bbox, score)], 프레임별 사람 박스 전체, 프레임별 det ID 집합."""
-    frames = load_chunks(ROOT / f'analysis/work/full/q{quarter}/persons')
+    frames = load_chunks(full_dir(quarter) / 'persons')
     motions = {f['index']: {**f['motion'], 'histL1': f['motion'].get('histL1', 0)} for f in frames if f.get('motion')}
     tracks, boxes_by_frame, ids_by_frame, seg_start = {}, {}, {}, {}
     for seg_no, (seg_frames, _) in enumerate(segments(frames, motions)):
@@ -55,12 +64,12 @@ def replay(quarter):
 
 def check_against_board(quarter, ids_by_frame):
     """작전판 JSON(det 점)의 ID 집합과 다시 돌린 추적의 ID 집합이 프레임마다 같은지."""
-    idx = json.loads((ROOT / 'app/auto/index.json').read_text(encoding='utf-8'))
+    idx = json.loads((board_dir() / 'index.json').read_text(encoding='utf-8'))
     bad = checked = 0
     for c in idx['clips']:
         if c['quarter'] != quarter or c.get('kind') != 'full':
             continue
-        doc = json.loads((ROOT / 'app/auto' / c['file']).read_text(encoding='utf-8'))
+        doc = json.loads((board_dir() / c['file']).read_text(encoding='utf-8'))
         for sg in doc['segments']:
             for fr in sg['frames']:
                 got = {o['id'] for o in fr['o'] if o['k'] == 'p' and o['src'] == 'det'}
@@ -72,11 +81,11 @@ def check_against_board(quarter, ids_by_frame):
 
 def coord_seg_of(quarter):
     """작전판 JSON 좌표 구간 번호(coord_seg) → 시작 프레임. replay 구간 번호와 같은지 확인용."""
-    idx = json.loads((ROOT / 'app/auto/index.json').read_text(encoding='utf-8'))
+    idx = json.loads((board_dir() / 'index.json').read_text(encoding='utf-8'))
     out = {}
     for c in idx['clips']:
         if c['quarter'] == quarter and c.get('kind') == 'full':
-            for sg in json.loads((ROOT / 'app/auto' / c['file']).read_text(encoding='utf-8'))['segments']:
+            for sg in json.loads((board_dir() / c['file']).read_text(encoding='utf-8'))['segments']:
                 out.setdefault(sg['coord_seg'], sg['coord_start_frame'])
     return out
 
@@ -89,7 +98,7 @@ def pick_samples(dets, boxes_by_frame, n=None):
             continue
         if any(a is not b and iou(a, b) > 0.02 for a in boxes_by_frame.get(fi, [])):
             continue
-        if any(lo <= fi < hi for lo, hi in PROTECTED):
+        if not MATCH and any(lo <= fi < hi for lo, hi in PROTECTED):
             continue
         ok.append((fi, b))
     if len(ok) <= n:
@@ -288,11 +297,11 @@ def cluster(quarters, feats_dir, out_dir, k=3, vote_min=0.6, margin_min=0.08, sp
         return h[0] + h[10] + h[11] > h[14]
     red = [j for j in order[:2] if reddish(j)]
     names = {}
-    if len(red) == 1:
+    if len(red) == 1 and not MATCH:   # 원스FC에서 받은 사용자 답. 다른 경기는 어느 쪽이 롤롤FC인지 모른다
         rt = name[red[0]]; ot = 'team2' if rt == 'team1' else 'team1'
         names = {rt: '롤롤FC(빨강 · 분홍 조끼 포함, 사용자 확인)', ot: '상대(흰색)'}
     for q in quarters:
-        doc = {'schema': SCHEMA, 'quarter': q, 'names': names, 'vest': 'pink vest = red team (user confirmed 2026-11-17)', 'key': 'coord_seg:id (baseline tracker id of auto-board-v4)',
+        doc = {'schema': SCHEMA, 'quarter': q, 'names': names, **({'match': MATCH} if MATCH else {'vest': 'pink vest = red team (user confirmed 2026-11-17)'}), 'key': 'coord_seg:id (baseline tracker id of auto-board-v4)',
                'label': 'automatic estimate, not human judgment; team1/team2 are color clusters (which one is ours is unknown); other = referee/staff/others; gk = goalkeeper candidate by distinct jersey color (yellow/blue; team unknown)',
                'method': f'torso color (12 hue + 3 achromatic bins, grass removed), k-means k={k} over all quarters, per-track majority vote of up to {SAMPLES_PER_TRACK} samples; unknown if vote<{vote_min} or margin<{margin_min} or <2 samples',
                'limit': 'a broken track gets a new id and is classified again; the same person can change team label across ids',
@@ -337,9 +346,13 @@ def main():
     ap.add_argument('--out', default=str(ROOT / 'app/auto'))
     ap.add_argument('--k', type=int, default=3)
     ap.add_argument('--split', action='store_true', help='cluster: ID 안 팀 바뀜을 시간 구간으로 나눈다(v2)')
+    ap.add_argument('--match', default=None, help='#64 원스FC 밖 경기 id(analysis/work/full/<id>, app/auto/<id>). --work·--out도 따로 준다')
     ap.add_argument('--samples', type=int, default=SAMPLES_PER_TRACK, help='items: ID당 최대 표본 수')
     a = ap.parse_args()
     qs = [int(x) for x in a.quarters.split(',')]
+    globals()['MATCH'] = a.match
+    if a.match and (a.work == ap.get_default('work') or a.out == ap.get_default('out')):
+        raise SystemExit('--match에는 --work·--out을 따로 준다(원스FC 자료를 덮지 않게)')
     globals()['SAMPLES_PER_TRACK'] = a.samples
     if a.mode == 'items':
         for q in qs:
