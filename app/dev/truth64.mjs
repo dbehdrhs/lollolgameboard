@@ -1,11 +1,15 @@
-// #64 통합 미니맵 판정용 사람 정답(1단계: 선수 수·공 위치). 순간 목록은 결과 전에 고정(docs/truth64-rules.md).
-// 미니맵 결과를 읽지 않는다. 경기장 치수만 A 보정 자료(field 파일 dims_assumed)에서 가져온다.
+// #64 통합 미니맵 판정용 사람 정답. 순간 목록·규칙은 결과 전에 고정(docs/truth64-rules.md).
+// 1단계(선수 수·공 위치)는 미니맵 결과를 읽지 않는다(경기장 치수만 field 파일 dims_assumed).
+// 2단계(가린 비교)는 단계를 바꿀 때만 A 단독(v5)·통합(v5i) 점을 받아 순간마다 섞은 '지도 1·2'로 보인다.
 import {toVideo, fmtSec} from '/app/sync_core.mjs';
 
 const MOMENTS = '/app/dev/truth64-moments.json';
 const SYNC = '/app/auto/sync23-261206_01.json';
 const DIMS = '/app/auto/261206_01/v5/field-q1-000000.json';
 const KEY = 'lollolfc-truth64-v1';
+// 2단계(가린 비교) 자료: A 단독 = v5, 통합 = v5i. 2단계를 열 때만 받는다(1단계는 결과를 읽지 않음)
+const MAPS = {a: '/app/auto/261206_01/v5/', ab: '/app/auto/261206_01/v5i/'};
+const LABEL = {ok: '맞음', dup: '중복', merge: '합침', no: '선수 아님'};
 const M = 3;   // 그림 여백(m)
 // 25fps 격자 프레임 i는 (i+0.5)/25에 보이는 화면이다(검출 실행기와 같음)
 const HALF_FRAME = 0.02;
@@ -13,13 +17,42 @@ const $ = id => document.getElementById(id);
 const A = $('tr-a'), B = $('tr-b'), NS = 'http://www.w3.org/2000/svg';
 let moments = [], va, vb, dims, idx = 0, replayTimer = null;
 const state = (() => { try { return JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { return {}; } })();
-state.answers ??= {}; state.idx ??= 0;
+state.answers ??= {}; state.idx ??= 0; state.p2 ??= {}; state.step ??= 1;
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* 저장 못 해도 결과 글은 남는다 */ } render(); };
 const msg = (t, cls = '') => { $('tr-msg').textContent = t; $('tr-msg').className = cls; };
 const src = f => '/' + f.split('\\').join('/').split('/').map(encodeURIComponent).join('/');
 const cur = () => moments[idx];
 const ans = () => (state.answers[cur().id] ??= {});
 const done = a => !!a && (a.n !== undefined || a.nUnsure) && !!a.ball;
+// 순간마다 지도 1이 통합인지(1) A 단독인지(0): seed 64 + 순번으로 정한다(analysis/truth64/score.py가 같은 식으로 되푼다)
+function order(i) { let t = (64 * 1000 + i + 0x6D2B79F5) >>> 0; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) % 2; }
+const docs = new Map();   // 'a|000000' → 경기장 자료
+async function framePoints(kind, frame) {
+  const k = `${kind}|${String(Math.floor(frame / 1500) * 1500).padStart(6, '0')}`;
+  if (!docs.has(k)) docs.set(k, getJSON(`${MAPS[kind]}field-q1-${k.split('|')[1]}.json`).catch(() => null));
+  const d = await docs.get(k), f = d?.frames.find(x => x.i === frame);
+  return f ? f.o.filter(o => o.k === 'p').sort((p, q) => String(p.key).localeCompare(String(q.key))).map(o => [o.X, o.Y]) : null;
+}
+const p2 = () => (state.p2[cur().id] ??= {m1: {}, m2: {}});
+async function drawMaps() {
+  const m = cur(), i = idx, o = order(i), kinds = o ? ['ab', 'a'] : ['a', 'ab'];
+  for (const [n, kind] of [[1, kinds[0]], [2, kinds[1]]]) {
+    const s = $('tr-m' + n), pts = await framePoints(kind, m.frame);
+    if (cur() !== m) return;
+    drawLines(s); const lab = p2()['m' + n];
+    (pts || []).forEach(([X, Y], k) => { const [x, y] = toSvg(X, Y); const c = el('circle', {class: 'pt', cx: x, cy: y, r: 1.1, 'data-k': k}); if (lab[k]) c.dataset.l = lab[k]; s.append(c); });
+    const cnt = Object.values(lab).reduce((a, l) => (a[l] = (a[l] ?? 0) + 1, a), {});
+    $(`tr-m${n}-n`).textContent = pts ? `점 ${pts.length} · 판정 ${Object.keys(lab).length}${Object.keys(cnt).length ? ' (' + Object.entries(cnt).map(([l, c]) => `${LABEL[l]} ${c}`).join(', ') + ')' : ''}` : '자료 없음';
+    p2()['n' + n] = pts ? pts.length : null;
+  }
+}
+function clickMap(n, ev) {
+  const k = ev.target?.dataset?.k; if (k === undefined) return;
+  const l = document.querySelector('input[name=tr-l]:checked')?.value ?? 'ok', lab = p2()['m' + n];
+  if (lab[k] === l) delete lab[k]; else lab[k] = l;
+  save();
+}
+function setStep(n) { state.step = n; save(); }
 
 function seekBoth(t) {
   const rb = toVideo(vb, t);
@@ -50,7 +83,14 @@ const toSvg = (X, Y) => [dims.length - X + M, Y + dims.width / 2 + M];
 const fromSvg = (x, y) => [dims.length - (x - M), y - M - dims.width / 2];
 
 function drawPitch() {
-  const s = $('tr-pitch'), L = dims.length, W = dims.width;
+  const s = $('tr-pitch');
+  drawLines(s);
+  const a = state.answers[cur().id];
+  if (a?.ball?.kind === 'pos') { const [bx, by] = toSvg(a.ball.X, a.ball.Y); s.append(el('circle', {class: 'ball', cx: bx, cy: by, r: 0.9})); }
+}
+
+function drawLines(s) {
+  const L = dims.length, W = dims.width;
   s.setAttribute('viewBox', `0 0 ${L + 2 * M} ${W + 2 * M}`);
   s.replaceChildren();
   const rect = (x0, y0, x1, y1) => { const [a, b] = toSvg(x0, y0), [c, d] = toSvg(x1, y1); s.append(el('rect', {class: 'ln', x: Math.min(a, c), y: Math.min(b, d), width: Math.abs(c - a), height: Math.abs(d - b)})); };
@@ -65,8 +105,6 @@ function drawPitch() {
     rect(g, -dims.goal_area_width / 2, g + dir * dims.goal_area_depth, dims.goal_area_width / 2);
     rect(g, -dims.goal_width / 2, g - dir * 1.5, dims.goal_width / 2);
   }
-  const a = state.answers[cur().id];
-  if (a?.ball?.kind === 'pos') { const [bx, by] = toSvg(a.ball.X, a.ball.Y); s.append(el('circle', {class: 'ball', cx: bx, cy: by, r: 0.9})); }
 }
 
 function clickPitch(ev) {
@@ -102,6 +140,9 @@ function render() {
   for (const r of document.querySelectorAll('input[name=tr-ball]')) r.checked = a.ball?.kind === r.value;
   $('tr-ball-text').textContent = ballText(a.ball);
   drawPitch();
+  $('tr-p1').hidden = state.step === 2; $('tr-p2').hidden = state.step !== 2;
+  $('tr-step1').setAttribute('aria-pressed', String(state.step !== 2)); $('tr-step2').setAttribute('aria-pressed', String(state.step === 2));
+  if (state.step === 2) drawMaps();
   $('tr-out').value = report();
 }
 
@@ -114,6 +155,11 @@ function report() {
     out[m.id] = {n: a.nUnsure ? null : a.n ?? null, ball: a.ball ?? null};
   }
   lines.push('', 'truth64-json ' + JSON.stringify(out));
+  const p = {};
+  moments.forEach((m, i) => { const x = state.p2[m.id]; if (x && (Object.keys(x.m1).length || Object.keys(x.m2).length)) p[m.id] = {o: order(i), n1: x.n1 ?? null, n2: x.n2 ?? null, m1: x.m1, m2: x.m2}; });
+  if (Object.keys(p).length) {
+    lines.push('', `2단계 점 판정: 순간 ${Object.keys(p).length}개`, 'truth64-p2-json ' + JSON.stringify(p));
+  }
   return lines.join('\n');
 }
 
@@ -141,11 +187,13 @@ async function init() {
     ans().ball = {kind: r.value}; save();
   });
   $('tr-pitch').addEventListener('click', clickPitch);
+  $('tr-m1').addEventListener('click', e => clickMap(1, e)); $('tr-m2').addEventListener('click', e => clickMap(2, e));
+  $('tr-step1').addEventListener('click', () => setStep(1)); $('tr-step2').addEventListener('click', () => setStep(2));
   $('tr-copy').addEventListener('click', () => navigator.clipboard?.writeText($('tr-out').value).then(() => msg('복사했습니다.', 'tr-ok'), () => msg('복사하지 못했습니다. 글을 직접 선택해 복사하세요.', 'tr-warn')));
   idx = Math.min(state.idx, moments.length - 1);
   render();
   msg(`순간 ${moments.length}개. 영상이 멈춘 화면이 그 순간입니다. '앞뒤 2초 다시 보기'로 움직임을 볼 수 있습니다.`);
-  window.__truth64 = {A, B, moments: () => moments, state: () => state, show, report, clickAt: (X, Y) => { ans().ball = {kind: 'pos', X, Y}; save(); }};   // 점검 스크립트용
+  window.__truth64 = {A, B, moments: () => moments, state: () => state, show, report, order, setStep, clickMapPoint: (n, k, l) => { p2()['m' + n][k] = l; save(); }, clickAt: (X, Y) => { ans().ball = {kind: 'pos', X, Y}; save(); }};   // 점검 스크립트용
 }
 
 init();
