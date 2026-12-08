@@ -2,6 +2,7 @@
 // 1단계(선수 수·공 위치)는 미니맵 결과를 읽지 않는다(경기장 치수만 field 파일 dims_assumed).
 // 2단계(가린 비교)는 단계를 바꿀 때만 A 단독(v5)·통합(v5i) 점을 받아 순간마다 섞은 '지도 1·2'로 보인다.
 import {toVideo, fmtSec} from '/app/sync_core.mjs';
+import {teamOf} from '/app/auto_overlay.mjs';
 
 const MOMENTS = '/app/dev/truth64-moments.json';
 const SYNC = '/app/auto/sync23-261206_01.json';
@@ -9,6 +10,9 @@ const DIMS = '/app/auto/261206_01/v5/field-q1-000000.json';
 const KEY = 'lollolfc-truth64-v1';
 // 2단계(가린 비교) 자료: A 단독 = v5, 통합 = v5i. 2단계를 열 때만 받는다(1단계는 결과를 읽지 않음)
 const MAPS = {a: '/app/auto/261206_01/v5/', ab: '/app/auto/261206_01/v5i/'};
+// 점 팀 색(앱 작전판과 같은 자동 색 분류: team1 = 분홍 = 롤롤FC). 사람이 점마다 어느 선수인지 영상과 맞춰 보게 한다
+const TEAMS = '/app/auto/261206_01/teams-q1.json';
+let teamsDoc;
 const LABEL = {ok: '맞음', dup: '중복', merge: '합침', no: '선수 아님'};
 const M = 3;   // 그림 여백(m)
 // 25fps 격자 프레임 i는 (i+0.5)/25에 보이는 화면이다(검출 실행기와 같음)
@@ -30,8 +34,10 @@ const docs = new Map();   // 'a|000000' → 경기장 자료
 async function framePoints(kind, frame) {
   const k = `${kind}|${String(Math.floor(frame / 1500) * 1500).padStart(6, '0')}`;
   if (!docs.has(k)) docs.set(k, getJSON(`${MAPS[kind]}field-q1-${k.split('|')[1]}.json`).catch(() => null));
-  const d = await docs.get(k), f = d?.frames.find(x => x.i === frame);
-  return f ? f.o.filter(o => o.k === 'p').sort((p, q) => String(p.key).localeCompare(String(q.key))).map(o => [o.X, o.Y]) : null;
+  teamsDoc ??= getJSON(TEAMS).catch(() => null);
+  const [d, td] = await Promise.all([docs.get(k), teamsDoc]), f = d?.frames.find(x => x.i === frame);
+  const team = o => String(o.key).startsWith('B:') ? 'unknown' : teamOf({k: 'p', id: o.id}, {doc: {data_version: 'auto-board-v4'}, seg: {coord_seg: +String(o.key).split(':')[0]}, teamsDoc: td, frame})?.team ?? 'unknown';
+  return f ? f.o.filter(o => o.k === 'p').sort((p, q) => String(p.key).localeCompare(String(q.key))).map(o => [o.X, o.Y, team(o)]) : null;
 }
 const p2 = () => (state.p2[cur().id] ??= {m1: {}, m2: {}});
 // 두 지도 점이 같은 순간(B 불확실 → 통합 = A 단독)은 한 번만 판정해 양쪽에 같게 넣는다. 따로 판정하면 판정 흔들림이 방식 차이로 셈된다
@@ -46,7 +52,7 @@ async function drawMaps() {
   for (const n of [1, 2]) {
     const s = $('tr-m' + n), pts = P[n - 1];
     drawLines(s); const lab = x['m' + n];
-    (pts || []).forEach(([X, Y], k) => { const [x, y] = toSvg(X, Y); const c = el('circle', {class: 'pt', cx: x, cy: y, r: 1.1, 'data-k': k}); if (lab[k]) c.dataset.l = lab[k]; s.append(c); });
+    (pts || []).forEach(([X, Y, t], k) => { const [x, y] = toSvg(X, Y); const c = el('circle', {class: `pt team-${t}`, cx: x, cy: y, r: 1.1, 'data-k': k}); if (lab[k]) c.dataset.l = lab[k]; s.append(c); });
     const cnt = Object.values(lab).reduce((a, l) => (a[l] = (a[l] ?? 0) + 1, a), {});
     $(`tr-m${n}-n`).textContent = pts ? `점 ${pts.length} · 판정 ${Object.keys(lab).length}${Object.keys(cnt).length ? ' (' + Object.entries(cnt).map(([l, c]) => `${LABEL[l]} ${c}`).join(', ') + ')' : ''}` : '자료 없음';
     p2()['n' + n] = pts ? pts.length : null;
