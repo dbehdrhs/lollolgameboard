@@ -120,6 +120,12 @@
       "name": "통합 미니맵(A+B) 비교 · 개발 도구",
       "state": "hidden",
       "note": "개발 패널 '미니맵 출처'(A 단독 / 통합). 통합이 판정 기준(docs/truth64-rules.md)을 넘기 전까지 숨김(#64 PM 12-08)"
+    },
+    "match-drawer": {
+      "issue": 66,
+      "name": "경기 서랍(경기 표·지표·개발 도구 묶음)",
+      "state": "hidden",
+      "note": "머리의 '경기' 단추가 여는 서랍(시안 2). 지표는 app/auto/dashboard.json(analysis/dashboard_export.py). 라이브에 켤 때 그 파일도 라이브 폴더에 만든다"
     }
   }
 }

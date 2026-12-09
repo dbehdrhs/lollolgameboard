@@ -33,6 +33,7 @@ export const FEATURES = [
   {id: 'track-relink', issue: 53, name: '추적 잇기(끊긴 선수 묶음 번호·지시 자동 따라가기)', kind: 'ui', def: 'experimental'},
   {id: 'multi-view', issue: 23, name: '여러 경기·시점(경기 고르기·시점 전환·동기 재생)', kind: 'ui', def: 'hidden'},
   {id: 'minimap-ab', issue: 64, name: '통합 미니맵(A+B) 비교 · 개발 도구', kind: 'ui', def: 'hidden'},   // #64 통합이 A 단독보다 나을 때까지 개발 설정에서만
+  {id: 'match-drawer', issue: 66, name: '경기 서랍(경기 표·지표·개발 도구 묶음)', kind: 'ui', def: 'hidden'},   // #66 시안 2. 라이브에 켤지는 사용자 확인 뒤
 ];
 const BY_ID = new Map(FEATURES.map(f => [f.id, f]));
 const allowedOf = f => f.kind === 'fixed' ? ['live'] : (f.allowed || STATES);

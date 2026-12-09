@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>롤롤FC 시안 2 · 경기 화면 하나 + 경기 서랍</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body class="opt2">
+<p class="mock-note">#66 시안 2 (정적 그림, 숫자는 실제 자료 값). 첫 화면이 마지막에 본 경기 화면이고, 머리의 '경기' 단추가 경기 목록 서랍을 연다. 아래는 서랍을 연 모습이다.</p>
+
+<header class="hd">
+  <strong class="brand">롤롤FC</strong>
+  <button class="btn" type="button" aria-expanded="true">경기: 원스FC 11.01 ▾</button>
+  <span class="seg">1Q 2Q 3Q 4Q</span>
+  <span class="sp"></span>
+  <span class="btn">파일</span>
+</header>
+
+<div class="o2">
+  <aside class="drawer" aria-labelledby="dr-h">
+    <h2 id="dr-h">경기</h2>
+    <form class="add-row" onsubmit="return false">
+      <input type="url" placeholder="YouTube 링크" aria-label="YouTube 링크">
+      <button class="primary" type="button">분석</button>
+    </form>
+    <table class="tbl">
+      <thead><tr><th scope="col">경기</th><th scope="col">상태</th><th scope="col">공 위치</th></tr></thead>
+      <tbody>
+        <tr aria-current="true"><th scope="row">원스FC<br><span class="muted small">11.01 · 4Q · 1대</span></th><td><span class="ok">● 완료</span></td><td>57–66%</td></tr>
+        <tr><th scope="row">양천구 30대<br><span class="muted small">12.26 · 1Q · 2대</span></th><td><span class="wait">◐ 통합 대기</span></td><td>5/26</td></tr>
+      </tbody>
+    </table>
+    <details>
+      <summary>지표 자세히</summary>
+      <p class="muted small">경기장 안 선수 13.8–14.2명 · 공 튐(쿼터당) 85–159회 · 경기장 보정 83–97% · 공 위치는 원스FC = 위치 있는 시간, 양천구 = 정답 26순간 중 5 m 안(A만 1/26, 판정 전 값) · 공 보이는 프레임(2대) +43%. 갱신: 원스FC 지표 12.05, 양천구 12.09.</p>
+    </details>
+    <details data-dev open>
+      <summary>개발 도구 <span class="tag">?dev=1</span></summary>
+      <ul>
+        <li><a href="#">채점</a></li>
+        <li><a href="#">두 시점 정렬 확인</a></li>
+        <li><a href="#">경기 이벤트 확인</a></li>
+        <li><a href="#">미니맵 정답(#64)</a></li>
+        <li><a href="#">검증 확인(#65)</a></li>
+        <li><a href="#">품질 표(#51)</a></li>
+      </ul>
+    </details>
+  </aside>
+
+  <section class="main-grid behind" aria-label="경기 화면(서랍 뒤)">
+    <div class="mvideo">영상</div>
+    <div class="mmap">작전판 미니맵</div>
+    <div class="mtl">타임라인 · 장면 · 구간 반복</div>
+  </section>
+</div>
+</body>
+</html>

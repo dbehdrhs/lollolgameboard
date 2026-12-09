@@ -464,3 +464,16 @@ html.yt-mode .coach-bar,html.yt-mode .coach-legend{display:none!important}
 .mv-pick{display:flex;gap:6px;align-items:center;flex-wrap:wrap}.mv-pick span{color:var(--text)}.mv-pick button{font-size:12px;min-height:32px;padding:4px 10px}.mv-pick select{width:auto}
 .mv-cov{color:var(--text)}.mv-seg,.mv-src{overflow-wrap:anywhere}
 .mv-board-note{margin:8px 16px 0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font-size:12px;color:var(--text)}
+/* #66 경기 서랍(시안 2): 머리 아래 왼쪽 400px 서랍. 색은 기존 토큰만 */
+.match-drawer-btn{max-width:min(340px,60vw);display:inline-flex;align-items:center;gap:6px}.match-drawer-btn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.match-drawer-btn::after{content:'▾';font-size:12px;flex:none}
+.match-drawer{position:fixed;left:0;bottom:0;z-index:30;width:min(400px,100vw);overflow:auto;padding:14px;background:var(--surface);border-right:1px solid var(--line);box-shadow:10px 0 28px rgba(0,0,0,.4);font-size:14px}
+.match-drawer h2{font-size:15px;margin:0 0 8px}.match-drawer h3{font-size:13px;margin:10px 0 4px}
+.match-drawer .yt-form{margin-top:0;padding-top:0;border-top:0;min-width:0}
+.md-tbl{width:100%;border-collapse:collapse;margin-top:12px}
+.md-tbl th,.md-tbl td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:top;font-weight:400}
+.md-tbl thead th{font-size:12px;color:var(--muted)}.md-tbl td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.md-tbl a{color:var(--text);display:block;min-height:24px}.md-tbl tr[aria-current=true]{box-shadow:inset 3px 0 0 var(--accent)}
+.md-sub{display:block;color:var(--muted);font-size:12px;margin:4px 0 0}.md-ok{color:var(--accent)}.md-wait{color:var(--warn)}
+.match-drawer details{margin-top:12px}.match-drawer summary{cursor:pointer;min-height:32px}
+.md-detail dl{display:grid;grid-template-columns:1fr auto;gap:2px 12px;margin:0}.md-detail dt{color:var(--muted);font-size:12px;word-break:keep-all}.md-detail dd{margin:0;text-align:right;font-variant-numeric:tabular-nums}
+.md-dev{margin:4px 0;padding-left:18px}.md-dev a{color:var(--text);display:inline-block;min-height:28px}

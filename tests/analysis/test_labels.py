@@ -207,7 +207,8 @@ class ServerTests(unittest.TestCase):
 
     def test_existing_routes_still_work(self):
         self.assertEqual(self.req('/api/videos')[0], 200)
-        self.assertEqual(self.req('/app/label.html')[0], 200)
+        self.assertEqual(self.req('/app/dev/label.html')[0], 200)
+        self.assertEqual(self.req('/app/label.html')[0], 404)   # #66: 옛 책갈피 안내 페이지를 뺐다
         self.assertEqual(self.req('/api/youtube', {'url': ''})[0], 400)   # 원래 POST 처리로 간다
 
 

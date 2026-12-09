@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>롤롤FC 시안 1 · 경기 목록이 첫 화면</title>
+<link rel="stylesheet" href="mock.css">
+</head>
+<body>
+<p class="mock-note">#66 시안 1 (정적 그림, 숫자는 실제 자료 값). 첫 화면이 경기 목록이고, 카드를 누르면 지금의 경기 화면으로 간다.</p>
+
+<header class="hd">
+  <strong class="brand">롤롤FC</strong>
+  <span class="muted">경기 2개</span>
+  <span class="sp"></span>
+  <a class="btn" href="#dev">개발 도구</a>
+</header>
+
+<main class="wrap">
+  <section class="add" aria-labelledby="add-h">
+    <h2 id="add-h">새 경기 분석</h2>
+    <form class="add-row" onsubmit="return false">
+      <input type="url" placeholder="YouTube 링크 붙여넣기" aria-label="YouTube 링크">
+      <button class="primary" type="button">분석 시작</button>
+    </form>
+    <p class="muted small">분석이 시작되면 아래에 카드가 생기고 진행률이 보입니다. 사람이 할 일은 없습니다.</p>
+  </section>
+
+  <section class="cards" aria-label="경기 목록">
+    <article class="card">
+      <a class="card-link" href="#main">
+        <div class="thumb" aria-hidden="true"><span>1Q 썸네일</span></div>
+        <div class="card-body">
+          <h3>롤롤FC vs 원스FC</h3>
+          <p class="muted small">2026.11.01 · 4쿼터 · 카메라 1대</p>
+          <p class="state ok"><span aria-hidden="true">●</span> 분석 완료</p>
+          <dl class="kpi">
+            <div><dt>경기장 안 선수</dt><dd>13.8–14.2명</dd></div>
+            <div><dt>공 위치 있음</dt><dd>57–66%</dd></div>
+            <div><dt>공 튐(쿼터당)</dt><dd>85–159회</dd></div>
+            <div><dt>경기장 보정</dt><dd>83–97%</dd></div>
+          </dl>
+          <p class="muted small">자료 11.19 · 지표 12.05</p>
+        </div>
+      </a>
+      <p class="devrow" data-dev>개발: <a href="#">채점</a> · <a href="#">이벤트 확인</a> · <a href="#">품질 표</a></p>
+    </article>
+
+    <article class="card">
+      <a class="card-link" href="#main">
+        <div class="thumb" aria-hidden="true"><span>1Q 썸네일</span></div>
+        <div class="card-body">
+          <h3>롤롤FC vs 양천구 30대 상비군</h3>
+          <p class="muted small">2026.12.26 · 1쿼터 · 카메라 2대</p>
+          <p class="state wait"><span aria-hidden="true">◐</span> 두 카메라 통합: 판정 대기 (A 카메라만 표시 중)</p>
+          <dl class="kpi">
+            <div><dt>선수 튐</dt><dd>1.5% → 1.6%</dd></div>
+            <div><dt>공 보이는 프레임</dt><dd>+43%</dd></div>
+            <div><dt>공 위치(5 m 안)</dt><dd>1 → 5 / 26</dd></div>
+            <div><dt>경기장 보정</dt><dd>안 잼</dd></div>
+          </dl>
+          <p class="muted small">화살표 = A 카메라만 → 두 카메라 통합(판정 전 값) · 자료 12.09</p>
+        </div>
+      </a>
+      <p class="devrow" data-dev>개발: <a href="#">두 시점 정렬</a> · <a href="#">미니맵 정답(#64)</a> · <a href="#">검증 확인(#65)</a></p>
+    </article>
+  </section>
+
+  <section id="dev" class="dev" aria-labelledby="dev-h">
+    <h2 id="dev-h">개발 도구 <span class="tag">?dev=1에서만</span></h2>
+    <ul>
+      <li><a href="#">채점</a> <span class="muted">app/dev/label.html · 원스FC</span></li>
+      <li><a href="#">두 시점 정렬 확인</a> <span class="muted">app/dev/sync-check.html · 카메라 2대 경기</span></li>
+      <li><a href="#">경기 이벤트 확인</a> <span class="muted">app/dev/events-check.html</span></li>
+      <li><a href="#">미니맵 정답(#64)</a> <span class="muted">app/dev/truth64.html · 26.12.26</span></li>
+      <li><a href="#">검증 확인(#65, 새로 만듦)</a> <span class="muted">경기 id를 받음</span></li>
+      <li><a href="#">품질 표(#51)</a> <span class="muted">analysis/work/quality/quality.md</span></li>
+    </ul>
+  </section>
+
+  <section id="main" class="main-mock" aria-labelledby="main-h">
+    <h2 id="main-h">카드를 누르면: 경기 화면 (지금 app/index.html)</h2>
+    <div class="main-grid">
+      <div class="mbar"><a href="#">← 경기 목록</a> <strong>롤롤FC vs 원스FC</strong> <span class="seg">1Q 2Q 3Q 4Q</span></div>
+      <div class="mvideo">영상</div>
+      <div class="mmap">작전판 미니맵</div>
+      <div class="mtl">타임라인 · 장면 · 구간 반복</div>
+    </div>
+    <p class="muted small">바뀌는 것은 머리의 '← 경기 목록'과 경기 이름뿐이다. 파일 메뉴의 YouTube 링크 칸은 첫 화면으로 옮긴다.</p>
+  </section>
+</main>
+</body>
+</html>

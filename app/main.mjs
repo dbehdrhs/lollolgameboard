@@ -16,6 +16,7 @@ import {RANGE_COLORS,rangeGlyph,defaultRangeName,nextColor,rangeInfo} from './ti
 import {loadRelease,createFeatureGate} from './release.mjs';
 import {createRealtime} from './realtime.mjs';
 import {parseMatches,matchModel,storageKey,videoItem,matchSearch,matchBases} from './match_core.mjs';
+import {createMatchDrawer} from './match_drawer.mjs';
 const $=id=>document.getElementById(id), video=$('video');
 // #40 YouTube 링크 재생: video 요소를 YouTube 재생기 덮개로(다른 모듈보다 먼저, 화면 갱신 콜백을 옮길 수 있게)
 let ytMedia=null,ytSel=null;try{ytMedia=window.__yt=createYouTubeMedia(video,{notice:(m,e)=>notice(m,e),onFail:e=>ytFailed(e)});}catch(error){console.warn('YouTube 재생을 준비하지 못했습니다',error);}
@@ -1202,6 +1203,13 @@ function applyFeatures(){
 // #23 경기 고르기: 기능이 켜졌을 때만 경기 목록을 받는다. 고르면 그 경기로 새로 불러온다(저장 키·자료가 경기마다 따로)
 function applyMatches(){
  if(MATCH&&!feat.on('multi-view')){location.search=matchSearch(location.search,null);return;}
+ // #66 경기 서랍(release.json match-drawer): 경기 고르기 칸 대신 머리의 '경기 ▾' 단추와 서랍을 쓴다
+ if(feat.on('match-drawer')){
+   $('match').closest('label').setAttribute('data-feat-off','');
+   (feat.on('multi-view')?loadMatches():Promise.resolve([])).then(list=>{window.__matchDrawer=createMatchDrawer({btn:$('match-drawer-btn'),panel:$('match-drawer'),header:document.querySelector('.app-header'),
+     currentId:MATCH_M.id,currentTitle:MATCH?.title??'원스FC 경기 · 2026.11.01',list,multiView:feat.on('multi-view'),ytForm:feat.on('youtube-link')?document.querySelector('.yt-form'):null});});
+   return;
+ }
  if(!feat.on('multi-view'))return;
  loadMatches().then(list=>{
    const sel=$('match');if(sel.options.length)return;
