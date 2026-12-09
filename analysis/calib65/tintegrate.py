@@ -1,0 +1,259 @@
+# #65 A+B 추적 단위 통합: B 검출을 추적으로 잇고, A 추적과 일정 시간 함께 움직인 B 추적을 같은 선수로 묶는다 → app/auto/261206_01/v5t/
+# #64(프레임마다 따로 짝)는 중복·튐으로 막혔다: A 카메라가 낮아 먼 쪽 깊이가 5–12 m 틀리고, 한 시선 위 다른 선수와 우연히 짝이 되고, 짝이 생기거나 풀릴 때 점이 건너뛴다.
+# - B 추적: B 영상에서 이웃 프레임 상자 겹침(IoU)으로 잇는다. 편집 구간이 바뀌면 끊는다.
+# - 묶기: 프레임마다 (A key, B 추적)이 '맞음'(경기장 R_M m 안 또는 A 영상에서 키의 G배 안)인지 적고, 앞뒤 WIN프레임 창에서
+#   함께 보인 프레임이 MIN_BOTH개 이상이고 그중 OK_FRAC 이상 맞으면 그 프레임에서 묶을 수 있다. 프레임마다 묶을 수 있는 쌍끼리 헝가리안.
+# - 위치: 묶인 프레임은 B 위치. 같은 key의 묶이지 않은 프레임은 A 위치 + 가까운 묶인 프레임의 (B − A) 차이를 이어 쓴다(틈 ≤ FILL은 직선, 끝은 RAMP프레임에 걸쳐 0으로).
+# - B만 점: 그 프레임에 묶이지 않은 B 추적. #64 규칙(A 점 3 m 밖, 선 확정 또는 짝 범위 안)에 더해 B만 프레임이 B_MIN_RUN개 이상인 추적만.
+# 프로젝트 폴더에서 Windows Python: python -m analysis.calib65.tintegrate [--out app/auto/261206_01/v5t] [--shift N(우연 표본)]
+import sys, os, json, glob, argparse, bisect
+import numpy as np
+from scipy.optimize import linear_sum_assignment
+sys.path.insert(0, '.')
+from analysis.calib64 import btrack as T
+from analysis.calib64 import integrate as I64
+
+V5 = I64.V5
+R_M, G, WIN, MIN_BOTH, OK_FRAC = 2.5, 0.5, 50, 25, 0.8
+IOU_MIN, MISS_MAX = 0.3, 5
+FILL, RAMP = 25, 13
+EXCL = 0.5
+BALL_NEAR, BALL_AGREE, BALL_GAP, BALL_SPEED = 2, 5.0, 10, 40.0   # BALL_GAP·BALL_SPEED = 앱 field_view.mjs MOTION.ballGap·ballMaxSpeed
+OK = I64.OK
+
+
+def iou(a, b):
+    """상자 묶음 a(n,4)·b(m,4)의 겹침 비율(n,m)."""
+    x0 = np.maximum(a[:, None, 0], b[None, :, 0]); y0 = np.maximum(a[:, None, 1], b[None, :, 1])
+    x1 = np.minimum(a[:, None, 2], b[None, :, 2]); y1 = np.minimum(a[:, None, 3], b[None, :, 3])
+    inter = np.clip(x1 - x0, 0, None) * np.clip(y1 - y0, 0, None)
+    area = lambda r: (r[:, 2] - r[:, 0]) * (r[:, 3] - r[:, 1])
+    return inter / (area(a)[:, None] + area(b)[None] - inter + 1e-9)
+
+
+def track_b(dets, cuts):
+    """B 프레임 j → 상자 목록을 추적 번호 목록으로. cuts = 추적을 끊는 프레임 번호(편집 구간 시작)."""
+    out, live, nxt = {}, {}, 0   # live: 추적 번호 → (마지막 상자, 마지막 프레임)
+    cuts = set(cuts)
+    for j in sorted(dets):
+        if j in cuts: live = {}
+        live = {t: v for t, v in live.items() if j - v[1] <= MISS_MAX}
+        boxes = np.array(dets[j], float).reshape(-1, 4); ids = [None] * len(boxes)
+        if len(boxes) and live:
+            tids = list(live); M = iou(np.array([live[t][0] for t in tids]), boxes)
+            r, c = linear_sum_assignment(-M)
+            for a, b in zip(r, c):
+                if M[a, b] >= IOU_MIN: ids[b] = tids[a]
+        for k in range(len(boxes)):
+            if ids[k] is None: ids[k] = nxt; nxt += 1
+            live[ids[k]] = (boxes[k], j)
+        out[j] = ids
+    return out
+
+
+def eligible(hist, i, WIN=WIN, MIN_BOTH=MIN_BOTH, OK_FRAC=OK_FRAC):
+    """(프레임 목록, 맞음 목록)에서 앞뒤 WIN프레임 창 안의 함께 보인 수·맞은 수로 묶을 수 있는지."""
+    fr, ok = hist
+    lo, hi = bisect.bisect_left(fr, i - WIN), bisect.bisect_right(fr, i + WIN)
+    n = hi - lo
+    return n >= MIN_BOTH and (ok[hi] - ok[lo]) >= OK_FRAC * n
+
+
+def offsets(frames, linked):
+    """한 key의 프레임 목록과 묶인 프레임의 (B − A) 차이 → 묶이지 않은 프레임에 쓸 차이. 틈 ≤ FILL은 직선, 끝은 RAMP에 걸쳐 0으로."""
+    out = {}
+    ls = sorted(linked)
+    if not ls: return out
+    for i in frames:
+        if i in linked: continue
+        k = bisect.bisect_left(ls, i)
+        prev, nxt = (ls[k - 1] if k else None), (ls[k] if k < len(ls) else None)
+        if prev is not None and nxt is not None and nxt - prev <= FILL:
+            w = (i - prev) / (nxt - prev); out[i] = linked[prev] * (1 - w) + linked[nxt] * w
+        else:
+            d, src = min(((i - prev, prev) if prev is not None else (1e9, None)), ((nxt - i, nxt) if nxt is not None else (1e9, None)))
+            if d < RAMP: out[i] = linked[src] * (1 - d / RAMP)
+    return out
+
+
+def merge_ball(A, B):
+    """A·B 공 표본({프레임: (X, Y)})을 한 궤적으로. 돌려줌: {프레임: (X, Y, 출처)} (출처 A = A 그대로, Ao = A + 이어 쓴 차이, B).
+    - 같은 때(BALL_NEAR프레임 안)의 A·B 표본이 BALL_AGREE m 안이면 같은 공이다. B 표본을 쓰고 A 표본은 뺀다. 그 차이(B − A)를 가까운 A 표본에 이어 쓴다
+      (두 카메라 보정 차이를 그대로 두면 한 프레임 간격에서 초속 40 m 넘는 이동으로 잡혀 앱이 공을 끊는다).
+    - 같은 때인데 BALL_AGREE m 넘게 다르면 둘 중 하나는 다른 물체다. 그 쌍을 뺀 이웃 표본(BALL_GAP프레임 안)과 초속 BALL_SPEED m 안으로 이어지는 쪽을 쓰고, 가릴 수 없으면 둘 다 뺀다."""
+    fa, fb = sorted(A), sorted(B)
+    pair, drop_a, drop_b = {}, set(), set()   # pair: A 프레임 → 차이
+    for i in fa:
+        k = bisect.bisect_left(fb, i - BALL_NEAR)
+        near = [j for j in fb[k:k + 2 * BALL_NEAR + 1] if abs(j - i) <= BALL_NEAR]
+        if not near: continue
+        j = min(near, key=lambda j: abs(j - i)); d = np.array(B[j]) - np.array(A[i])
+        if np.hypot(*d) <= BALL_AGREE:
+            pair[i] = d; drop_a.add(i)
+        else:
+            def fits(p, f, skip):
+                for g, q in [(g, A[g]) for g in fa if g not in skip and 0 < abs(g - f) <= BALL_GAP] + [(g, B[g]) for g in fb if g not in skip and 0 < abs(g - f) <= BALL_GAP]:
+                    if np.hypot(p[0] - q[0], p[1] - q[1]) / (abs(g - f) / 25) <= BALL_SPEED: return True
+                return False
+            oka, okb = fits(A[i], i, {i, j}), fits(B[j], j, {i, j})
+            if oka and not okb: drop_b.add(j)
+            elif okb and not oka: drop_a.add(i)
+            else: drop_a.add(i); drop_b.add(j)
+    off = offsets([i for i in fa if i not in drop_a], pair)
+    out = {j: (B[j][0], B[j][1], 'B') for j in fb if j not in drop_b}
+    for i in fa:
+        if i in drop_a or i in out: continue
+        d = off.get(i)
+        out[i] = (A[i][0] + d[0], A[i][1] + d[1], 'Ao') if d is not None else (A[i][0], A[i][1], 'A')
+    return out
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--out', default='app/auto/261206_01/v5t'); ap.add_argument('--shift', type=int, default=0); ap.add_argument('--smooth', type=int, default=6)
+    ap.add_argument('--win', type=int, default=WIN); ap.add_argument('--min-both', type=int, default=MIN_BOTH); ap.add_argument('--ok-frac', type=float, default=OK_FRAC); ap.add_argument('--g', type=float, default=G); ap.add_argument('--excl', type=float, default=EXCL); ap.add_argument('--no-ball', action='store_true')
+    ap.add_argument('--btrack', default='analysis/work/m64/btrack.json'); ap.add_argument('--stats', default='analysis/work/m65/tintegrate-stats.json'); a = ap.parse_args()
+    bt = json.load(open(a.btrack)); C = bt['C']; cams = bt['frames']
+    cam_a = json.load(open('analysis/calib64/calib-A-export.json', encoding='utf-8'))['cam']
+    segs = json.load(open('app/auto/sync23-261206_01.json', encoding='utf-8'))['quarter']['videos'][1]['segments']
+    persons = {j: [b for b, s in v if s >= .3] for j, v in I64.b_dets('persons', 'person').items()}
+    balls = I64.b_dets('ball', 'sports_ball') if os.path.isdir(os.path.join(I64.B_DIR, 'ball')) else {}
+    tids = track_b(persons, [round(s['src_start'] * 25) for s in segs])
+    files = sorted(glob.glob(V5 + '/field-q1-*.json'))
+    docs = [(fn, json.load(open(fn, encoding='utf-8'))) for fn in files]
+    later = {fr['i']: [o for o in fr['o'] if o['k'] == 'p'] for _, d in docs for fr in d['frames']} if a.shift else {}
+    st = {'frames': 0, 'b_ok': 0, 'b_uncertain': 0, 'b_none': 0, 'A': 0, 'AB': 0, 'A_off': 0, 'B': 0, 'ball_A': 0, 'ball_B': 0, 'b_twin': 0, 'b_near_a': 0, 'b_tracks': len({t for v in tids.values() for t in v})}
+    # 1) 프레임마다 맞음 기록
+    per, hist, ballB = {}, {}, {}
+    for _, doc in docs:
+        hw, L = doc['dims_assumed']['width'] / 2, doc['dims_assumed']['length']
+        for fr in doc['frames']:
+            st['frames'] += 1
+            i = fr['i']; j = I64.b_frame(i, segs); cam = cams.get(str(j)) if j is not None else None
+            Ao = [o for o in fr['o'] if o['k'] == 'p']; rest = [o for o in fr['o'] if o['k'] != 'p']
+            if a.shift: Ao = [dict(o) for o in later.get(i + a.shift) or later.get(i - a.shift) or []]
+            for o in Ao: o['via'] = 'A'
+            fr['o'] = Ao + rest
+            if j is None or cam is None or cam['how'] not in OK:
+                fr['b'] = 'none' if j is None else '불확실'; st['b_none' if j is None else 'b_uncertain'] += 1
+                continue
+            st['b_ok'] += 1; fr['b'] = cam['how']; cam = {**cam, 'C': C}
+            bx = persons.get(j, []); tj = tids.get(j, [])
+            P = T.back(cam, np.array([[(b[0] + b[2]) / 2, b[3]] for b in bx]).reshape(-1, 2))
+            inside = np.isfinite(P).all(1) & (P[:, 0] > -I64.PITCH_PAD) & (P[:, 0] < L + I64.PITCH_PAD) & (np.abs(P[:, 1]) < hw + I64.PITCH_PAD)
+            P = P[inside]; tj = [t for t, k in zip(tj, inside) if k]
+            Pa = np.array([[o['X'], o['Y']] for o in Ao]).reshape(-1, 2)
+            cost = np.zeros((len(Pa), len(P)))
+            if len(Pa) and len(P):
+                cost = np.minimum(np.linalg.norm(Pa[:, None] - P[None], axis=2) / R_M, I64.px_ratio(cam_a, Pa, P) / a.g)
+                for ra, cb in zip(*np.nonzero(cost < 3)):   # 3배 밖은 창에서 '안 맞음'으로도 세지 않는다(서로 무관한 쌍)
+                    h = hist.setdefault((str(Ao[ra]['key']), tj[cb]), ([], []))
+                    h[0].append(i); h[1].append(cost[ra, cb] < 1)
+            per[i] = (fr, Ao, rest, P, tj, cost, cam, hw, L, j)
+            bb = [(b, s) for b, s in balls.get(j, []) if s >= I64.BALL_MIN]
+            if bb:
+                Q = T.back(cam, np.array([[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] for b, _ in bb]))
+                ok = [k for k in range(len(bb)) if np.isfinite(Q[k]).all() and -I64.PITCH_PAD < Q[k, 0] < L + I64.PITCH_PAD and abs(Q[k, 1]) < hw + I64.PITCH_PAD]
+                if ok:
+                    k = max(ok, key=lambda k: bb[k][1]); ballB[i] = (float(Q[k, 0]), float(Q[k, 1]))
+    hist = {k: (fr, np.concatenate([[0], np.cumsum(ok)])) for k, (fr, ok) in hist.items()}
+    # 2) 프레임마다 묶기
+    link = {}   # key → {프레임: B − A}
+    cand = {}   # 프레임 → 묶이지 않은 B 점 [(번호, 추적)]
+    for i, (fr, Ao, rest, P, tj, cost, cam, hw, L, j) in per.items():
+        used_b = set()
+        if len(Ao) and len(P):
+            E = np.full(cost.shape, 1e6)
+            for ra, cb in zip(*np.nonzero(cost < 3)):
+                if eligible(hist[(str(Ao[ra]['key']), tj[cb])], i, a.win, a.min_both, a.ok_frac): E[ra, cb] = cost[ra, cb]
+            r, c = linear_sum_assignment(E)
+            for ra, cb in zip(r, c):
+                if E[ra, cb] < 1e6:
+                    o = Ao[ra]; o['aX'], o['aY'] = o['X'], o['Y']; o['X'], o['Y'] = round(float(P[cb, 0]), 2), round(float(P[cb, 1]), 2)
+                    o['via'] = 'AB'; o['bt'] = tj[cb]; used_b.add(cb)
+                    link.setdefault(str(o['key']), {})[i] = np.array([o['X'] - o['aX'], o['Y'] - o['aY']])
+                    if np.hypot(o['X'] - o['aX'], o['Y'] - o['aY']) >= R_M: o['pm'] = 'px'   # 경기장 거리로는 짝이 안 되던 쌍(지표용)
+        # 어떤 A key와 묶을 수 있는데 그 key가 다른 B 점과 묶였으면 같은 선수를 B가 두 번 잡은 것이다(B만 점으로 넣지 않는다)
+        twin = {cb for cb in range(len(P)) if cb not in used_b and len(Ao) and (E[:, cb] < 1e6).any()} if len(Ao) and len(P) else set()
+        st['b_twin'] += len(twin)
+        cand[i] = [cb for cb in range(len(P)) if cb not in used_b and cb not in twin]
+    # 2b) 묶인 프레임의 위치 = A 위치 + 앞뒤 SMOOTH프레임 차이의 중앙값. B 카메라가 프레임마다 흔들려 B 위치를 그대로 쓰면 점이 튄다
+    if a.smooth:
+        for k, d in link.items():
+            fs = sorted(d); arr = np.array([d[f] for f in fs])
+            for n, f in enumerate(fs):
+                lo, hi = bisect.bisect_left(fs, f - a.smooth), bisect.bisect_right(fs, f + a.smooth)
+                d[f] = np.median(arr[lo:hi], axis=0)
+        for i, (fr, Ao, *_) in per.items():
+            for o in Ao:
+                if o['via'] == 'AB':
+                    d = link[str(o['key'])][i]; o['X'], o['Y'] = round(float(o['aX'] + d[0]), 2), round(float(o['aY'] + d[1]), 2)
+    # 3) 묶이지 않은 프레임의 A 점에 차이 이어 쓰기
+    key_frames = {}
+    for _, doc in docs:
+        for fr in doc['frames']:
+            for o in fr['o']:
+                if o['k'] == 'p' and str(o['key']) in link: key_frames.setdefault(str(o['key']), []).append(fr['i'])
+    off = {k: offsets(v, link[k]) for k, v in key_frames.items()}
+    for _, doc in docs:
+        for fr in doc['frames']:
+            for o in fr['o']:
+                if o['k'] == 'p' and o['via'] == 'A':
+                    d = off.get(str(o['key']), {}).get(fr['i'])
+                    if d is not None:
+                        o['aX'], o['aY'] = o['X'], o['Y']; o['X'], o['Y'] = round(float(o['X'] + d[0]), 2), round(float(o['Y'] + d[1]), 2); o['off'] = 1
+    # 4) B만 점
+    runs, addB = {}, {}
+    for i, (fr, Ao, rest, P, tj, cost, cam, hw, L, j) in per.items():
+        Pa = np.array([[o.get('aX', o['X']), o.get('aY', o['Y'])] for o in Ao]).reshape(-1, 2)
+        Pn = np.array([[o['X'], o['Y']] for o in Ao]).reshape(-1, 2)
+        strong = cam['how'] in ('seed', 'line')
+        Pm = np.array([[o['X'], o['Y']] for o in Ao if o['via'] == 'AB']).reshape(-1, 2)
+        lo, hi = (Pm.min(0) - I64.HULL_PAD, Pm.max(0) + I64.HULL_PAD) if not strong and cam.get('pairs', 0) >= I64.STRONG_PAIRS and len(Pm) else (None, None)
+        for cb in cand[i]:
+            p = P[cb]
+            if len(Pa) and min(np.min(np.linalg.norm(Pa - p, axis=1)), np.min(np.linalg.norm(Pn - p, axis=1))) <= I64.B_FAR: continue
+            # A 영상에서 A 점과 키의 excl배 안이면 같은 선수일 수 있다. 확실히 묶이지 않았어도 넣지 않는다(불확실하면 빼는 쪽)
+            if a.excl > 0 and len(Pa) and np.min(I64.px_ratio(cam_a, Pa, p[None])) < a.excl: st['b_near_a'] += 1; continue
+            if not strong and (lo is None or not ((p >= lo).all() and (p <= hi).all())): continue
+            addB.setdefault(i, []).append((p, tj[cb])); runs[tj[cb]] = runs.get(tj[cb], 0) + 1
+    for i, (fr, Ao, rest, P, tj, cost, cam, hw, L, j) in per.items():
+        for p, t in addB.get(i, []):
+            if runs[t] >= I64.B_MIN_RUN:
+                Ao.append({'k': 'p', 'key': f'B:{t}', 'X': round(float(p[0]), 2), 'Y': round(float(p[1]), 2), 'via': 'B', 'bt': t})
+        fr['o'] = Ao + rest
+    # 5) 공: A·B 표본을 한 궤적으로
+    def a_ball(fr):
+        bs = [o for o in fr['o'] if o['k'] == 'b']
+        for conf in ('obs', 'low'):
+            for o in bs:
+                if o.get('conf') == conf: return o
+    ballA = {fr['i']: a_ball(fr) for _, doc in docs for fr in doc['frames'] if a_ball(fr)}
+    merged = merge_ball({i: (o['X'], o['Y']) for i, o in ballA.items()}, ballB) if not a.no_ball else {}
+    for _, doc in docs:
+        for fr in doc['frames']:
+            i = fr['i']
+            if not a.no_ball:
+                fr['o'] = [o for o in fr['o'] if o['k'] != 'b']
+                if i in merged:
+                    X, Y, via = merged[i]
+                    fr['o'].append({'k': 'b', 'X': round(X, 2), 'Y': round(Y, 2), 'conf': ballA[i].get('conf', 'obs') if via != 'B' else 'obs', 'via': via[0], **({'off': 1} if via == 'Ao' else {})})
+            for o in fr['o']:
+                if o['k'] == 'p':
+                    st[o['via']] += 1; st['A_off'] += o.get('off', 0)
+                elif o['k'] == 'b': st['ball_B' if o.get('via') == 'B' else 'ball_A'] += 1
+    os.makedirs(a.out, exist_ok=True); os.makedirs(os.path.dirname(a.stats), exist_ok=True)
+    for fn, doc in docs:
+        doc['data_version'] = 'auto-board-v5t-AB'
+        doc['label'] = 'EXPERIMENT: A fixed camera + B (auto-tracking) joined per track; dev metric only'
+        doc['integration'] = {'track_level': True, 'r_m': R_M, 'g_height': a.g, 'win': a.win, 'min_both': a.min_both, 'ok_frac': a.ok_frac, 'smooth': a.smooth, 'excl': a.excl, 'fill': FILL, 'ramp': RAMP, 'shift': a.shift,
+                              'note': 'via A = A only (off = A position + carried B-A offset), AB = joined to B track bt (B position, A position in aX/aY), B = B track only.'}
+        json.dump(doc, open(os.path.join(a.out, os.path.basename(fn)), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
+    ix = json.load(open(V5 + '/index.json', encoding='utf-8')); ix['integration'] = 'A+B track-level (#65)'
+    json.dump(ix, open(os.path.join(a.out, 'index.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    json.dump(st, open(a.stats, 'w'), indent=1)
+    print(st)
+
+
+if __name__ == '__main__':
+    main()
