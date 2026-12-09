@@ -1,4 +1,4 @@
-# #64 A 영상 기준 짝 맞추기 판정 지표(docs/truth64-pair-rules.md). 정답 30순간 앞뒤 50프레임은 뺀다.
+# #64 A 영상 기준 짝 맞추기 지표(결과 docs/truth64-result.md 'A 영상 기준 짝 맞추기 회차', 판정 규칙은 커밋하지 않았다). 정답 30순간 앞뒤 50프레임은 뺀다.
 # 프레임 절반: 1,500프레임 묶음 번호가 짝수 = 조정(tune), 홀수 = 판정(judge).
 # WSL python3(표준 라이브러리만), 프로젝트 폴더에서: python3 analysis/truth64/pairjudge.py --half judge --map <통합 폴더> --null <우연 통합 폴더> [--out F]
 import sys, os, json, math, glob, argparse
