@@ -48,12 +48,17 @@ class V(unittest.TestCase):
         from analysis.calib65 import judge65 as Jd
         pair = {'a': {'jump_rate': 0.015}, 'map': {'jump_rate': 0.019, 'AB_px': 100}, 'null': {'AB_px': 25}}
         ball = {'A': {'break_rate': 0.08, 'shown_frames': 1000}, 'map': {'break_rate': 0.09, 'shown_frames': 1100, 'b_near': (0.4, 10), 'b_near_null': (0.2, 10)}}
-        cnt = {'A': {'missing': 117, 'excess': 2}, 'map': {'missing': 110, 'excess': 5}}
+        cnt = {'truth_players': 557, 'A': {'missing': 117, 'excess': 2}, 'map': {'missing': 110, 'excess': 5}}
         sc = {'A': {'ball_hit': 1, 'ball_none': 17}, 'AB': {'ball_hit': 5, 'ball_none': 12}}
         self.assertTrue(Jd.verdict(pair, ball, cnt, sc)['adopt'])                       # 모두 문턱에 걸침
         cnt['map']['excess'] = 6
         v = Jd.verdict(pair, ball, cnt, sc)
         self.assertFalse(v['adopt']); self.assertFalse(v['judgments']['4_excess']['ok'])
+        cnt.update(truth_players=700)                                                   # 정답 선수가 많은 경기는 문턱도 같은 비율로: round(6.3) = 6
+        v = Jd.verdict(pair, ball, cnt, sc)
+        self.assertEqual(v['judgments']['4_excess']['ref'], 6); self.assertTrue(v['adopt'])
+        cnt.update(truth_players=300)                                                   # round(2.7) = 3
+        self.assertFalse(Jd.verdict(pair, ball, cnt, sc)['judgments']['4_excess']['ok'])
         v = Jd.verdict(pair, ball, None, None)                                           # 정답이 없으면 정하지 않는다
         self.assertIsNone(v['adopt']); self.assertIsNone(v['judgments']['3_missing']['ok'])
         pair['map']['jump_rate'] = 0.021

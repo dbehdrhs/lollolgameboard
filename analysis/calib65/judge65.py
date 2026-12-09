@@ -6,17 +6,19 @@ sys.path.insert(0, '.')
 sys.path.insert(0, 'analysis/truth64')
 import pairjudge as J, balljudge as B, dupgate as D, score as S, counts as CN
 
-JUMP_PP, CHANCE_MAX, EXCESS_MAX, BREAK_PP, SHOWN_X, NEAR_X = 0.005, 0.25, 5, 0.02, 1.10, 2.0
+JUMP_PP, CHANCE_MAX, EXCESS_FRAC, BREAK_PP, SHOWN_X, NEAR_X = 0.005, 0.25, 0.009, 0.02, 1.10, 2.0
+# 넘친 점 문턱 = 정답 선수 수 합의 0.9%(반올림). 26.12.26 1Q는 557명이라 5다
 
 
 def verdict(pair, ball, cnt, sc):
     """판정 1–8. 값이 없으면(정답 없음) ok = None."""
     a, m, n = pair['a'], pair['map'], pair['null']
     bn, bn0 = ball['map']['b_near'][0], ball['map']['b_near_null'][0]
+    ex_max = round(EXCESS_FRAC * cnt['truth_players']) if cnt else None
     v = {'1_jump': (m['jump_rate'], a['jump_rate'], m['jump_rate'] <= a['jump_rate'] + JUMP_PP),
          '2_chance': (n['AB_px'], m['AB_px'], m['AB_px'] > 0 and n['AB_px'] / m['AB_px'] <= CHANCE_MAX),
          '3_missing': (cnt['map']['missing'], cnt['A']['missing'], cnt['map']['missing'] < cnt['A']['missing']) if cnt else (None, None, None),
-         '4_excess': (cnt['map']['excess'], EXCESS_MAX, cnt['map']['excess'] <= EXCESS_MAX) if cnt else (None, EXCESS_MAX, None),
+         '4_excess': (cnt['map']['excess'], ex_max, cnt['map']['excess'] <= ex_max) if cnt else (None, None, None),
          '5_ball_break': (ball['map']['break_rate'], ball['A']['break_rate'], ball['map']['break_rate'] <= ball['A']['break_rate'] + BREAK_PP),
          '6_ball_shown': (ball['map']['shown_frames'], ball['A']['shown_frames'], ball['map']['shown_frames'] >= SHOWN_X * ball['A']['shown_frames']),
          '7_ball_near': (bn, bn0, bn is not None and bn0 is not None and bn >= NEAR_X * bn0),
@@ -51,7 +53,7 @@ def main():
         S.MAPS.update({'a': cfg['v5'].rstrip('/') + '/', 'ab': out.rstrip('/') + '/'}); S._docs.clear()
         t1 = S.tagged(open(cfg['truth'], encoding='utf-8').read(), 'truth64-json')
         dims = json.load(open(sorted(glob.glob(cfg['v5'] + '/field-q1-*.json'))[0], encoding='utf-8'))['dims_assumed']
-        cnt = {'A': CN.counts(t1, moments, 'a'), 'map': CN.counts(t1, moments, 'ab')}; sc = S.score(moments, t1, dims)
+        cnt = {'truth_players': sum(t1[m['id']]['n'] for m in moments), 'A': CN.counts(t1, moments, 'a'), 'map': CN.counts(t1, moments, 'ab')}; sc = S.score(moments, t1, dims)
         for k in ('A', 'AB'): sc[k].pop('ball_err', None)
     res = {'match': a.match, 'half': a.half, 'map': out, **verdict(pair, ball, cnt, sc), 'pair': pair, 'ball': ball, 'counts': cnt, 'ball_truth': sc}
     if cfg.get('tuning_data'):   # 규칙을 이 경기에 맞춰 고쳤다. 판정 값은 참고이고 채택 근거가 아니다
