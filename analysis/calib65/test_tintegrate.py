@@ -57,7 +57,9 @@ class V(unittest.TestCase):
         cnt.update(truth_players=700)                                                   # 정답 선수가 많은 경기는 문턱도 같은 비율로: round(6.3) = 6
         v = Jd.verdict(pair, ball, cnt, sc)
         self.assertEqual(v['judgments']['4_excess']['ref'], 6); self.assertTrue(v['adopt'])
-        cnt.update(truth_players=300)                                                   # round(2.7) = 3
+        cnt.update(truth_players=500)                                                   # 4.5는 5로 올린다(짝수 반올림이면 4)
+        self.assertEqual(Jd.verdict(pair, ball, cnt, sc)['judgments']['4_excess']['ref'], 5)
+        cnt.update(truth_players=300)                                                   # 2.7 → 3
         self.assertFalse(Jd.verdict(pair, ball, cnt, sc)['judgments']['4_excess']['ok'])
         v = Jd.verdict(pair, ball, None, None)                                           # 정답이 없으면 정하지 않는다
         self.assertIsNone(v['adopt']); self.assertIsNone(v['judgments']['3_missing']['ok'])

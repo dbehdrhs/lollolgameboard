@@ -6,15 +6,16 @@ sys.path.insert(0, '.')
 sys.path.insert(0, 'analysis/truth64')
 import pairjudge as J, balljudge as B, dupgate as D, score as S, counts as CN
 
-JUMP_PP, CHANCE_MAX, EXCESS_FRAC, BREAK_PP, SHOWN_X, NEAR_X = 0.005, 0.25, 0.009, 0.02, 1.10, 2.0
-# 넘친 점 문턱 = 정답 선수 수 합의 0.9%(반올림). 26.12.26 1Q는 557명이라 5다
+JUMP_PP, CHANCE_MAX, BREAK_PP, SHOWN_X, NEAR_X = 0.005, 0.25, 0.02, 1.10, 2.0
+# 넘친 점 문턱 = 정답 선수 수 합의 0.9%(사사오입, verdict에서 계산). 26.12.26 1Q는 557명이라 5다
 
 
 def verdict(pair, ball, cnt, sc):
     """판정 1–8. 값이 없으면(정답 없음) ok = None."""
     a, m, n = pair['a'], pair['map'], pair['null']
     bn, bn0 = ball['map']['b_near'][0], ball['map']['b_near_null'][0]
-    ex_max = round(EXCESS_FRAC * cnt['truth_players']) if cnt else None
+    # 사사오입(0.5는 올림). round()는 짝수 쪽으로 가서 500명이면 4.5 → 4가 된다. 0.009 = 9/1000이라 정수로 계산한다
+    ex_max = (9 * cnt['truth_players'] + 500) // 1000 if cnt else None
     v = {'1_jump': (m['jump_rate'], a['jump_rate'], m['jump_rate'] <= a['jump_rate'] + JUMP_PP),
          '2_chance': (n['AB_px'], m['AB_px'], m['AB_px'] > 0 and n['AB_px'] / m['AB_px'] <= CHANCE_MAX),
          '3_missing': (cnt['map']['missing'], cnt['A']['missing'], cnt['map']['missing'] < cnt['A']['missing']) if cnt else (None, None, None),
