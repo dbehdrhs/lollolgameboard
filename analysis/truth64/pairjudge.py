@@ -15,11 +15,11 @@ def frames(d, half, truth):
     for fn in sorted(glob.glob(os.path.join(d, 'field-q1-*.json'))):
         for fr in json.load(open(fn, encoding='utf-8'))['frames']:
             i = fr['i']
-            if (i // 1500) % 2 == (0 if half == 'tune' else 1) and not any(abs(i - t) <= D.GUARD for t in truth):
+            if (half == 'all' or (i // 1500) % 2 == (0 if half == 'tune' else 1)) and not any(abs(i - t) <= D.GUARD for t in truth):
                 yield fr
 
 
-def stats(d, half, truth, cam, a_only, status=None):
+def stats(d, half, truth, cam, a_only, status=None):   # half = tune·judge·all(새 경기는 나누지 않는다)
     """지도 폴더 하나의 지표. B 확정 프레임만 센다. status({프레임: B 상태})를 주면 그것으로 B 확정을 가린다(A 단독 v5에는 b 필드가 없다)."""
     st = {'frames': 0, 'A': 0, 'AB': 0, 'AB_px': 0, 'B': 0, 'B_in_a': 0, 'dup_obs': 0, 'dup_null': 0.0, 'steps': 0, 'jumps': 0}
     n_obs = n_null = raw_null = 0

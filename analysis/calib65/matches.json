@@ -1,0 +1,15 @@
+{
+ "261206_01": {
+  "note": "26.12.26 1Q. 정답 글은 #64 댓글 7549503783 본문을 저장한 파일(작업 폴더, git 밖)",
+  "tuning_data": true,
+  "v5": "app/auto/261206_01/v5",
+  "out": "app/auto/261206_01/v5t2",
+  "b_dir": "analysis/work/full/261206_01_B/q1",
+  "sync": "app/auto/sync23-261206_01.json",
+  "cam_a": "analysis/calib64/calib-A-export.json",
+  "btrack": "analysis/work/m64/btrack.json",
+  "moments": "app/dev/truth64-moments.json",
+  "truth": "analysis/work/m64/truth-p2-7549503783.txt",
+  "work": "analysis/work/m65"
+ }
+}

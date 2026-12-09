@@ -43,5 +43,22 @@ class T(unittest.TestCase):
         self.assertEqual(out, {})
 
 
+class V(unittest.TestCase):
+    def test_verdict_thresholds_and_missing_truth(self):
+        from analysis.calib65 import judge65 as Jd
+        pair = {'a': {'jump_rate': 0.015}, 'map': {'jump_rate': 0.019, 'AB_px': 100}, 'null': {'AB_px': 25}}
+        ball = {'A': {'break_rate': 0.08, 'shown_frames': 1000}, 'map': {'break_rate': 0.09, 'shown_frames': 1100, 'b_near': (0.4, 10), 'b_near_null': (0.2, 10)}}
+        cnt = {'A': {'missing': 117, 'excess': 2}, 'map': {'missing': 110, 'excess': 5}}
+        sc = {'A': {'ball_hit': 1, 'ball_none': 17}, 'AB': {'ball_hit': 5, 'ball_none': 12}}
+        self.assertTrue(Jd.verdict(pair, ball, cnt, sc)['adopt'])                       # 모두 문턱에 걸침
+        cnt['map']['excess'] = 6
+        v = Jd.verdict(pair, ball, cnt, sc)
+        self.assertFalse(v['adopt']); self.assertFalse(v['judgments']['4_excess']['ok'])
+        v = Jd.verdict(pair, ball, None, None)                                           # 정답이 없으면 정하지 않는다
+        self.assertIsNone(v['adopt']); self.assertIsNone(v['judgments']['3_missing']['ok'])
+        pair['map']['jump_rate'] = 0.021
+        self.assertFalse(Jd.verdict(pair, ball, None, None)['adopt'])                    # 정답 없이도 어긴 판정이 있으면 채택 안 함
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -4,20 +4,24 @@
 # - 묶기: 프레임마다 (A key, B 추적)이 '맞음'(경기장 R_M m 안 또는 A 영상에서 키의 G배 안)인지 적고, 앞뒤 WIN프레임 창에서
 #   함께 보인 프레임이 MIN_BOTH개 이상이고 그중 OK_FRAC 이상 맞으면 그 프레임에서 묶을 수 있다. 프레임마다 묶을 수 있는 쌍끼리 헝가리안.
 # - 위치: 묶인 프레임은 B 위치. 같은 key의 묶이지 않은 프레임은 A 위치 + 가까운 묶인 프레임의 (B − A) 차이를 이어 쓴다(틈 ≤ FILL은 직선, 끝은 RAMP프레임에 걸쳐 0으로).
-# - B만 점: 그 프레임에 묶이지 않은 B 추적. #64 규칙(A 점 3 m 밖, 선 확정 또는 짝 범위 안)에 더해 B만 프레임이 B_MIN_RUN개 이상인 추적만.
-# 프로젝트 폴더에서 Windows Python: python -m analysis.calib65.tintegrate [--out app/auto/261206_01/v5t] [--shift N(우연 표본)]
+# - B만 점: 그 프레임에 묶이지 않은 B 추적. #64 규칙(선 확정 또는 짝 범위 안)에 더해 B만 프레임이 B_MIN_RUN개 이상인 추적만.
+#   v5t2(2026-12-09 판정 뒤): A 카메라 화면 밖이고 A 점에서 B_FAR m 넘게 떨어진 점만 넣는다. 정답 30순간에서 A 화면 안 B만 점 10개는
+#   모두 A 영상에서 A 점과 키의 0.5–1.3배 거리였고(먼 쪽 깊이 오차로 같은 선수와 가를 수 없음), 그 순간들의 점 수가 사람이 센 수를 넘었다.
+#   A가 볼 수 있는 곳의 선수 유무는 A를 믿고, B는 A가 못 보는 곳의 선수와 묶인 선수의 위치·공을 더한다.
+# 경기별 경로는 analysis/calib65/matches.json. 프로젝트 폴더에서 Windows Python: python -m analysis.calib65.tintegrate [--match ID] [--out 폴더] [--shift N(우연 표본)]
 import sys, os, json, glob, argparse, bisect
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 sys.path.insert(0, '.')
 from analysis.calib64 import btrack as T
 from analysis.calib64 import integrate as I64
+from analysis import field_ptz as F
 
-V5 = I64.V5
 R_M, G, WIN, MIN_BOTH, OK_FRAC = 2.5, 0.5, 50, 25, 0.8
 IOU_MIN, MISS_MAX = 0.3, 5
 FILL, RAMP = 25, 13
 EXCL = 0.5
+B_FAR = 5.0   # v5t(판정한 판)는 3.0에 A 화면 안 점도 넣었다: --b-far 3 --in-view
 BALL_NEAR, BALL_AGREE, BALL_GAP, BALL_SPEED = 2, 5.0, 10, 40.0   # BALL_GAP·BALL_SPEED = 앱 field_view.mjs MOTION.ballGap·ballMaxSpeed
 OK = I64.OK
 
@@ -108,21 +112,29 @@ def merge_ball(A, B):
     return out
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument('--out', default='app/auto/261206_01/v5t'); ap.add_argument('--shift', type=int, default=0); ap.add_argument('--smooth', type=int, default=6)
+    ap.add_argument('--match', default='261206_01'); ap.add_argument('--out'); ap.add_argument('--shift', type=int, default=0); ap.add_argument('--smooth', type=int, default=6)
+    ap.add_argument('--b-far', type=float, default=B_FAR); ap.add_argument('--in-view', action='store_true', help='A 화면 안 B만 점도 넣는다(v5t)')
     ap.add_argument('--win', type=int, default=WIN); ap.add_argument('--min-both', type=int, default=MIN_BOTH); ap.add_argument('--ok-frac', type=float, default=OK_FRAC); ap.add_argument('--g', type=float, default=G); ap.add_argument('--excl', type=float, default=EXCL); ap.add_argument('--no-ball', action='store_true')
-    ap.add_argument('--btrack', default='analysis/work/m64/btrack.json'); ap.add_argument('--stats', default='analysis/work/m65/tintegrate-stats.json'); a = ap.parse_args()
-    bt = json.load(open(a.btrack)); C = bt['C']; cams = bt['frames']
-    cam_a = json.load(open('analysis/calib64/calib-A-export.json', encoding='utf-8'))['cam']
-    segs = json.load(open('app/auto/sync23-261206_01.json', encoding='utf-8'))['quarter']['videos'][1]['segments']
+    ap.add_argument('--stats')
+    return run(ap.parse_args(argv))
+
+
+def run(a):
+    cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'matches.json'), encoding='utf-8'))[a.match]
+    a.out = a.out or cfg['out']; a.stats = a.stats or os.path.join(cfg['work'], 'tintegrate-stats.json')
+    V5 = cfg['v5']; I64.B_DIR = cfg['b_dir']
+    bt = json.load(open(cfg['btrack'])); C = bt['C']; cams = bt['frames']
+    cam_a = json.load(open(cfg['cam_a'], encoding='utf-8'))['cam']
+    segs = json.load(open(cfg['sync'], encoding='utf-8'))['quarter']['videos'][1]['segments']
     persons = {j: [b for b, s in v if s >= .3] for j, v in I64.b_dets('persons', 'person').items()}
     balls = I64.b_dets('ball', 'sports_ball') if os.path.isdir(os.path.join(I64.B_DIR, 'ball')) else {}
     tids = track_b(persons, [round(s['src_start'] * 25) for s in segs])
     files = sorted(glob.glob(V5 + '/field-q1-*.json'))
     docs = [(fn, json.load(open(fn, encoding='utf-8'))) for fn in files]
     later = {fr['i']: [o for o in fr['o'] if o['k'] == 'p'] for _, d in docs for fr in d['frames']} if a.shift else {}
-    st = {'frames': 0, 'b_ok': 0, 'b_uncertain': 0, 'b_none': 0, 'A': 0, 'AB': 0, 'A_off': 0, 'B': 0, 'ball_A': 0, 'ball_B': 0, 'b_twin': 0, 'b_near_a': 0, 'b_tracks': len({t for v in tids.values() for t in v})}
+    st = {'frames': 0, 'b_ok': 0, 'b_uncertain': 0, 'b_none': 0, 'A': 0, 'AB': 0, 'A_off': 0, 'B': 0, 'ball_A': 0, 'ball_B': 0, 'b_twin': 0, 'b_near_a': 0, 'b_in_view': 0, 'b_tracks': len({t for v in tids.values() for t in v})}
     # 1) 프레임마다 맞음 기록
     per, hist, ballB = {}, {}, {}
     for _, doc in docs:
@@ -212,7 +224,10 @@ def main():
         lo, hi = (Pm.min(0) - I64.HULL_PAD, Pm.max(0) + I64.HULL_PAD) if not strong and cam.get('pairs', 0) >= I64.STRONG_PAIRS and len(Pm) else (None, None)
         for cb in cand[i]:
             p = P[cb]
-            if len(Pa) and min(np.min(np.linalg.norm(Pa - p, axis=1)), np.min(np.linalg.norm(Pn - p, axis=1))) <= I64.B_FAR: continue
+            if len(Pa) and min(np.min(np.linalg.norm(Pa - p, axis=1)), np.min(np.linalg.norm(Pn - p, axis=1))) <= a.b_far: continue
+            if not a.in_view:
+                q = F.project(cam_a, (float(p[0]), float(p[1]), 0.0))
+                if q and 0 <= q[0] <= F.W and 0 <= q[1] <= F.H: st['b_in_view'] += 1; continue
             # A 영상에서 A 점과 키의 excl배 안이면 같은 선수일 수 있다. 확실히 묶이지 않았어도 넣지 않는다(불확실하면 빼는 쪽)
             if a.excl > 0 and len(Pa) and np.min(I64.px_ratio(cam_a, Pa, p[None])) < a.excl: st['b_near_a'] += 1; continue
             if not strong and (lo is None or not ((p >= lo).all() and (p <= hi).all())): continue
@@ -244,15 +259,16 @@ def main():
                 elif o['k'] == 'b': st['ball_B' if o.get('via') == 'B' else 'ball_A'] += 1
     os.makedirs(a.out, exist_ok=True); os.makedirs(os.path.dirname(a.stats), exist_ok=True)
     for fn, doc in docs:
-        doc['data_version'] = 'auto-board-v5t-AB'
+        doc['data_version'] = 'auto-board-v5t2-AB'
         doc['label'] = 'EXPERIMENT: A fixed camera + B (auto-tracking) joined per track; dev metric only'
-        doc['integration'] = {'track_level': True, 'r_m': R_M, 'g_height': a.g, 'win': a.win, 'min_both': a.min_both, 'ok_frac': a.ok_frac, 'smooth': a.smooth, 'excl': a.excl, 'fill': FILL, 'ramp': RAMP, 'shift': a.shift,
+        doc['integration'] = {'track_level': True, 'r_m': R_M, 'g_height': a.g, 'win': a.win, 'min_both': a.min_both, 'ok_frac': a.ok_frac, 'smooth': a.smooth, 'excl': a.excl, 'b_far': a.b_far, 'in_view': a.in_view, 'fill': FILL, 'ramp': RAMP, 'shift': a.shift,
                               'note': 'via A = A only (off = A position + carried B-A offset), AB = joined to B track bt (B position, A position in aX/aY), B = B track only.'}
         json.dump(doc, open(os.path.join(a.out, os.path.basename(fn)), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     ix = json.load(open(V5 + '/index.json', encoding='utf-8')); ix['integration'] = 'A+B track-level (#65)'
     json.dump(ix, open(os.path.join(a.out, 'index.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     json.dump(st, open(a.stats, 'w'), indent=1)
     print(st)
+    return st
 
 
 if __name__ == '__main__':
