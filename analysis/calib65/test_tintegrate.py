@@ -84,7 +84,15 @@ class V(unittest.TestCase):
         j, info = Jd.from_answers(qdoc, {'qid': 'x', 'answers': {**good['answers'], 'P01': 'unknown', 'P02': 'unknown', 'B01': 'unknown'}}, none)
         self.assertIsNone(j['3_missing'][2]); self.assertEqual(info['unknown'], 3)       # 모르겠음 3/8 > 25%
         j, info = Jd.from_answers(qdoc, {'qid': 'x', 'answers': {**good['answers'], 'P01': 'unknown', 'B02': 'both'}}, none)
-        self.assertEqual(j['3_missing'][0], 5); self.assertEqual(info['ball_hit'], {'a': 1, 'ab': 2})   # 모르겠음은 뺀다. 둘 다 맞음은 양쪽에 1씩
+        self.assertEqual(j['3_missing'][0], 5); self.assertEqual(info['ball_hit'], {'a': 1, 'ab': 2})   # 모르겠음은 새 선수가 아니다. 둘 다 맞음은 양쪽에 1씩
+        self.assertEqual(j['4_excess'][0], 1)                                             # 모르겠음은 넘친 점으로 센다
+        qs9 = qs + [{'id': f'B{k:02d}', 'kind': 'b', 'src': ['ab']} for k in range(3, 9)]  # 질문 14개(26.12.26과 같은 수): 모르겠음 3개까지 판정이 나온다
+        q14 = {**qdoc, 'total': {'p': 6, 'b': 8}, 'asked': {'p': 6, 'b': 8}, 'questions': qs9}
+        a14 = {'qid': 'x', 'answers': {**good['answers'], **{q['id']: 'yes' for q in qs9[8:]}, 'P01': 'unknown', 'P02': 'unknown', 'P03': 'unknown', 'P04': 'dup'}}
+        j, info = Jd.from_answers(q14, a14, none)
+        self.assertEqual(j['4_excess'], (4, 3, False)); self.assertEqual(info['unknown'], 3)   # 모르겠음 3 + 같은 선수 1 = 4 > 3
+        j, info = Jd.from_answers(qdoc, {'qid': 'x', 'answers': {**good['answers'], 'B01': 'unknown', 'B02': 'unknown'}}, none)
+        self.assertEqual(info['ball_hit'], {'a': 1, 'ab': 0})                             # 공 모르겠음: A 후보가 있는 B02만 A 쪽 1. 통합에만 후보가 있는 B01은 안 센다
         self.assertFalse(Jd.from_answers(qdoc, good, {'a': 12, 'map': 12})[0]['8_ball_truth'][2])       # 공 점 없는 순간이 줄지 않으면 어김
         missing = {'qid': 'x', 'answers': {k: v for k, v in good['answers'].items() if k != 'B02'}}
         self.assertIsNone(Jd.from_answers(qdoc, missing, none)[0]['8_ball_truth'][2])    # 답 안 한 질문이 있으면 정하지 않는다

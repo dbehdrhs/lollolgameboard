@@ -17,19 +17,21 @@ BALL_OK = {'yes': (0,), 'ga': (0,), 'na': (1,), 'both': (0, 1)}   # 답 → 맞�
 
 def from_answers(qdoc, ans, none):
     """검증 화면 답(truth65-json) → 판정 3·4·8 (값, 기준, 만족). none = 공 점 없는 정답 순간 수 {'a', 'map'}.
+    모르겠음은 안전한 쪽(A 단독)으로 센다: 판정 4에서는 넘친 점, 판정 8에서는 A 단독 후보만 맞음.
     답하지 않은 질문이 있거나 모르겠음이 25%를 넘으면 만족 = None."""
     qs, got = qdoc['questions'], ans['answers']
     if ans.get('qid') != qdoc['qid']:
         raise SystemExit(f"답의 질문 번호({ans.get('qid')})가 질문 자료({qdoc['qid']})와 다르다")
     unknown = sum(got.get(q['id']) == 'unknown' for q in qs)
     valid = all(q['id'] in got for q in qs) and unknown <= UNKNOWN_MAX * len(qs)
-    c = {k: sum(got.get(q['id']) == k for q in qs if q['kind'] == 'p') for k in ('new', 'dup', 'no')}
-    ex, ex_max = c['dup'] + c['no'], (EX_PER_30 * qdoc['n_moments'] + 15) // 30
+    c = {k: sum(got.get(q['id']) == k for q in qs if q['kind'] == 'p') for k in ('new', 'dup', 'no', 'unknown')}
+    ex, ex_max = c['dup'] + c['no'] + c['unknown'], (EX_PER_30 * qdoc['n_moments'] + 15) // 30
     hit = {'a': 0, 'ab': 0}
     for q in qs:
         if q['kind'] == 'b':
             for k in BALL_OK.get(got.get(q['id']), ()):
                 hit[q['src'][k]] += 1
+            hit['a'] += got.get(q['id']) == 'unknown' and 'a' in q['src']
     ok = lambda x: x if valid else None
     # 일부만 뽑았으면 센 수 × 전체/뽑은 수를 문턱과 견준다(정수로 계산)
     return {'3_missing': (c['new'], 1, ok(c['new'] >= 1)),
