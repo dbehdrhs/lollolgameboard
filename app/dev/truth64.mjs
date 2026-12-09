@@ -1,6 +1,7 @@
 // #64 통합 미니맵 판정용 사람 정답. 순간 목록·규칙은 결과 전에 고정(docs/truth64-rules.md).
 // 1단계(선수 수·공 위치)는 미니맵 결과를 읽지 않는다(경기장 치수만 field 파일 dims_assumed).
 // 2단계(줄임)는 통합에만 있는 점(B만, 3순간 11개)만 판정한다. 두 지도의 차이가 이 점들뿐이라서다(docs/truth64-rules.md '2단계 줄임').
+// 판정은 앱의 영상 위 선수 선택처럼 한다: 영상(A·B)의 번호 링을 눌러 고르고 판정 단추를 누른다(사용자 요청 #64 댓글 7546682085).
 import {toVideo, fmtSec} from '/app/sync_core.mjs';
 
 const MOMENTS = '/app/dev/truth64-moments.json';
@@ -29,28 +30,56 @@ const bOf = id => bonly?.moments.find(x => x.id === id);
 const p2b = () => (state.p2b[cur().id] ??= {});
 const nB = () => bonly ? bonly.moments.reduce((a, x) => a + x.b.length, 0) : 0;
 const nJudged = () => bonly ? bonly.moments.reduce((a, x) => a + x.b.filter(o => state.p2b[x.id]?.[o.key]).length, 0) : 0;
+let selB = null;   // 고른 번호 점(key). 영상 위 링·지도 점·목록 어디서든 고른다(앱의 영상 위 선수 선택과 같은 흐름)
+function pickB(key) { selB = selB === key ? null : key; render(); }
+function labelB(v) { if (!selB) return; const lab = p2b(); if (lab[selB] === v) delete lab[selB]; else lab[selB] = v; const x = bOf(cur().id), next = x.b.find(o => !lab[o.key]); if (lab[selB] && next) selB = next.key; save(); }
+// 영상 위 링: 발 위치(화면 비율)에 놓는다. 번호 점은 누를 수 있고, 나머지 점은 팀 색 작은 링(누를 수 없음)
+function ring(layer, p, cls, text = '') {
+  if (!p) return null;
+  const e = document.createElement(text ? 'button' : 'span');
+  // 가장자리 점은 링이 잘리지 않게 화면 안쪽으로 당긴다
+  e.className = cls; e.style.left = Math.min(97, Math.max(3, p[0] * 100)) + '%'; e.style.top = Math.min(95, Math.max(2, p[1] * 100)) + '%';
+  if (text) { e.type = 'button'; e.dataset.n = text; }
+  layer.append(e); return e;
+}
 async function drawB() {
   if (!bonly) { bonly = await getJSON(BONLY).catch(e => (msg(String(e.message ?? e), 'tr-warn'), null)); if (!bonly) return; if (!bOf(cur().id)) return show(moments.findIndex(m => m.id === bonly.moments[0].id)); render(); return; }
-  const x = bOf(cur().id), s = $('tr-bm'), lab = p2b();
-  drawLines(s);
+  const x = bOf(cur().id), s = $('tr-bm'), lab = p2b(), oa = $('tr-oa'), ob = $('tr-ob');
+  drawLines(s); oa.replaceChildren(); ob.replaceChildren();
   $('tr-bnone').hidden = !!x;
   const rows = $('tr-bpts'); rows.replaceChildren();
-  if (!x) return;
-  for (const [X, Y, t] of x.others) { const [cx, cy] = toSvg(X, Y); s.append(el('circle', {class: `pt team-${t}`, cx, cy, r: 1.0})); }
+  if (!x) { $('tr-bbar').hidden = true; return; }
+  if (selB && !x.b.some(o => o.key === selB)) selB = null;
+  selB ??= (x.b.find(o => !lab[o.key]) ?? x.b[0]).key;
+  const others = $('tr-others').checked;
+  for (const [X, Y, t, pa, pb] of x.others) {
+    const [cx, cy] = toSvg(X, Y); s.append(el('circle', {class: `pt team-${t}`, cx, cy, r: 1.0}));
+    if (others) { ring(oa, pa, `tr-ring team-${t}`); ring(ob, pb, `tr-ring team-${t}`); }
+  }
   x.b.forEach((o, k) => {
-    const [cx, cy] = toSvg(o.X, o.Y), c = el('circle', {class: 'pt bpt', cx, cy, r: 1.5});
+    const [cx, cy] = toSvg(o.X, o.Y), c = el('circle', {class: 'pt bpt', cx, cy, r: 1.5}), sel = o.key === selB;
     if (lab[o.key]) c.dataset.l = lab[o.key];
+    if (sel) c.classList.add('sel');
+    c.addEventListener('click', () => pickB(o.key));
     const tx = el('text', {class: 'bnum', x: cx, y: cy - 2}); tx.textContent = String(k + 1);
     s.append(c, tx);
-    const row = document.createElement('fieldset'); row.className = 'tr-brow';
-    row.append(Object.assign(document.createElement('strong'), {textContent: `점 ${k + 1}`}));
-    for (const [v, t] of Object.entries(LABEL)) {
-      const l = document.createElement('label'), r = Object.assign(document.createElement('input'), {type: 'radio', name: `tr-b-${k}`, value: v, checked: lab[o.key] === v});
-      r.addEventListener('change', () => { p2b()[o.key] = v; save(); });
-      l.append(r, ' ' + t); row.append(l);
+    for (const [layer, p] of [[oa, o.pa], [ob, o.pb]]) {
+      const r = ring(layer, p, `tr-ring bpt${sel ? ' sel' : ''}`, String(k + 1));
+      if (!r) continue;
+      if (lab[o.key]) r.dataset.l = lab[o.key];
+      r.setAttribute('aria-label', `점 ${k + 1}${lab[o.key] ? ' ' + LABEL[lab[o.key]] : ''}`); r.setAttribute('aria-pressed', String(sel));
+      r.addEventListener('click', () => pickB(o.key));
     }
+    const row = Object.assign(document.createElement('button'), {type: 'button', className: `tr-brow${sel ? ' sel' : ''}`,
+      textContent: `점 ${k + 1}: ${LABEL[lab[o.key]] ?? '미입력'}${o.pa ? '' : ' · A 화면 밖(B 영상에서 확인)'}${o.pb ? '' : ' · B 화면 밖'}`});
+    if (lab[o.key]) row.dataset.l = lab[o.key];
+    row.addEventListener('click', () => pickB(o.key));
     rows.append(row);
   });
+  const k = x.b.findIndex(o => o.key === selB);
+  $('tr-bbar').hidden = false;
+  $('tr-bsel').textContent = k < 0 ? '영상의 노란 번호 링을 누르세요' : `점 ${k + 1} 판정`;
+  for (const b of document.querySelectorAll('#tr-bbar button[data-v]')) { b.disabled = k < 0; b.setAttribute('aria-pressed', String(k >= 0 && lab[selB] === b.dataset.v)); }
 }
 function setStep(n) { state.step = n; if (n === 2 && bonly && !bOf(cur().id)) return show(moments.findIndex(m => m.id === bonly.moments[0].id)); save(); }
 
@@ -149,7 +178,7 @@ function render() {
   drawPitch();
   $('tr-p1').hidden = state.step === 2; $('tr-p2').hidden = state.step !== 2;
   $('tr-step1').setAttribute('aria-pressed', String(state.step !== 2)); $('tr-step2').setAttribute('aria-pressed', String(state.step === 2));
-  if (state.step === 2) drawB();
+  if (state.step === 2) drawB(); else { $('tr-oa').replaceChildren(); $('tr-ob').replaceChildren(); $('tr-bbar').hidden = true; }
   $('tr-out').value = report();
 }
 
@@ -190,6 +219,8 @@ async function init() {
   $('tr-prev').addEventListener('click', () => step(-1));
   $('tr-next').addEventListener('click', () => step(1));
   $('tr-replay').addEventListener('click', replay);
+  // 링은 멈춘 순간의 위치라서 다시 보기로 영상이 움직이는 동안은 숨긴다
+  A.addEventListener('play', () => document.body.classList.add('tr-playing')); A.addEventListener('pause', () => document.body.classList.remove('tr-playing'));
   $('tr-n').addEventListener('input', e => { const v = e.target.value === '' ? undefined : Math.max(0, Math.min(30, Math.round(+e.target.value))); ans().n = v; if (v !== undefined) ans().nUnsure = false; save(); });
   $('tr-n-unsure').addEventListener('change', e => { ans().nUnsure = e.target.checked; if (e.target.checked) delete ans().n; save(); });
   for (const r of document.querySelectorAll('input[name=tr-ball]')) r.addEventListener('change', () => {
@@ -197,12 +228,14 @@ async function init() {
     ans().ball = {kind: r.value}; save();
   });
   $('tr-pitch').addEventListener('click', clickPitch);
+  for (const b of document.querySelectorAll('#tr-bbar button[data-v]')) b.addEventListener('click', () => labelB(b.dataset.v));
+  $('tr-others').addEventListener('change', () => render());
   $('tr-step1').addEventListener('click', () => setStep(1)); $('tr-step2').addEventListener('click', () => setStep(2));
   $('tr-copy').addEventListener('click', () => navigator.clipboard?.writeText($('tr-out').value).then(() => msg('복사했습니다.', 'tr-ok'), () => msg('복사하지 못했습니다. 글을 직접 선택해 복사하세요.', 'tr-warn')));
   idx = Math.min(state.idx, moments.length - 1);
   render();
   msg(`순간 ${moments.length}개. 영상이 멈춘 화면이 그 순간입니다. '앞뒤 2초 다시 보기'로 움직임을 볼 수 있습니다.`);
-  window.__truth64 = {A, B, moments: () => moments, state: () => state, show, report, setStep, bonly: () => bonly, clickAt: (X, Y) => { ans().ball = {kind: 'pos', X, Y}; save(); }};   // 점검 스크립트용
+  window.__truth64 = {A, B, moments: () => moments, state: () => state, show, report, setStep, bonly: () => bonly, pickB, labelB, clickAt: (X, Y) => { ans().ball = {kind: 'pos', X, Y}; save(); }};   // 점검 스크립트용
 }
 
 init();

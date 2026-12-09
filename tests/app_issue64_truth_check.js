@@ -1,6 +1,6 @@
 // #64 정답 확인 화면(app/dev/truth64.html): 앱 첫 화면 안 iframe으로 열어 두 영상이 열리는지, 순간을 고르면 A·B가 같은 경기 시각 프레임에 멈추는지,
 // 그림 클릭이 경기장 좌표로 바뀌는지, 결과 글, 1단계에서 미니맵 결과 자료를 읽지 않는지(치수 파일 하나만), 가로 넘침.
-// 2단계(줄임): 통합에만 있는 점(3순간 11개)만 판정. 번호 점·팀 색(team1 분홍), 판정이 결과 글(truth64-p2b-json)에 들어가는지, 그때 bonly 파일만 받는지.
+// 2단계(줄임): 통합에만 있는 점(3순간 11개)만 판정. 영상 위 번호 링을 눌러 고르고 판정 단추(앱의 선수 선택처럼), 팀 색(team1 분홍), 판정이 결과 글(truth64-p2b-json)에 들어가는지, 그때 bonly 파일만 받는지.
 // 이 PC 저장(localStorage)은 점검 전 값으로 되돌린다.
 // python3 scripts/analysis_probe.py appcheck --out <폴더> --check-script tests/app_issue64_truth_check.js --widths 1440,480 --app-port 8792 --cdp-port 9242
 // __CHECK_ARG__ = {}
@@ -43,24 +43,36 @@
   out.overflowX = doc.documentElement.scrollWidth > f.clientWidth;
   const req = w.performance.getEntriesByType('resource').map(e => decodeURIComponent(new URL(e.name).pathname)).filter(p => /\/app\/(auto|dev)\//.test(p));
   out.requests = {all: req, results: req.filter(p => /\/auto\/261206_01\//.test(p) && !p.endsWith('/v5/field-q1-000000.json'))};
-  // 2단계(줄임): 단계를 바꿀 때만 truth64-bonly.json을 받는다. 판정할 점이 있는 순간(M05)으로 옮겨 가는지, 번호 점·팀 색, 판정이 결과 글(truth64-p2b-json)에 들어가는지
+  // 2단계(줄임): 단계를 바꿀 때만 truth64-bonly.json을 받는다. 판정할 점이 있는 순간(M05)으로 옮겨 가는지, 영상 위 번호 링(A·B)·팀 색 링,
+  // 링을 눌러 고르고 판정 단추를 누르면 결과 글(truth64-p2b-json)에 들어가고 다음 번호로 넘어가는지
   T.show(0);
   T.setStep(2);
-  await wait(() => doc.querySelectorAll('#tr-bm .bpt').length && doc.querySelectorAll('#tr-bpts input').length, 'b points', 900);
+  await wait(() => doc.querySelectorAll('#tr-bm .bpt').length && doc.querySelectorAll('#tr-ob button.bpt').length, 'b points', 900);
   const cur = T.state().idx, bpts = doc.querySelectorAll('#tr-bm .bpt').length;
+  const rings = {a: doc.querySelectorAll('#tr-oa button.bpt').length, b: doc.querySelectorAll('#tr-ob button.bpt').length,
+    othersA: doc.querySelectorAll('#tr-oa span.tr-ring').length, othersB: doc.querySelectorAll('#tr-ob span.tr-ring').length};
+  const vbox = doc.getElementById('tr-b').getBoundingClientRect(), r3 = doc.querySelectorAll('#tr-ob button.bpt')[2], rr = r3.getBoundingClientRect();
+  rings.insideVideo = rr.left >= vbox.left && rr.right <= vbox.right && rr.top >= vbox.top && rr.bottom <= vbox.bottom;
+  rings.hit = doc.elementFromPoint(rr.left + rr.width / 2, rr.top + rr.height / 2) === r3;
   const teams = [...doc.querySelectorAll('#tr-bm .pt:not(.bpt)')].reduce((a, e) => { const t = [...e.classList].find(c => c.startsWith('team-')); a[t] = (a[t] ?? 0) + 1; return a; }, {});
   const pink = doc.querySelector('#tr-bm .pt.team-team1'); const pinkFill = pink ? w.getComputedStyle(pink).fill : null;
-  const r0 = doc.querySelector('#tr-bpts input[value=new]'); r0.checked = true; r0.dispatchEvent(new w.Event('change', {bubbles: true}));
-  await sleep(200);
+  const sel0 = doc.getElementById('tr-bsel').textContent;
+  r3.click(); await sleep(150);
+  const sel3 = doc.getElementById('tr-bsel').textContent;
+  doc.querySelector('#tr-bbar button[data-v=new]').click(); await sleep(200);
+  const selNext = doc.getElementById('tr-bsel').textContent;
   const rep2 = T.report(), p2b = JSON.parse(rep2.split('truth64-p2b-json ')[1]);
   const visibleMoments = [...doc.querySelectorAll('#tr-list button')].filter(b => !b.hidden).map(b => b.textContent);
   T.show(ms.findIndex(m => m.id === 'M08'));
   await wait(() => doc.querySelectorAll('#tr-bm .bpt').length === 2, 'M08 points', 300);
+  const m08 = {map: doc.querySelectorAll('#tr-bm .bpt').length, a: doc.querySelectorAll('#tr-oa button.bpt').length, b: doc.querySelectorAll('#tr-ob button.bpt').length};
   const req2 = w.performance.getEntriesByType('resource').map(e => decodeURIComponent(new URL(e.name).pathname)).filter(p => /\/auto\/261206_01\/v5i?\/field-|truth64-bonly/.test(p));
-  out.phase2 = {moment: ms[cur].id, bpts, m08: doc.querySelectorAll('#tr-bm .bpt').length, teams, pinkFill, labelled: p2b, reportLine: rep2.split('\n').find(l => l.startsWith('- M05: ')),
+  out.phase2 = {moment: ms[cur].id, bpts, rings, m08, teams, pinkFill, sel: [sel0, sel3, selNext], labelled: p2b, reportLine: rep2.split('\n').find(l => l.startsWith('- M05: ')),
     progress: doc.getElementById('tr-progress').textContent, visibleMoments, p1Hidden: doc.getElementById('tr-p1').hidden,
     requests: req2, p1RequestsBeforeStep2: out.requests.results.length, overflowX2: doc.documentElement.scrollWidth > f.clientWidth};
   T.setStep(1);
+  await sleep(100);
+  out.phase2.ringsAfterStep1 = doc.querySelectorAll('.tr-ov *').length;
   if (before === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, before);
   out.storageRestored = localStorage.getItem(KEY) === before;
   return out;

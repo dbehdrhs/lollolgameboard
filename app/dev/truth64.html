@@ -29,7 +29,18 @@
 .tr-map .pt.team-team1{fill:#ff5fa2}.tr-map .pt.team-team2{fill:#fff}.tr-map .pt.team-gk{fill:#ffe14d}.tr-map .pt.team-other{fill:#8a8f91}.tr-map .pt.team-unknown{fill:#cfd8dc;fill-opacity:.35;stroke-dasharray:.6 .4}
 .tr-map .pt.bpt{fill:#ffe066;fill-opacity:.25;stroke:#ffe066;stroke-width:.6}.tr-map .bnum{fill:#ffe066;font:bold 2.6px sans-serif;text-anchor:middle;paint-order:stroke;stroke:#000;stroke-width:.4}
 .tr-map .pt.bpt[data-l=new]{stroke:#2ecc71;fill:#2ecc71}.tr-map .pt.bpt[data-l=dup]{stroke:#ff9f1a;fill:#ff9f1a}.tr-map .pt.bpt[data-l=merge]{stroke:#b06cff;fill:#b06cff}.tr-map .pt.bpt[data-l=no]{stroke:#ff3b3b;fill:#ff3b3b}
-.tr-brow{border-bottom:1px solid var(--line)!important;padding:6px 0!important}.tr-help{margin:4px 0;padding-left:18px}
+.tr-help{margin:4px 0;padding-left:18px}
+.tr-vwrap{position:relative}.tr-ov{position:absolute;inset:0;pointer-events:none}.tr-playing .tr-ov{visibility:hidden}
+.tr-ring{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;width:22px;height:10px;border-radius:50%;border:2px solid #cfd8dc;background:transparent;padding:0}
+.tr-ring.team-team1{border-color:#ff5fa2}.tr-ring.team-team2{border-color:#fff}.tr-ring.team-gk{border-color:#ffe14d}.tr-ring.team-other{border-color:#8a8f91}.tr-ring.team-unknown{border-style:dashed}
+button.tr-ring.bpt{pointer-events:auto;cursor:pointer;width:26px;height:12px;min-height:0;border:2px solid #ffe066;background:transparent;overflow:visible}
+button.tr-ring.bpt::after{content:attr(data-n);position:absolute;left:50%;top:100%;transform:translate(-50%,1px);padding:0 3px;border-radius:6px;background:#ffe066;color:#111;font:700 11px/13px sans-serif}
+button.tr-ring.bpt::before{content:"";position:absolute;inset:-8px -6px -18px}
+#tr-bbar label{display:inline-flex;flex-direction:row;gap:4px;align-items:center;white-space:nowrap}#tr-bbar label input{width:auto;min-height:0;margin:0}
+button.tr-ring.bpt.sel{box-shadow:0 0 0 3px #10B981}
+button.tr-ring.bpt[data-l=new],.tr-brow[data-l=new]{border-color:#2ecc71}button.tr-ring.bpt[data-l=dup],.tr-brow[data-l=dup]{border-color:#ff9f1a}button.tr-ring.bpt[data-l=merge],.tr-brow[data-l=merge]{border-color:#b06cff}button.tr-ring.bpt[data-l=no],.tr-brow[data-l=no]{border-color:#ff3b3b}
+.tr-map .pt.bpt.sel{stroke-width:1.2}.tr-brow{display:block;width:100%;text-align:left;margin:0 0 4px;border-left-width:4px}.tr-brow.sel{outline:2px solid #10B981}
+#tr-bbar button[aria-pressed=true]{outline:2px solid #ffe066}
 .tr-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px}.tr-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px;border:1px solid #000}
 .tr-steps{display:flex;gap:6px;margin:8px 0}.tr-steps button[aria-pressed=true]{outline:2px solid #ffe066}
 #tr-out{width:100%;min-height:160px;font:12px/1.4 monospace;background:#0b1317;color:#dfe9ed;border:1px solid var(--line);border-radius:6px}
@@ -49,8 +60,8 @@
   <button id="tr-next" type="button">다음 순간 ▶</button>
  </div>
  <div class="tr-grid">
-  <section class="tr-pane"><h2>A 고정본(경기 전체) <small id="tr-a-name"></small></h2><video id="tr-a" preload="auto" playsinline muted></video></section>
-  <section class="tr-pane"><h2>B 편집본(공 따라감) <small id="tr-b-name"></small></h2><video id="tr-b" preload="auto" playsinline muted></video></section>
+  <section class="tr-pane"><h2>A 고정본(경기 전체) <small id="tr-a-name"></small></h2><div class="tr-vwrap"><video id="tr-a" preload="auto" playsinline muted></video><div id="tr-oa" class="tr-ov"></div></div></section>
+  <section class="tr-pane"><h2>B 편집본(공 따라감) <small id="tr-b-name"></small></h2><div class="tr-vwrap"><video id="tr-b" preload="auto" playsinline muted></video><div id="tr-ob" class="tr-ov"></div></div></section>
  </div>
  <div class="tr-cols" id="tr-p1" style="margin-top:12px">
   <div class="tr-box"><h3>1. 경기장 안 선수 수</h3>
@@ -63,15 +74,16 @@
    <svg id="tr-pitch" role="img" aria-label="경기장 그림, 공 위치를 누르세요"></svg>
   </div>
  </div>
+ <div id="tr-bbar" class="tr-bar" hidden><strong id="tr-bsel"></strong><button type="button" data-v="new">새 선수</button><button type="button" data-v="dup">이미 있는 점과 같은 선수</button><button type="button" data-v="merge">두 명 이상</button><button type="button" data-v="no">선수 아님</button><label><input id="tr-others" type="checkbox" checked> 다른 점도 영상에 표시</label></div>
  <div id="tr-p2" hidden style="margin-top:12px">
   <div class="tr-box"><h3>2단계: 통합에만 있는 점 판정</h3>
-   <p>두 미니맵(A 단독·통합)의 차이는 노란 테두리 번호 점뿐입니다. 3순간 11점입니다. 나머지 점은 두 미니맵에 같은 선수로 있습니다. 영상(A·B)을 보고 번호 점마다 하나를 고르세요.</p>
-   <p class="tr-legend"><span><i style="background:#ff5fa2"></i>롤롤FC(분홍)</span><span><i style="background:#fff"></i>상대(흰색)</span><span><i style="background:#ffe14d"></i>골키퍼 후보</span><span><i style="background:#8a8f91"></i>심판 등</span><span><i style="background:transparent;border-style:dashed"></i>팀 모름</span><span>팀 색은 자동 분류라 틀릴 수 있습니다.</span></p>
-   <ul class="tr-help"><li><b>새 선수</b>: 다른 점이 가리키지 않는 선수</li><li><b>이미 있는 점과 같은 선수</b>: 근처 다른 점이 이미 그 선수</li><li><b>두 명 이상</b>: 한 점이 붙어 있는 선수 여럿</li><li><b>선수 아님</b>: 심판·관중·벤치·빈 곳</li></ul>
+   <p>두 미니맵(A 단독·통합)의 차이는 노란 번호 점뿐입니다. 3순간 11점입니다. 영상(A·B) 위 노란 번호 링을 눌러 고른 뒤 영상 아래 판정 단추를 누르세요. 판정하면 다음 번호로 넘어갑니다. A 화면에 없는 점은 B 영상에만 링이 있습니다.</p>
+   <p class="tr-legend"><span><i style="background:#ff5fa2"></i>롤롤FC(분홍)</span><span><i style="background:#fff"></i>상대(흰색)</span><span><i style="background:#ffe14d"></i>골키퍼 후보</span><span><i style="background:#8a8f91"></i>심판 등</span><span><i style="background:transparent;border-style:dashed"></i>팀 모름</span><span>작은 링은 두 미니맵에 모두 있는 점입니다. 팀 색은 자동 분류라 틀릴 수 있습니다.</span></p>
+   <ul class="tr-help"><li><b>새 선수</b>: 다른 링이 가리키지 않는 선수</li><li><b>이미 있는 점과 같은 선수</b>: 다른 링이 이미 그 선수를 가리킴</li><li><b>두 명 이상</b>: 링 하나가 붙어 있는 선수 여럿을 대신함</li><li><b>선수 아님</b>: 심판·관중·벤치·빈 곳</li></ul>
   </div>
   <div class="tr-cols" style="margin-top:12px">
    <div class="tr-box tr-map"><h3>통합 미니맵 <small id="tr-bnone" hidden>이 순간은 판정할 점이 없습니다</small></h3><svg id="tr-bm" role="img" aria-label="통합 미니맵, 번호 점이 판정할 점"></svg></div>
-   <div class="tr-box"><h3>번호 점 판정</h3><div id="tr-bpts"></div></div>
+   <div class="tr-box"><h3>번호 점</h3><div id="tr-bpts"></div></div>
   </div>
  </div>
  <div class="tr-box" style="margin-top:12px"><h3>결과 글(이슈 댓글용) <button id="tr-copy" type="button">복사</button></h3><textarea id="tr-out" readonly></textarea></div>
