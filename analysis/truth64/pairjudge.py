@@ -19,13 +19,13 @@ def frames(d, half, truth):
                 yield fr
 
 
-def stats(d, half, truth, cam, a_only):
-    """통합 폴더 하나의 지표. B 확정 프레임만 센다."""
+def stats(d, half, truth, cam, a_only, status=None):
+    """지도 폴더 하나의 지표. B 확정 프레임만 센다. status({프레임: B 상태})를 주면 그것으로 B 확정을 가린다(A 단독 v5에는 b 필드가 없다)."""
     st = {'frames': 0, 'A': 0, 'AB': 0, 'AB_px': 0, 'B': 0, 'B_in_a': 0, 'dup_obs': 0, 'dup_null': 0.0, 'steps': 0, 'jumps': 0}
     n_obs = n_null = raw_null = 0
     prev, prev_i = {}, None
     for fr in frames(d, half, truth):
-        if fr.get('b') not in D.OK:
+        if (status.get(fr['i']) if status is not None else fr.get('b')) not in D.OK:
             prev, prev_i = {}, None
             continue
         st['frames'] += 1
@@ -37,12 +37,12 @@ def stats(d, half, truth, cam, a_only):
                     st['steps'] += 1
                     st['jumps'] += math.hypot(p[0] - prev[k][0], p[1] - prev[k][1]) > JUMP_M
         prev, prev_i = cur, fr['i']
-        A = [D.a_xy(o) for o in P if o['via'] != 'B']
+        A = [D.a_xy(o) for o in P if o.get('via', 'A') != 'B']
         other = a_only.get(fr['i'] + D.SHIFT) or a_only.get(fr['i'] - D.SHIFT) or []
         for o in P:
-            st[o['via']] += 1
+            st[o.get('via', 'A')] += 1
             st['AB_px'] += o.get('pm') == 'px'
-            if o['via'] != 'B':
+            if o.get('via', 'A') != 'B':
                 continue
             q = D.foot(cam, o['X'], o['Y'])
             if not q or not (0 <= q[0] <= F.W and 0 <= q[1] <= F.H):
@@ -71,7 +71,9 @@ def main():
     for fn in sorted(glob.glob(V5 + 'field-q1-*.json')):
         for fr in json.load(open(fn, encoding='utf-8'))['frames']:
             a_only[fr['i']] = [(o['X'], o['Y']) for o in fr['o'] if o['k'] == 'p']
-    out = {'half': a.half, 'base': stats(a.base, a.half, truth, cam, a_only), 'map': stats(a.map, a.half, truth, cam, a_only)}
+    # A 단독(v5)은 --map의 B 상태로 같은 프레임을 센다(판정의 튐 기준값)
+    status = {fr['i']: fr.get('b') for fr in frames(a.map, a.half, truth)}
+    out = {'half': a.half, 'a': stats(V5, a.half, truth, cam, a_only, status), 'base': stats(a.base, a.half, truth, cam, a_only), 'map': stats(a.map, a.half, truth, cam, a_only)}
     if a.null:
         out['null'] = stats(a.null, a.half, truth, cam, a_only)
         out['chance_share'] = round(out['null']['AB_px'] / out['map']['AB_px'], 4) if out['map']['AB_px'] else None
