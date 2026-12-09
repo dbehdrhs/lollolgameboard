@@ -66,6 +66,40 @@ class V(unittest.TestCase):
         pair['map']['jump_rate'] = 0.021
         self.assertFalse(Jd.verdict(pair, ball, None, None)['adopt'])                    # 정답 없이도 어긴 판정이 있으면 채택 안 함
 
+    def test_answers_give_judgments_3_4_8(self):
+        from analysis.calib65 import judge65 as Jd
+        qs = [{'id': f'P{k:02d}', 'kind': 'p'} for k in range(1, 7)] + [{'id': 'B01', 'kind': 'b', 'src': ['ab']}, {'id': 'B02', 'kind': 'b', 'src': ['a', 'ab']}]
+        qdoc = {'qid': 'x', 'n_moments': 30, 'total': {'p': 6, 'b': 2}, 'asked': {'p': 6, 'b': 2}, 'questions': qs}
+        none = {'a': 17, 'map': 12}
+        good = {'qid': 'x', 'answers': {**{q['id']: 'new' for q in qs[:6]}, 'B01': 'yes', 'B02': 'na'}}
+        j, info = Jd.from_answers(qdoc, good, none)                                      # 모두 새 선수, 공은 통합 쪽이 맞음
+        self.assertEqual([j[k][2] for k in ('3_missing', '4_excess', '8_ball_truth')], [True, True, True]); self.assertEqual(info['ball_hit'], {'a': 0, 'ab': 2})
+        bad = {'qid': 'x', 'answers': {**{q['id']: 'no' for q in qs[:6]}, 'B01': 'no', 'B02': 'ga'}}
+        j, _ = Jd.from_answers(qdoc, bad, none)                                          # 모두 선수 아님, 공은 A 쪽이 맞음
+        self.assertEqual([j[k][2] for k in ('3_missing', '4_excess', '8_ball_truth')], [False, False, False]); self.assertEqual(j['4_excess'][:2], (6, 3))
+        edge = {'qid': 'x', 'answers': {**good['answers'], 'P01': 'dup', 'P02': 'no', 'P03': 'dup'}}
+        self.assertTrue(Jd.from_answers(qdoc, edge, none)[0]['4_excess'][2])             # 3은 문턱에 걸침
+        self.assertFalse(Jd.from_answers({**qdoc, 'total': {'p': 12, 'b': 2}}, edge, none)[0]['4_excess'][2])   # 절반만 뽑았으면 3 × 2 = 6 > 3
+        self.assertEqual(Jd.from_answers({**qdoc, 'n_moments': 60}, edge, none)[0]['4_excess'][1], 6)           # 순간이 60개면 문턱 6
+        j, info = Jd.from_answers(qdoc, {'qid': 'x', 'answers': {**good['answers'], 'P01': 'unknown', 'P02': 'unknown', 'B01': 'unknown'}}, none)
+        self.assertIsNone(j['3_missing'][2]); self.assertEqual(info['unknown'], 3)       # 모르겠음 3/8 > 25%
+        j, info = Jd.from_answers(qdoc, {'qid': 'x', 'answers': {**good['answers'], 'P01': 'unknown', 'B02': 'both'}}, none)
+        self.assertEqual(j['3_missing'][0], 5); self.assertEqual(info['ball_hit'], {'a': 1, 'ab': 2})   # 모르겠음은 뺀다. 둘 다 맞음은 양쪽에 1씩
+        self.assertFalse(Jd.from_answers(qdoc, good, {'a': 12, 'map': 12})[0]['8_ball_truth'][2])       # 공 점 없는 순간이 줄지 않으면 어김
+        missing = {'qid': 'x', 'answers': {k: v for k, v in good['answers'].items() if k != 'B02'}}
+        self.assertIsNone(Jd.from_answers(qdoc, missing, none)[0]['8_ball_truth'][2])    # 답 안 한 질문이 있으면 정하지 않는다
+        with self.assertRaises(SystemExit):
+            Jd.from_answers(qdoc, {'qid': 'y', 'answers': {}}, none)
+
+    def test_question_sampling_and_blind_order(self):
+        from analysis.calib65 import verify65 as Vq
+        P, B = list(range(30)), list(range(100, 110))
+        p, b = Vq.sample(P, B)
+        self.assertEqual((len(p), len(b)), (15, 5)); self.assertEqual((p, b), Vq.sample(P, B)); self.assertEqual(p, sorted(p))   # 20개, 비율 유지, 같은 시드면 같은 결과
+        self.assertEqual(Vq.sample(P[:6], B[:8]), (P[:6], B[:8]))                        # 상한 안이면 그대로
+        sides = {Vq.ga_is_a('261206_01', f'M{k:02d}') for k in range(1, 31)}
+        self.assertEqual(sides, {True, False})                                           # 30순간에서 가가 양쪽 출처로 다 나온다
+
 
 if __name__ == '__main__':
     unittest.main()

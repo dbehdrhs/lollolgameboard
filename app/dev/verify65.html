@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>롤롤FC 검증 확인</title><link rel="stylesheet" href="/app/styles.css"><script type="module" src="/app/dev/verify65.mjs"></script>
+<style>
+:root{--vf-y:#ffe066;--vf-b:#4da3ff}
+.vf-bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-radius:10px;background:var(--surface);font-size:13px}
+.vf-bar output{font-variant-numeric:tabular-nums}
+.vf-list{display:flex;flex-wrap:wrap;gap:4px}
+.vf-list button{font-size:12px;min-height:30px;padding:4px 8px}
+.vf-list button[data-done=true]::after{content:" ●"}.vf-list button[data-done=false]::after{content:" ○"}
+.vf-list button[aria-current=true]{outline:2px solid var(--vf-y)}
+.vf-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;grid-template-areas:"a b" "za zb" "map q"}
+.vf-pane{border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;min-width:0}
+.vf-pane h2{font-size:13px;margin:0;padding:8px 12px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.vf-pane h2 small{color:var(--muted);font-weight:400;overflow-wrap:anywhere}
+#vf-pa{grid-area:a}#vf-pb{grid-area:b}#vf-za{grid-area:za}#vf-zb{grid-area:zb}#vf-pm{grid-area:map}#vf-pq{grid-area:q;align-self:start}
+.vf-vwrap{position:relative;aspect-ratio:16/9;background:#000;overflow:hidden}
+.vf-vwrap video,.vf-vwrap canvas{display:block;width:100%;height:100%}
+.vf-ov{position:absolute;inset:0;pointer-events:none}
+.vf-ov svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.vf-ov polygon{fill:none;stroke-width:2;vector-effect:non-scaling-stroke;stroke-dasharray:6 4}
+.vf-playing .vf-ov{visibility:hidden}
+.vf-zooms{display:flex;gap:6px;padding:6px}.vf-zooms>div{flex:1;min-width:0}
+.vf-none{display:grid;place-items:center;aspect-ratio:16/9;color:var(--text);font-size:13px;background:#0b1317;border-radius:6px}
+.vf-ring{position:absolute;transform:translate(-50%,-50%);box-sizing:border-box;width:20px;height:9px;min-height:0;border-radius:50%;border:2px solid #cfd8dc;background:transparent;padding:0}
+.vf-ring.team-team1{border-color:#ff5fa2}.vf-ring.team-team2{border-color:#fff}.vf-ring.team-gk{border-color:#ffe14d}.vf-ring.team-other{border-color:#8a8f91}.vf-ring.team-unknown{border-style:dashed}
+button.vf-mark,button.vf-mark[aria-pressed=true]{position:absolute;transform:translate(-50%,-50%);pointer-events:auto;cursor:pointer;width:28px;height:13px;min-height:0;padding:0;border-radius:50%;border:2px solid var(--vf-y);background:transparent;color:#111;overflow:visible}
+button.vf-mark[data-m=b]{border-color:var(--vf-b)}
+button.vf-mark.ball{width:18px;height:18px}
+.vf-zoom button.vf-mark{width:66px;height:28px;border-width:3px}.vf-zoom button.vf-mark.ball{width:40px;height:40px}
+button.vf-mark::after{content:attr(data-n);position:absolute;left:50%;top:100%;transform:translate(-50%,2px);padding:0 4px;border-radius:6px;background:var(--vf-y);color:#111;font:700 11px/14px sans-serif;white-space:nowrap}
+button.vf-mark[data-m=b]::after{background:var(--vf-b)}
+button.vf-mark::before{content:"";position:absolute;inset:-8px -6px -18px}
+button.vf-mark[aria-pressed=true]{box-shadow:0 0 0 3px #fff}
+button.vf-mark.edge{width:auto;height:auto;border-radius:6px;background:var(--vf-y);padding:1px 6px;font:700 11px/16px sans-serif}
+button.vf-mark.edge[data-m=b]{background:var(--vf-b)}button.vf-mark.edge::after{content:none}button.vf-mark.edge[data-side=l]{transform:translate(0,-50%)}button.vf-mark.edge[data-side=r]{transform:translate(-100%,-50%)}
+#vf-map{display:block;width:100%;height:auto;background:#1d4d2b;border-radius:6px}
+#vf-map .ln{fill:none;stroke:#e8f2ea;stroke-width:.25;opacity:.8}
+#vf-map .pt{fill:#cfd8dc;stroke:#000;stroke-width:.25}
+#vf-map .pt.team-team1{fill:#ff5fa2}#vf-map .pt.team-team2{fill:#fff}#vf-map .pt.team-gk{fill:#ffe14d}#vf-map .pt.team-other{fill:#8a8f91}#vf-map .pt.team-unknown{fill-opacity:.35;stroke-dasharray:.6 .4}
+#vf-map .mk{fill:var(--vf-y);fill-opacity:.3;stroke:var(--vf-y);stroke-width:.6;cursor:pointer}#vf-map .mk[data-m=b]{fill:var(--vf-b);stroke:var(--vf-b)}
+#vf-map .mk[aria-pressed=true]{stroke:#fff;stroke-width:1}
+#vf-map .r5{fill:none;stroke:var(--vf-y);stroke-width:.3;stroke-dasharray:1.2 .8}#vf-map .r5[data-m=b]{stroke:var(--vf-b)}
+#vf-map text{fill:var(--vf-y);font:bold 3px sans-serif;text-anchor:middle;paint-order:stroke;stroke:#000;stroke-width:.5;pointer-events:none}#vf-map text[data-m=b]{fill:var(--vf-b)}
+.vf-box{padding:10px 12px;font-size:13px}
+.vf-q h3{margin:0 0 4px;font-size:14px}.vf-q p{margin:0 0 8px}
+#vf-ask{font-size:16px;font-weight:600}
+.vf-ans{display:grid;gap:6px;margin:8px 0}.vf-ans button{text-align:left;font-size:14px;min-height:40px}
+.vf-ans kbd,.vf-sub kbd{display:inline-block;min-width:1.5em;margin-right:8px;padding:0 5px;border:1px solid var(--line);border-radius:4px;background:var(--bg);color:var(--text);font:600 12px/18px monospace;text-align:center}
+.vf-sub{display:flex;gap:8px;flex-wrap:wrap}.vf-sub button{font-size:12px;min-height:32px;padding:6px 9px}
+.vf-legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--muted);margin-top:8px}.vf-legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;vertical-align:-1px;border:2px solid}
+#vf-done{margin-top:12px}#vf-out{width:100%;min-height:200px;font:12px/1.4 monospace;background:#0b1317;color:#dfe9ed}
+.vf-warn{color:var(--error)}.vf-ok{color:#9be7b7}
+@media(max-width:900px){.vf-grid{grid-template-columns:1fr;grid-template-areas:"q" "zb" "za" "map" "b" "a"}}
+</style></head>
+<body>
+<header class="app-header"><div><strong class="brand">롤롤FC <span>검증 확인(#65)</span> <span class="badge" id="vf-match"></span></strong><p>두 방식의 결과가 다른 곳만 묻습니다. 영상의 노란 링을 보고 답하세요. 선수 수는 세지 않습니다.</p></div><div class="header-actions"><a class="button" id="vf-back" href="/?dev=1">← 경기 영상·작전판(개발 모드)</a></div></header>
+<main>
+ <p id="vf-msg" role="status"></p>
+ <div class="vf-bar"><strong><output id="vf-progress"></output></strong><div id="vf-list" class="vf-list" role="group" aria-label="질문 목록"></div></div>
+ <div class="vf-grid">
+  <section class="vf-pane" id="vf-pa"><h2>A 고정본 <small id="vf-a-name"></small></h2><div class="vf-vwrap"><video id="vf-a" preload="auto" playsinline muted></video><div id="vf-oa" class="vf-ov"></div></div></section>
+  <section class="vf-pane" id="vf-pb"><h2>B 편집본 <small id="vf-b-name"></small></h2><div class="vf-vwrap"><video id="vf-b" preload="auto" playsinline muted></video><div id="vf-ob" class="vf-ov"></div></div></section>
+  <section class="vf-pane" id="vf-za"><h2>A 확대 ×3</h2><div class="vf-zooms" id="vf-zooms-a"></div></section>
+  <section class="vf-pane" id="vf-zb"><h2>B 확대 ×3</h2><div class="vf-zooms" id="vf-zooms-b"></div></section>
+  <section class="vf-pane" id="vf-pm"><h2>미니맵 <small>같은 순간, 같은 색·글자</small></h2><div class="vf-box"><svg id="vf-map" role="img" aria-label="미니맵"></svg>
+   <p class="vf-legend"><span><i style="border-color:var(--vf-y)"></i>노랑: 묻는 대상</span><span><i style="border-color:var(--vf-b)"></i>파랑: 견줄 대상</span><span>작은 점·링: 두 방식에 모두 있는 선수(팀 색은 자동 분류)</span><span id="vf-legend-ball" hidden>점선: 공 후보에서 5 m</span></p></div></section>
+  <section class="vf-pane vf-q" id="vf-pq"><h2><span id="vf-qtitle"></span> <small id="vf-qtime"></small></h2><div class="vf-box">
+   <p id="vf-why"></p><p id="vf-ask"></p>
+   <div class="vf-ans" id="vf-ans"></div>
+   <div class="vf-sub"><button type="button" id="vf-unknown"><kbd>0</kbd>모르겠음</button><button type="button" id="vf-replay"><kbd>R</kbd>앞뒤 2초 다시 보기</button><button type="button" id="vf-prev"><kbd>←</kbd>앞 질문</button><button type="button" id="vf-next"><kbd>→</kbd>다음 질문</button></div>
+   <p id="vf-help" class="vf-legend"></p>
+  </div></section>
+ </div>
+ <section class="vf-pane" id="vf-done" hidden><h2>결과 <small id="vf-sum"></small></h2><div class="vf-box"><p>아래 글을 이슈 댓글에 붙여 넣으세요.</p><p style="margin:8px 0"><button type="button" class="primary" id="vf-copy">결과 복사</button></p><textarea id="vf-out" readonly aria-label="결과 글"></textarea></div></section>
+</main>
+</body></html>
