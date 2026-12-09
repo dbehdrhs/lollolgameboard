@@ -1,5 +1,5 @@
 # #64 판정 채점(docs/truth64-rules.md): 사람 결과 글(truth64-json, truth64-p2b-json 줄)과 미니맵 자료(A 단독 v5, 통합 v5i, 2단계 점 truth64-bonly.json) → 지표·채택 여부.
-# WSL python3(표준 라이브러리만): python3 analysis/truth64/score.py <결과 글 파일> [--out analysis/work/m64/score.json]
+# WSL python3(표준 라이브러리만): python3 analysis/truth64/score.py <결과 글 파일> [--out analysis/work/m64/score.json] [--ab <통합 쪽 지도 폴더>]
 import sys, json, math, argparse, statistics
 
 MAPS = {'a': 'app/auto/261206_01/v5/', 'ab': 'app/auto/261206_01/v5i/'}
@@ -88,7 +88,10 @@ def players(t1, p2b, bonly):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('result'); ap.add_argument('--out', default='analysis/work/m64/score.json'); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('result'); ap.add_argument('--out', default='analysis/work/m64/score.json')
+    ap.add_argument('--ab', help="통합 쪽 지도 폴더(기본 v5i). 공만 통합 v5b의 공 지표를 잴 때 쓴다. 2단계 점(truth64-bonly.json)은 v5i 것이라 선수 조건은 v5i일 때만 뜻이 있다")
+    a = ap.parse_args()
+    if a.ab: MAPS['ab'] = a.ab.rstrip('/') + '/'
     text = open(a.result, encoding='utf-8').read()
     t1, p2b = tagged(text, 'truth64-json') or {}, tagged(text, 'truth64-p2b-json') or {}
     moments = json.load(open('app/dev/truth64-moments.json', encoding='utf-8'))['moments']
