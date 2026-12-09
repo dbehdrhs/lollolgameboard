@@ -16,6 +16,11 @@ class T(unittest.TestCase):
         self.assertEqual(D.gate([19] + [0] * 9, [0] * 10), 0.0)
         self.assertEqual(D.gate([100] * 30, [1] * 30), 1.0)
 
+    def test_gate_takes_scaled_null(self):
+        # 우연 35개를 표본 크기 배율(1000/700)로 맞추면 50개: 관측 80은 2배(100)에 못 미친다
+        self.assertEqual(D.gate([80] + [0] * 9, [35] + [0] * 9), 0.1)
+        self.assertEqual(D.gate([80] + [0] * 9, [35 * 1000 / 700] + [0] * 9), 0.0)
+
     def test_ratio_is_depth_tolerant(self):
         # 먼 쪽 선수: 시선 방향으로 5 m 어긋나도 A 영상에서는 키의 절반 안, 옆으로 5 m면 키보다 훨씬 멀다
         q = D.foot(CAM, 46.0, -15.0)
