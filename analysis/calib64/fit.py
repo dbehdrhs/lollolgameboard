@@ -31,6 +31,8 @@ obs['halfway'] = ridge_x(lambda y: 0.638 * y + 164.18, range(492, 720, 3))
 obs['near'] = ridge_y(lambda x: -0.2746 * x + 945.85, range(815, 1280, 6))
 obs['goal'] = ridge_y(lambda x: 448 if x < 1190 else 442, range(860, 1280, 6), win=3)
 obs['far'] = ridge_y(lambda x: 460, range(780, 870, 4), win=4)
+if os.environ.get('CALIB_BOX') == '1':   # #55 5절: 골문 앞 아래쪽 선을 페널티 박스 앞선(16.5 m)으로 묶어 길이를 정해 본다
+    obs['box'] = ridge_y(lambda x: 461 + 0.03 * (x - 900), range(880, 1271, 6), win=4)
 # 센터 서클: 에이전트 타원 주변 위·아래 호(하프라인 근처 제외)
 circ = []
 for x in range(300, 660, 3):
@@ -45,6 +47,7 @@ def world(name, Lh, hw):
     if name == 'near': return [(x, hw, 0) for x in np.linspace(-2, Lh + 2, 400)]
     if name == 'far': return [(x, -hw, 0) for x in np.linspace(-2, Lh + 2, 400)]
     if name == 'goal': return [(0, y, 0) for y in np.linspace(-hw - 2, hw + 2, 400)]
+    if name == 'box': return [(16.5, y, 0) for y in np.linspace(-20.16, 20.16, 400)]
     if name == 'circle': return [(Lh + R * math.cos(t), R * math.sin(t), 0) for t in np.linspace(0, 2 * math.pi, 360)]
 def cam_of(p):
     pan, tilt, roll, f, k1, cx, cy, cz, Lh, hw = p
@@ -87,7 +90,7 @@ json.dump({'cam': cam, 'half_len': Lh, 'half_w': hw, 'median_px': med, 'per_line
           open(OUT + '/calib-A-posts' + ('' if CORNER else '-nc') + '.json', 'w'))
 # 겹침 그림
 ov = bg.copy()
-for name in ('halfway', 'near', 'far', 'goal', 'circle'):
+for name in obs:
     poly = [project(cam, P) for P in world(name, Lh, hw)]
     pts = np.array([q for q in poly if q is not None and -50 < q[0] < 1330 and -50 < q[1] < 770], np.int32)
     if len(pts) > 1: cv2.polylines(ov, [pts], name == 'circle', (255, 0, 255), 1)
