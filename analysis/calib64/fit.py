@@ -67,13 +67,18 @@ def resid(p):
     for P, (u, v) in (((0, -3.66, 0), (1049.5, 448)), ((0, 3.66, 0), (1147.5, 448))):
         q = project(cam, P); r += [50.0, 50.0] * 10 if q is None else [q[0] - u, q[1] - v] * 10
     return np.array(r)
+FIX = {i: float(os.environ[k]) for i, k in ((8, 'CALIB_LH'), (9, 'CALIB_HW')) if os.environ.get(k)}   # #55 7절: 구장 치수를 알 때 그 값으로 묶는다
+LO, HI = [-math.pi, -0.2, -0.3, 200, -0.6, 0, 0, 0.5, 20, 12], [0, 0.6, 0.3, 2000, 0.3, 120, 80, 25, 80, 45]
+for i, v in FIX.items():
+    LO[i], HI[i] = v - 1e-6, v + 1e-6
 best = None
 for Lh0 in (40, 50):
     for hw0 in (22, 30):
         for f0 in (450, 650):
             p0 = [math.atan2(-1, -0.25), 0.08, 0.03, f0, -0.05, Lh0, hw0 + 4, 3.0, Lh0, hw0]
-            s = least_squares(resid, p0, loss='soft_l1', f_scale=2.0, max_nfev=400,
-                              bounds=([-math.pi, -0.2, -0.3, 200, -0.6, 0, 0, 0.5, 20, 12], [0, 0.6, 0.3, 2000, 0.3, 120, 80, 25, 80, 45]))
+            for i, v in FIX.items():
+                p0[i] = v
+            s = least_squares(resid, p0, loss='soft_l1', f_scale=2.0, max_nfev=400, bounds=(LO, HI))
             r = resid(s.x); med = float(np.median(np.abs(r)))
             if best is None or med < best[0]: best = (med, s.x, r)
 med, p, r = best
