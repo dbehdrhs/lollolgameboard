@@ -11,5 +11,19 @@
   "moments": "app/dev/truth64-moments.json",
   "truth": "analysis/work/m64/truth-p2-7549503783.txt",
   "work": "analysis/work/m65"
+ },
+ "261206_01b": {
+  "note": "26.12.26 1Q, 같은 쿼터 새 순간 30개(#65 댓글 7586030334). 2시점 영상이 이 쿼터뿐이라 새 경기 대신 쓴다",
+  "v5": "app/auto/261206_01/v5",
+  "out": "app/auto/261206_01/v5t2",
+  "b_dir": "analysis/work/full/261206_01_B/q1",
+  "sync": "app/auto/sync23-261206_01.json",
+  "cam_a": "analysis/calib64/calib-A-export.json",
+  "btrack": "analysis/work/m64/btrack.json",
+  "moments": "app/dev/verify65-moments-261206_01b.json",
+  "work": "analysis/work/m65b",
+  "limit": "같은 경기이고 v5t2 값을 이 쿼터로 정했다. 새 순간은 옛 30순간과 5초 이상 떨어졌지만 독립 경기가 아니다",
+  "app_match": "261206_01",
+  "moments_exclude": "app/dev/truth64-moments.json"
  }
 }

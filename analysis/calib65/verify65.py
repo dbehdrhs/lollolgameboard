@@ -86,6 +86,8 @@ def build(match, cfg):
     qs = [{'id': f'{q["kind"].upper()}{n:02d}', **q} for qq in (P, B) for n, q in enumerate(qq, 1)]
     doc = {'schema': 'lollolfc-verify65/1', 'match': match, 'sync': '/' + cfg['sync'], 'dims': dims, 'n_moments': len(ms), 'total': total,
            'asked': {'p': len(P), 'b': len(B)}, 'questions': qs}
+    if cfg.get('app_match'):
+        doc['app_match'] = cfg['app_match']   # 앱 경기 목록의 id(돌아가기 링크)
     doc['qid'] = hashlib.sha1(json.dumps(qs, sort_keys=True, ensure_ascii=False).encode()).hexdigest()[:8]
     return doc
 
