@@ -2,11 +2,12 @@
 # 골라인 = 오른쪽 끝 위쪽 흐린 선(골대 두 기둥이 선 곳). 기둥 바닥 (1049.5,448)·(1147.5,448)을 (0,∓3.66)으로 함께 맞춘다. 선 시작 위치는 사람이 아닌 에이전트가 화면에서 읽은 값.
 # 흰 선 마루 점(배경 top-hat) → field_ptz 카메라(위치·방향·초점·k1) + 골라인~하프라인 Lh·반폭 hw 동시 맞춤.
 # 세계 좌표(field_ptz와 같음): 원점 = 오른쪽 골문 가운데 골라인, X = 하프라인 쪽, Y = 카메라 쪽 터치라인 쪽. 축척 = 센터 서클 반지름 9.15 m(표준 가정).
-import sys, json, math, cv2, numpy as np
+import os, sys, json, math, cv2, numpy as np
 from scipy.optimize import least_squares
 sys.path.insert(0, '.')
 from analysis.field_ptz import project, backproject
-bg = cv2.imread('analysis/work/m64/A-bg.png'); g = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY).astype(np.float32)
+BG, OUT = os.environ.get('CALIB_BG', 'analysis/work/m64/A-bg.png'), os.environ.get('CALIB_OUT', 'analysis/work/m64')   # #55: 다른 배경으로 같은 맞춤을 돌릴 때만 바꾼다
+bg = cv2.imread(BG); g = cv2.cvtColor(bg, cv2.COLOR_BGR2GRAY).astype(np.float32)
 th = cv2.morphologyEx(g, cv2.MORPH_TOPHAT, cv2.getStructuringElement(cv2.MORPH_RECT, (9, 9)))
 TH = 14
 def ridge_y(fy, xs, win=5):   # 세로 방향 마루: 선 y≈fy(x)
@@ -83,7 +84,7 @@ print('cam', {kk: (round(v, 4) if isinstance(v, float) else [round(x, 2) for x i
 for pt in [(0, 719), (640, 719), (1279, 719), (100, 520), (640, 470), (1200, 480)]:
     gpt = backproject(cam, pt); print(pt, None if gpt is None else (round(gpt[0], 1), round(gpt[1], 1)))
 json.dump({'cam': cam, 'half_len': Lh, 'half_w': hw, 'median_px': med, 'per_line_median_px': per, 'n_points': {k2: len(v) for k2, v in obs.items()}, 'obs': obs},
-          open('analysis/work/m64/calib-A-posts' + ('' if CORNER else '-nc') + '.json', 'w'))
+          open(OUT + '/calib-A-posts' + ('' if CORNER else '-nc') + '.json', 'w'))
 # 겹침 그림
 ov = bg.copy()
 for name in ('halfway', 'near', 'far', 'goal', 'circle'):
@@ -92,4 +93,4 @@ for name in ('halfway', 'near', 'far', 'goal', 'circle'):
     if len(pts) > 1: cv2.polylines(ov, [pts], name == 'circle', (255, 0, 255), 1)
 for pts in obs.values():
     for x, y in pts: cv2.circle(ov, (int(x), int(y)), 1, (0, 255, 255), -1)
-cv2.imwrite('analysis/work/m64/calib-A-posts-overlay.png', ov)
+cv2.imwrite(OUT + '/calib-A-posts-overlay.png', ov)
