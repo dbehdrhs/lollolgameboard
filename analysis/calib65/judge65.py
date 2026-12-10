@@ -99,6 +99,8 @@ def main():
         ans, info = from_answers(json.load(open(a.questions or f'app/dev/verify65-{a.match}.json', encoding='utf-8')),
                                  S.tagged(open(a.answers, encoding='utf-8').read(), 'truth65-json'), none)
     res = {'match': a.match, 'half': a.half, 'map': out, **verdict(pair, ball, cnt, sc, ans), 'answers': info, 'pair': pair, 'ball': ball, 'counts': cnt, 'ball_truth': sc}
+    if cfg.get('limit'):
+        res['limit'] = cfg['limit']
     if cfg.get('tuning_data'):   # 규칙을 이 경기에 맞춰 고쳤다. 판정 값은 참고이고 채택 근거가 아니다
         res['would_pass'], res['adopt'] = res['adopt'], None
         res['note'] = '조정에 쓴 경기라 채택 판정이 아니다(docs/truth65-rules.md). 채택은 새 2시점 경기에서 정한다'

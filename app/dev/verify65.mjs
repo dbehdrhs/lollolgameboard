@@ -204,6 +204,7 @@ async function init() {
     const sd = await getJSON(doc.sync);
     va = sd.quarter.videos.find(v => v.id === 'A'); vb = sd.quarter.videos.find(v => v.id === 'B');
   } catch (e) { msg(`질문 자료를 열 수 없습니다(${e.message ?? e}). analysis/calib65/verify65.py로 먼저 만드세요.`, 'vf-warn'); return; }
+  if (doc.app_match) $('vf-back').href = `/?dev=1&match=${encodeURIComponent(doc.app_match)}`;
   qs = doc.questions;
   if (!qs.length) { msg('두 방식의 결과가 다른 곳이 없습니다. 물을 것이 없습니다.'); return; }
   KEY = `lollolfc-verify65-${match}-${doc.qid}`;

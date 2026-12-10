@@ -108,6 +108,19 @@ class V(unittest.TestCase):
         sides = {Vq.ga_is_a('261206_01', f'M{k:02d}') for k in range(1, 31)}
         self.assertEqual(sides, {True, False})                                           # 30순간에서 가가 양쪽 출처로 다 나온다
 
+    def test_new_moments_keep_away_from_old(self):
+        from analysis.calib65 import moments65 as N
+        segs = [{'src_start': 0, 'src_end': 400, 'offset': 10}, {'src_start': 420, 'src_end': 460, 'offset': 12}]
+        old = [50.0, 200.0, 440.0]
+        ms = N.pick(segs, old, n=10)
+        ts = [m['match_t'] for m in ms]
+        self.assertEqual((len(ms), ms[0]['id'], ms[-1]['id']), (10, 'N01', 'N10'))
+        self.assertTrue(all(abs(t - o) >= N.OLD_GAP for t in ts for o in old))       # 옛 순간과 5초 이상
+        one = [m['match_t'] for m in ms if m['b_seg'] == 1]
+        self.assertTrue(all(b - a >= N.GAP for a, b in zip(one, one[1:])))           # 같은 구간 안에서 15초 이상
+        self.assertGreaterEqual(sum(m['b_seg'] == 2 for m in ms), 1)                 # 짧은 구간도 1개
+        self.assertEqual(ms, N.pick(segs, old, n=10))                                      # 같은 시드면 같은 목록
+
 
 if __name__ == '__main__':
     unittest.main()
