@@ -2,6 +2,7 @@
 
   python.exe -m analysis.r2_fixed55      # → analysis/work/issue55/fixed60.json (프로젝트 폴더에서)
   python.exe -m analysis.r2_fixed55 box  # 5절 길이 제약 → fixed-box.json (위를 먼저 돌려 fixed60-bg.png가 있어야 한다)
+  python.exe -m analysis.r2_fixed55 dims # 7절 구장 치수 고정(110 × 50 m) → fixed-dims.json
 """
 import glob
 import json
@@ -23,10 +24,11 @@ FRAMES = list(range(125, 1500, 125))        # 5초 간격 11장, 영상 시각 5
 OLD = json.load(open('analysis/calib64/calib-A-export.json', encoding='utf-8'))
 
 
-def fit(bg, out, box=False):
+def fit(bg, out, box=False, lh=None, hw=None):
     out.mkdir(parents=True, exist_ok=True)
     t0 = time.perf_counter()
-    subprocess.run([sys.executable, 'analysis/calib64/fit.py'], check=True, stdout=subprocess.DEVNULL, env={**os.environ, 'CALIB_BG': str(bg), 'CALIB_OUT': str(out), 'CALIB_BOX': '1' if box else '0'})
+    env = {**os.environ, 'CALIB_BG': str(bg), 'CALIB_OUT': str(out), 'CALIB_BOX': '1' if box else '0', 'CALIB_LH': str(lh or ''), 'CALIB_HW': str(hw or '')}
+    subprocess.run([sys.executable, 'analysis/calib64/fit.py'], check=True, stdout=subprocess.DEVNULL, env=env)
     return json.load(open(out / 'calib-A-posts.json')), round(time.perf_counter() - t0, 1)
 
 
@@ -58,19 +60,29 @@ def posts(cam):
     return [round(math.dist(project(cam, P), uv), 2) for P, uv in (((0, -3.66, 0), (1049.5, 448)), ((0, 3.66, 0), (1147.5, 448)))]
 
 
-def box_main():
-    """5절: 박스 앞선(16.5 m) 제약을 더해 두 배경에 돌린다. 기준 G1–G4."""
+def pair(tag, lh=None, hw=None):
+    """박스 앞선(16.5 m) 제약을 더해 두 배경에 돌린다. 기준 G1–G4(5.3절). lh·hw를 주면 그 치수로 묶는다(7절)."""
     pct = lambda d: [round(float(np.percentile(d, q)), 3) for q in (50, 90, 100)]
-    a, ta = fit('analysis/work/m64/A-bg.png', D / 'box-full', True)
-    b, tb = fit(D / 'fixed60-bg.png', D / 'box-first60', True)
+    a, ta = fit('analysis/work/m64/A-bg.png', D / f'{tag}-full', True, lh, hw)
+    b, tb = fit(D / 'fixed60-bg.png', D / f'{tag}-first60', True, lh, hw)
     row = lambda c, t: {'half_len': round(c['half_len'], 2), 'half_w': round(c['half_w'], 2), 'line_px_median': round(c['median_px'], 2), 'per_line_px': c['per_line_median_px'],
                         'n_points': c['n_points'], 'posts_px': posts(c['cam']), 'foot_vs_app_m': pct(feet(c['cam'])), 'cam': c['cam'], 'fit_s': t}
     ra, rb = row(a, ta), row(b, tb)
     out = {'full': ra, 'first60': rb, 'G1_len_diff_m': round(abs(ra['half_len'] - rb['half_len']), 2), 'G2_foot_between_m': pct(feet(b['cam'], a['cam'])),
            'G3_posts_px_max': max(ra['posts_px'] + rb['posts_px']), 'G4_px': {'all': [ra['line_px_median'], rb['line_px_median']], 'box': [ra['per_line_px']['box'], rb['per_line_px']['box']]}}
     out['pass'] = {'G1': out['G1_len_diff_m'] <= 0.5, 'G2': out['G2_foot_between_m'][0] <= 0.5, 'G3': out['G3_posts_px_max'] <= 2, 'G4': max(out['G4_px']['all'] + out['G4_px']['box']) <= 2}
-    (D / 'fixed-box.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
-    print(json.dumps({k: v for k, v in out.items() if k not in ('full', 'first60')}, ensure_ascii=False), {k: {x: v[x] for x in ('half_len', 'half_w', 'per_line_px', 'n_points', 'posts_px', 'foot_vs_app_m')} for k, v in (('full', ra), ('first60', rb))})
+    print(tag, json.dumps({k: v for k, v in out.items() if k not in ('full', 'first60')}, ensure_ascii=False), {k: {x: v[x] for x in ('half_len', 'half_w', 'per_line_px', 'n_points', 'posts_px', 'foot_vs_app_m')} for k, v in (('full', ra), ('first60', rb))})
+    return out
+
+
+def box_main():
+    (D / 'fixed-box.json').write_text(json.dumps(pair('box'), ensure_ascii=False, indent=1), encoding='utf-8')
+
+
+def dims_main():
+    """7절: 사용자 답 110 × 50 m. 둘 다 묶은 것이 판정(G1–G4), 하나씩 묶은 것은 어느 축이 안 맞는지 보는 진단."""
+    out = {'dims': pair('dims', 55.0, 25.0), 'len_only': pair('dimsL', 55.0, None), 'width_only': pair('dimsW', None, 25.0)}
+    (D / 'fixed-dims.json').write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding='utf-8')
 
 
 def main():
@@ -91,4 +103,4 @@ def main():
 
 
 if __name__ == '__main__':
-    box_main() if sys.argv[1:] == ['box'] else main()
+    {'box': box_main, 'dims': dims_main}.get(''.join(sys.argv[1:]), main)()
