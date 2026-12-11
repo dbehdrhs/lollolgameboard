@@ -1,4 +1,5 @@
 # calib-A-posts.json(골대 기둥 바닥 포함 맞춤) → field_export --fixed 입력(cam·dims·좌표 설명)
+# #55(2026-12-11): 구장 치수 110 × 50 m 고정판(calib-A-export-v3-110x50.json)을 시험했다가 되돌렸다(docs/research/realtime-r2-recheck-55.md 9–10절). 앱은 이 파일이 만드는 88.3 × 52.8 m 보정을 쓴다.
 import json
 c = json.load(open('analysis/work/m64/calib-A-posts.json'))
 L, hw = c['half_len'], c['half_w']

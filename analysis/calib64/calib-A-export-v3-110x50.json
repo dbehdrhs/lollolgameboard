@@ -1,0 +1,50 @@
+{
+ "method": "field_ptz camera (position, pan/tilt/roll, f, k1) fitted to white-line ridge points of a 4-frame median background (halfway, both touchlines, goal line, penalty-box front line at 16.5 m, centre circle r=9.15 m) plus the two goal-post feet (x 1049/1148, y 448 in 1280x720) as (0, -/+3.66) (dev, not human labels); pitch length and width fixed to the user-provided 110 x 50 m",
+ "cam": {
+  "C": [
+   57.262808359200136,
+   31.278954453546053,
+   3.9905649137962604
+  ],
+  "pan": -1.9360841357227008,
+  "tilt": -0.14498815395590497,
+  "roll": 0.06398865533548745,
+  "f": 499.75088053104844,
+  "k1": 0.038063852899388434
+ },
+ "dims": {
+  "goal_line_to_halfway": 55.0,
+  "length": 110.0,
+  "width": 50.0,
+  "box_depth": 16.5,
+  "box_width": 40.32,
+  "goal_area_depth": 5.5,
+  "goal_area_width": 18.32,
+  "spot": 11.0,
+  "arc_r": 9.15,
+  "circle_r": 9.15,
+  "goal_width": 7.32
+ },
+ "residual_px": {
+  "median": 1.96,
+  "per_line_median": {
+   "halfway": 1.33,
+   "near": 2.55,
+   "goal": 1.44,
+   "far": 8.7,
+   "box": 1.67,
+   "circle": 2.42
+  }
+ },
+ "landmarks_used": {
+  "halfway": 76,
+  "near": 78,
+  "goal": 50,
+  "far": 21,
+  "box": 60,
+  "circle": 205
+ },
+ "coordinate": "origin = center of the right goal (in A view) on its goal line; X = toward the halfway line; Y = toward the camera-side (near) touchline; Y=0 = centre-circle line",
+ "dims_label_ko": "\uad6c\uc7a5 \uce58\uc218(\uc0ac\uc6a9\uc790 \uc81c\uacf5 110\u00d750m)",
+ "note": "one calibration for the whole video (fixed camera). Pitch size fixed to the user-provided 110 x 50 m (#55); the white lines alone do not decide the length (a 94 m fit has a slightly smaller line residual). Far-touchline points keep a residual of about 8.7 px. Goal line = the upper faint line at the right end, where both goal posts stand. Box lines on the board are standard-size assumptions."
+}
