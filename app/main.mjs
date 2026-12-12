@@ -174,7 +174,8 @@ function loadQuarter(q,time=0){
  }
  else{ytMedia?.useFile();video.src='/video/'+encodeURIComponent(item.name);video.load();}
  if(MATCH){multiView?.destroy();multiView=window.__multiView=createMultiView({wrap:video.parentElement,video,quarter:syncQ.get(quarter),panel:$('mv-panel'),
-   src:f=>'/'+f.split('/').map(encodeURIComponent).join('/')});}
+   src:f=>'/'+f.split('/').map(encodeURIComponent).join('/')});
+  for(const el of [$('mv-panel'),multiView.side])el.onclick=()=>fieldView?.refresh();} // 크게 볼 시점을 바꾸면 작전판 시야 표시도 바로 바꾼다(#65)
  video.onloadedmetadata=()=>{
    video.currentTime=Math.max(0,Math.min(video.duration,time));
    video.playbackRate=Number($('speed').value);
@@ -942,7 +943,7 @@ let fieldView=null;
 const FIELD_IDS=['length','width','box_depth','box_width','circle_r'];
 function renderFieldDims(){for(const k of FIELD_IDS){const el=$('field-'+k);if(document.activeElement!==el)el.value=project.field?.[k]??'';}}
 for(const k of FIELD_IDS)$('field-'+k).onchange=e=>mutate(()=>{const v=e.target.value.trim();project.field=project.field||{};project.field[k]=v===''?null:Number(v);});
-fieldView=createFieldView({...NO_DATA,...(SRC_AB?{base:MB.v5.replace(/v5\/$/,SRC_DIRS[SRC_AB])}:{}),...(MATCH?{teamsBase:AUTO_BASE.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,
+fieldView=createFieldView({...NO_DATA,...(SRC_AB?{base:MB.v5.replace(/v5\/$/,SRC_DIRS[SRC_AB])}:{}),...(MATCH?{teamsBase:AUTO_BASE.base}:{}),video,pitch:$('pitch'),warnText:DEV?null:'자동 위치 · 몇 m 틀릴 수 있음',getSelected:()=>playerOverlay?.selected??null,getView:()=>multiView&&multiView.state().big!==syncQ?.get(quarter)?.ref?'b':'a',
     speedToggleEl:$('field-speed'),ballTrackToggleEl:$('field-balltrack'),ballTrackFtToggleEl:$('field-balltrack-ft'),speedPanel:$('speed-panel'),
     statusEl:$('field-status'),warnEl:$('field-warning'),getQuarter:()=>quarter,getMode:()=>mode,getViewMode:()=>viewMode,
     getTeams:()=>({settings:project.teams,fixes:qdata()?.teamFix||{}}),

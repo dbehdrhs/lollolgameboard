@@ -55,6 +55,20 @@ def track_b(dets, cuts):
     return out
 
 
+def view_b(cam, n=4, far=150.0):
+    """B 화면 테두리(변마다 n칸)를 바닥에 되돌린 다각형. 지평선 위나 far m 밖은 카메라에서 그 방향 far m 지점. A의 v와 같은 순서(아래 → 오른쪽 → 위 → 왼쪽)."""
+    W, H = F.W, F.H
+    uv = np.array([(W * k / n, H) for k in range(n + 1)] + [(W, H - H * k / n) for k in range(1, n + 1)]
+                  + [(W - W * k / n, 0) for k in range(1, n + 1)] + [(0, H * k / n) for k in range(1, n)], float)
+    xc, yc, zc = [np.array(v) for v in T.S.axes(cam['pan'], cam['tilt'], cam['roll'])]
+    d = (uv[:, :1] - W / 2) / cam['f'] * xc + (uv[:, 1:] - H / 2) / cam['f'] * yc + zc
+    C = np.asarray(cam['C']); g = T.back(cam, uv); out = []
+    for k in range(len(uv)):
+        if not np.isfinite(g[k]).all() or np.hypot(*(g[k] - C[:2])) > far: g[k] = C[:2] + d[k, :2] / (np.hypot(*d[k, :2]) or 1e-9) * far
+        out.append([round(float(g[k, 0]), 1), round(float(g[k, 1]), 1)])
+    return out
+
+
 def eligible(hist, i, WIN=WIN, MIN_BOTH=MIN_BOTH, OK_FRAC=OK_FRAC):
     """(프레임 목록, 맞음 목록)에서 앞뒤 WIN프레임 창 안의 함께 보인 수·맞은 수로 묶을 수 있는지."""
     fr, ok = hist
@@ -135,6 +149,8 @@ def run(a):
     docs = [(fn, json.load(open(fn, encoding='utf-8'))) for fn in files]
     later = {fr['i']: [o for o in fr['o'] if o['k'] == 'p'] for _, d in docs for fr in d['frames']} if a.shift else {}
     st = {'frames': 0, 'b_ok': 0, 'b_uncertain': 0, 'b_none': 0, 'A': 0, 'AB': 0, 'A_off': 0, 'B': 0, 'ball_A': 0, 'ball_B': 0, 'b_twin': 0, 'b_near_a': 0, 'b_in_view': 0, 'b_tracks': len({t for v in tids.values() for t in v})}
+    loss = st['loss'] = {}   # 2026-12-12 원인 측정(#65): B가 본 점이 어느 단계에서 빠지는지. 출력 자료는 바꾸지 않는다
+    def cnt(k, n=1): loss[k] = loss.get(k, 0) + int(n)
     # 1) 프레임마다 맞음 기록
     per, hist, ballB = {}, {}, {}
     for _, doc in docs:
@@ -148,11 +164,17 @@ def run(a):
             fr['o'] = Ao + rest
             if j is None or cam is None or cam['how'] not in OK:
                 fr['b'] = 'none' if j is None else '불확실'; st['b_none' if j is None else 'b_uncertain'] += 1
+                if cam is not None: fr['vb'] = view_b({**cam, 'C': C}); fr['vbu'] = 1   # 미확정(이어 붙인 방향): 시야 표시만 '대략'으로, 점 위치에는 쓰지 않는다
+                if j is not None:
+                    cnt('p_nocam', len(persons.get(j, []))); cnt('ball_nocam', any(s >= I64.BALL_MIN for _, s in balls.get(j, [])))
+                    cnt('ball_nocam_no_a', any(s >= I64.BALL_MIN for _, s in balls.get(j, [])) and not any(o['k'] == 'b' for o in rest))
                 continue
             st['b_ok'] += 1; fr['b'] = cam['how']; cam = {**cam, 'C': C}
+            fr['vb'] = view_b(cam)   # B 카메라가 지금 보는 바닥 범위(미니맵 시야 표시)
             bx = persons.get(j, []); tj = tids.get(j, [])
             P = T.back(cam, np.array([[(b[0] + b[2]) / 2, b[3]] for b in bx]).reshape(-1, 2))
             inside = np.isfinite(P).all(1) & (P[:, 0] > -I64.PITCH_PAD) & (P[:, 0] < L + I64.PITCH_PAD) & (np.abs(P[:, 1]) < hw + I64.PITCH_PAD)
+            cnt('p_cam', len(bx)); cnt('p_off_pitch', (~inside).sum())
             P = P[inside]; tj = [t for t, k in zip(tj, inside) if k]
             Pa = np.array([[o['X'], o['Y']] for o in Ao]).reshape(-1, 2)
             cost = np.zeros((len(Pa), len(P)))
@@ -163,6 +185,7 @@ def run(a):
                     h[0].append(i); h[1].append(cost[ra, cb] < 1)
             per[i] = (fr, Ao, rest, P, tj, cost, cam, hw, L, j)
             bb = [(b, s) for b, s in balls.get(j, []) if s >= I64.BALL_MIN]
+            cnt('ball_cam', bool(bb))
             if bb:
                 Q = T.back(cam, np.array([[(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] for b, _ in bb]))
                 ok = [k for k in range(len(bb)) if np.isfinite(Q[k]).all() and -I64.PITCH_PAD < Q[k, 0] < L + I64.PITCH_PAD and abs(Q[k, 1]) < hw + I64.PITCH_PAD]
@@ -187,7 +210,7 @@ def run(a):
                     if np.hypot(o['X'] - o['aX'], o['Y'] - o['aY']) >= R_M: o['pm'] = 'px'   # 경기장 거리로는 짝이 안 되던 쌍(지표용)
         # 어떤 A key와 묶을 수 있는데 그 key가 다른 B 점과 묶였으면 같은 선수를 B가 두 번 잡은 것이다(B만 점으로 넣지 않는다)
         twin = {cb for cb in range(len(P)) if cb not in used_b and len(Ao) and (E[:, cb] < 1e6).any()} if len(Ao) and len(P) else set()
-        st['b_twin'] += len(twin)
+        st['b_twin'] += len(twin); cnt('p_linked', len(used_b))
         cand[i] = [cb for cb in range(len(P)) if cb not in used_b and cb not in twin]
     # 2b) 묶인 프레임의 위치 = A 위치 + 앞뒤 SMOOTH프레임 차이의 중앙값. B 카메라가 프레임마다 흔들려 B 위치를 그대로 쓰면 점이 튄다
     if a.smooth:
@@ -224,16 +247,17 @@ def run(a):
         lo, hi = (Pm.min(0) - I64.HULL_PAD, Pm.max(0) + I64.HULL_PAD) if not strong and cam.get('pairs', 0) >= I64.STRONG_PAIRS and len(Pm) else (None, None)
         for cb in cand[i]:
             p = P[cb]
-            if len(Pa) and min(np.min(np.linalg.norm(Pa - p, axis=1)), np.min(np.linalg.norm(Pn - p, axis=1))) <= a.b_far: continue
-            if not a.in_view:
-                q = F.project(cam_a, (float(p[0]), float(p[1]), 0.0))
-                if q and 0 <= q[0] <= F.W and 0 <= q[1] <= F.H: st['b_in_view'] += 1; continue
+            q = F.project(cam_a, (float(p[0]), float(p[1]), 0.0))
+            seen = bool(q and 0 <= q[0] <= F.W and 0 <= q[1] <= F.H); v = 'in' if seen else 'out'   # A 화면 안·밖
+            if len(Pa) and min(np.min(np.linalg.norm(Pa - p, axis=1)), np.min(np.linalg.norm(Pn - p, axis=1))) <= a.b_far: cnt(v + '_close'); continue
+            if not a.in_view and seen: st['b_in_view'] += 1; cnt('in_rule'); continue
             # A 영상에서 A 점과 키의 excl배 안이면 같은 선수일 수 있다. 확실히 묶이지 않았어도 넣지 않는다(불확실하면 빼는 쪽)
-            if a.excl > 0 and len(Pa) and np.min(I64.px_ratio(cam_a, Pa, p[None])) < a.excl: st['b_near_a'] += 1; continue
-            if not strong and (lo is None or not ((p >= lo).all() and (p <= hi).all())): continue
-            addB.setdefault(i, []).append((p, tj[cb])); runs[tj[cb]] = runs.get(tj[cb], 0) + 1
+            if a.excl > 0 and len(Pa) and np.min(I64.px_ratio(cam_a, Pa, p[None])) < a.excl: st['b_near_a'] += 1; cnt(v + '_near_a'); continue
+            if not strong and (lo is None or not ((p >= lo).all() and (p <= hi).all())): cnt(v + '_weak_cam'); continue
+            addB.setdefault(i, []).append((p, tj[cb], v)); runs[tj[cb]] = runs.get(tj[cb], 0) + 1
     for i, (fr, Ao, rest, P, tj, cost, cam, hw, L, j) in per.items():
-        for p, t in addB.get(i, []):
+        for p, t, v in addB.get(i, []):
+            cnt(v + ('_added' if runs[t] >= I64.B_MIN_RUN else '_short'))
             if runs[t] >= I64.B_MIN_RUN:
                 Ao.append({'k': 'p', 'key': f'B:{t}', 'X': round(float(p[0]), 2), 'Y': round(float(p[1]), 2), 'via': 'B', 'bt': t})
         fr['o'] = Ao + rest
@@ -245,6 +269,7 @@ def run(a):
                 if o.get('conf') == conf: return o
     ballA = {fr['i']: a_ball(fr) for _, doc in docs for fr in doc['frames'] if a_ball(fr)}
     merged = merge_ball({i: (o['X'], o['Y']) for i, o in ballA.items()}, ballB) if not a.no_ball else {}
+    cnt('ball_a_in', len(ballA)); cnt('ball_b_in', len(ballB)); cnt('ball_out', len(merged)); cnt('ball_b_dropped', sum(1 for i in ballB if merged.get(i, (0, 0, ''))[2] != 'B'))
     for _, doc in docs:
         for fr in doc['frames']:
             i = fr['i']
@@ -260,6 +285,7 @@ def run(a):
     os.makedirs(a.out, exist_ok=True); os.makedirs(os.path.dirname(a.stats), exist_ok=True)
     for fn, doc in docs:
         doc['data_version'] = 'auto-board-v5t2-AB'
+        doc['camera_b'] = {'X': round(C[0], 2), 'Y': round(C[1], 2), 'Z': round(C[2], 2)}
         doc['label'] = 'EXPERIMENT: A fixed camera + B (auto-tracking) joined per track; dev metric only'
         doc['integration'] = {'track_level': True, 'r_m': R_M, 'g_height': a.g, 'win': a.win, 'min_both': a.min_both, 'ok_frac': a.ok_frac, 'smooth': a.smooth, 'excl': a.excl, 'b_far': a.b_far, 'in_view': a.in_view, 'fill': FILL, 'ramp': RAMP, 'shift': a.shift,
                               'note': 'via A = A only (off = A position + carried B-A offset), AB = joined to B track bt (B position, A position in aX/aY), B = B track only.'}

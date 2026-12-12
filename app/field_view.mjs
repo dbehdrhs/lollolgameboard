@@ -278,7 +278,7 @@ export function motionObjects(frameAt, frame, f, opt = MOTION, ballTrack = null)
 
 export function createFieldView({video, pitch, warnText = null, statusEl, warnEl, getQuarter, getMode, getViewMode, getTeams, dimsForm = null,
     base = '/app/auto-v5/', teamsBase = '/app/auto/', speedToggleEl = null, speedPanel = null, ballTrackToggleEl = null, ballTrackFtToggleEl = null,
-    getSelected = null}) {
+    getSelected = null, getView = null}) {
   // #22 공 추적(실험, 기본 꺼짐): 켜면 balltrack-qN.json으로 실측/추정/위치 불명을 보이고, 끄면 기존 B2t 공 표시 그대로
   let ballTrackOn = false;
   if (ballTrackToggleEl) ballTrackToggleEl.checked = false;
@@ -344,6 +344,12 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
       return pl;
     }));
     const view = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); view.classList.add('field-view'); svg.append(view);
+    if (doc.camera_b) {   // #65 통합 자료: 두 번째 카메라(B)의 시야와 자리
+      const vb = document.createElementNS('http://www.w3.org/2000/svg', 'polygon'); vb.classList.add('field-view', 'field-view-b'); svg.append(vb);
+      const [bu, bv] = toBoard(doc.camera_b.X, doc.camera_b.Y, d), bx = bu * 100, by = Math.min(99, bv * 100);
+      const cb = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
+      cb.setAttribute('points', `${bx},${by - 1.8} ${bx - 1.4},${by + 1.4} ${bx + 1.4},${by + 1.4}`); cb.classList.add('field-camera', 'field-camera-b'); svg.append(cb);
+    }
     const [cu, cv] = toBoard(doc.camera.X, doc.camera.Y, d);
     const fan = document.createElementNS('http://www.w3.org/2000/svg', 'polyline'); fan.classList.add('field-fan'); svg.append(fan);
     const cam = document.createElementNS('http://www.w3.org/2000/svg', 'polygon');
@@ -358,7 +364,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     const bt = ballTrackOn ? ballTrackFor(q, ballTrackFt) : null;
     for (const el of document.querySelectorAll('.ball-track-legend')) el.hidden = !ballTrackOn;
     for (const el of document.querySelectorAll('.ball-track-ft-legend')) el.hidden = !(ballTrackOn && ballTrackFt);
-    const key = `${!!bt}|${ballTrackFt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}|${getSelected?.() ?? ''}`;
+    const key = `${!!bt}|${ballTrackFt}|${speedOn}|${speedDocs.size}|${enabled}|${q}|${frame}|${getMode()}|${getViewMode()}|${docs.size}|${!!index}|${!!teamsDoc}|${JSON.stringify(getTeams()?.settings || {})}|${Object.keys(getTeams()?.fixes || {}).length}|${getSelected?.() ?? ''}|${getView?.() ?? ''}`;
     if (!force && key === lastKey) return;
     lastKey = key;
     pitch.dataset.frame = frame;   // #40: 작전판이 지금 그린 원본 프레임(링크 재생 동기화 점검용)
@@ -374,10 +380,20 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     if (!on) { layer.replaceChildren(); return; }
     const d = doc.dims_assumed;
     const vpoly = svg.querySelector('.field-view');
-    const camXY = [doc.camera.X, doc.camera.Y];
-    const vis = clipToPitch(frontView(camXY, f.v || []), d, 1);   // 시야: 카메라 뒤로 뒤집힌 점(지평선 너머)을 빼고 경기장(+1m)에서 자름
+    const camA = [doc.camera.X, doc.camera.Y];
+    const visA = clipToPitch(frontView(camA, f.v || []), d, 1);   // 시야: 카메라 뒤로 뒤집힌 점(지평선 너머)을 빼고 경기장(+1m)에서 자름
     const P = ([X, Y]) => toBoard(X, Y, d).map(v => (v * 100).toFixed(2)).join(',');
-    vpoly.setAttribute('points', vis.map(P).join(' '));
+    vpoly.setAttribute('points', visA.map(P).join(' '));
+    // #65: 통합 자료는 두 카메라 시야를 함께 그리고, 크게 보는 영상 쪽을 진하게·부채꼴 선으로 보인다(B 카메라 미확정 프레임 vbu는 '대략'으로 점선만)
+    const bpoly = svg.querySelector('.field-view-b'), bigB = !!bpoly && getView?.() === 'b';
+    const camB = bpoly ? [doc.camera_b.X, doc.camera_b.Y] : null, visB = bpoly ? clipToPitch(frontView(camB, f.vb || []), d, 1) : [];
+    if (bpoly) {
+      bpoly.setAttribute('points', visB.map(P).join(' '));
+      vpoly.classList.toggle('field-view-dim', bigB); bpoly.classList.toggle('field-view-dim', !bigB); bpoly.classList.toggle('field-view-rough', !!f.vbu);
+      svg.querySelector('.field-camera-b').classList.toggle('field-camera-dim', !bigB);
+      svg.querySelector('.field-camera:not(.field-camera-b)').classList.toggle('field-camera-dim', bigB);
+    }
+    const camXY = bigB ? camB : camA, vis = bigB ? visB : visA;
     const ends = fanEnds(camXY, vis, 0.5);   // 먼 쪽 꼭짓점 기준: 선이 시야의 먼 쪽 양 끝을 지난다
     svg.querySelector('.field-fan').setAttribute('points', ends.length ? [rayExit(camXY, ends[0], d, 1), camXY, rayExit(camXY, ends[1], d, 1)].map(P).join(' ') : '');
     const ts = getTeams(), ours = ts?.settings?.ours ?? null;
@@ -385,6 +401,10 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
     const objs = motionObjects(frameAt, frame, f, MOTION, bt);
     const unknownBall = objs.find(o => o.k === 'bu');
     const extra = [];
+    if (bigB && (!visB.length || f.vbu)) {   // B를 크게 보는데 B 카메라 방향이 없거나 미확정인 시각: 알린다
+      const n = document.createElement('span'); n.className = 'ball-unknown-note view-b-note';
+      n.textContent = f.b === 'none' ? 'B 영상이 이 시각을 덮지 않음' : visB.length ? 'B 시야 대략(카메라 방향 미확정) · 이 시각 점은 A만' : 'B 카메라 방향 불명 · B 시야 표시 없음'; extra.push(n);
+    }
     if (unknownBall) {   // 위치 불명: 공을 그리지 않고 상태 문구만
       const n = document.createElement('span'); n.className = 'ball-unknown-note';
       n.textContent = `공 위치 불명 · ${BALL_WHY[unknownBall.why] || unknownBall.why}`; extra.push(n);

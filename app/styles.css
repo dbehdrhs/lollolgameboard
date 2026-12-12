@@ -87,6 +87,11 @@
 .pitch .field-svg{position:absolute;inset:0;width:100%;height:100%;z-index:1;pointer-events:none}
 .field-svg .field-line{fill:none;stroke:#e8f3ec;stroke-width:.35;vector-effect:non-scaling-stroke;stroke-width:1.2}
 .field-svg .field-view{fill:rgba(255,233,168,.14);stroke:rgba(255,233,168,.85);stroke-width:1;vector-effect:non-scaling-stroke;stroke-dasharray:4 3}
+.field-svg .field-view-b{fill:rgba(140,210,255,.14);stroke:rgba(140,210,255,.9)}
+.field-svg .field-view-rough{fill:none;stroke-width:1.5;stroke-dasharray:2 4}
+.field-svg .field-view-dim{fill:none;stroke-opacity:.6}
+.field-svg .field-camera-dim{fill-opacity:.35;stroke-opacity:.5}
+.field-layer .ball-unknown-note.view-b-note{top:auto;bottom:6px}
 .field-svg .field-camera{fill:var(--text);stroke:#000;stroke-width:.6;vector-effect:non-scaling-stroke}
 .pitch .field-layer{position:absolute;inset:0;z-index:3;pointer-events:none}
 .pitch.field-on .auto-layer,.pitch.field-on .auto-view,.pitch.field-on>svg:not(.field-svg),.pitch.field-on #tokens{display:none!important}

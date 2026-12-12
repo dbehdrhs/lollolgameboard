@@ -108,6 +108,16 @@ class V(unittest.TestCase):
         sides = {Vq.ga_is_a('261206_01', f'M{k:02d}') for k in range(1, 31)}
         self.assertEqual(sides, {True, False})                                           # 30순간에서 가가 양쪽 출처로 다 나온다
 
+    def test_view_b_polygon(self):
+        import numpy as np
+        from analysis.calib65 import tintegrate as TI
+        cam = {'pan': -1.613236, 'tilt': 0.181885, 'roll': 0.015555, 'f': 1404.35, 'C': [44.42, 33.82, 4.97]}   # btrack 0번 프레임
+        v = np.array(TI.view_b(cam)); r = np.hypot(*(v - cam['C'][:2]).T)
+        self.assertEqual(v.shape, (16, 2)); self.assertTrue(np.isfinite(v).all() and (r <= 150.05).all())
+        self.assertLess(r[:5].max(), r[8:13].min())                                       # 화면 아래 변이 위 변보다 가깝다
+        up = np.array(TI.view_b({**cam, 'tilt': -0.3}))                                   # 하늘을 보면 모든 점이 far m 지점
+        self.assertTrue(np.allclose(np.hypot(*(up - cam['C'][:2]).T), 150, atol=0.1))
+
     def test_new_moments_keep_away_from_old(self):
         from analysis.calib65 import moments65 as N
         segs = [{'src_start': 0, 'src_end': 400, 'offset': 10}, {'src_start': 420, 'src_end': 460, 'offset': 12}]

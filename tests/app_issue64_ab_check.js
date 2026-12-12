@@ -4,6 +4,7 @@
 // 2) A 단독: --app-query dev=1&match=261206_01 --release dev --check-arg '{"mode":"a","t":…}' → v5i 요청 0, 출처 표시 0.
 // 3) 라이브: --app-query match=261206_01&src=ab --release live --check-arg '{"mode":"live"}' → 선택 칸 숨김, v5i 요청 0.
 // #65: src=ab는 채택한 v5t2를 읽는다. 옛 판은 src=i(v5i)·src=t(v5t). --check-arg에 "dir":"v5i"를 더하면 그 폴더 요청을 센다(기본 v5t2).
+// #65 시야 표시: "view":"B"를 더하면 '크게 볼 시점 B'를 누른 뒤 두 카메라 시야 다각형(꼭짓점 수·흐림·대략)과 알림 글을 적는다.
 // python3 scripts/analysis_probe.py appcheck --out <폴더> --check-script tests/app_issue64_ab_check.js … --widths 1440,480 --app-port 8792 --cdp-port 9242
 // __CHECK_ARG__ = {"mode":"ab","t":200}
 (async () => {
@@ -36,6 +37,15 @@
   out.status = $('field-status')?.textContent ?? null;
   const r = req();
   out.requests = {dir: r.filter(p => p.includes(dir)).length, other: r.filter(p => /\/v5(i|t2?)\//.test(p) && !p.includes(dir)).length, v5field: r.filter(p => /\/v5\/field-/.test(p)).length, v5index: r.filter(p => p.endsWith('/v5/index.json')).length};
+  const views = () => { const n = s => (document.querySelector(s)?.getAttribute('points') || '').split(' ').filter(Boolean).length, c = (s, k) => !!document.querySelector(s)?.classList.contains(k);
+    return {a: n('#pitch .field-view:not(.field-view-b)'), b: n('#pitch .field-view-b'), aDim: c('#pitch .field-view:not(.field-view-b)', 'field-view-dim'), bDim: c('#pitch .field-view-b', 'field-view-dim'),
+      bRough: c('#pitch .field-view-b', 'field-view-rough'), cams: document.querySelectorAll('#pitch .field-camera').length, fan: document.querySelector('#pitch .field-fan')?.getAttribute('points') ?? null, note: document.querySelector('#pitch .view-b-note')?.textContent ?? null}; };
+  out.viewA = views();
+  if (arg.view === 'B') {
+    document.querySelector('#mv-panel button[data-view="B"]').click(); await sleep(300);
+    out.viewB = views(); out.fanMoved = out.viewB.fan !== out.viewA.fan;
+    out.markersAfter = document.querySelectorAll('#pitch .field-marker.person').length;
+  }
   out.overflowX = document.documentElement.scrollWidth > innerWidth;
   return out;
 })();
