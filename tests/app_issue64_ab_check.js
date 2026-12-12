@@ -34,6 +34,10 @@
     viaB: mk.filter(e => e.classList.contains('via-b')).length, viaAB: mk.filter(e => e.classList.contains('via-ab')).length,
     ballVia: mk.filter(e => e.classList.contains('ball')).map(e => [...e.classList].find(c => c.startsWith('via-')) ?? null),
     sampleTitle: (mk.find(e => e.classList.contains('via-b')) ?? mk[0])?.title ?? null};
+  // #68 시간 보간(src=f): 추정 선수(est)·추정 공(ball-est, 범위 원)이 그려지는지
+  out.est = {person: mk.filter(e => e.classList.contains('person') && e.classList.contains('est')).length, viaT: mk.filter(e => e.classList.contains('via-t')).length,
+    ball: mk.filter(e => e.classList.contains('ball-est')).length, ring: document.querySelectorAll('#pitch .ball-range').length, ballTitle: mk.find(e => e.classList.contains('ball-est'))?.title ?? null,
+    personTitle: mk.find(e => e.classList.contains('via-t'))?.title ?? null};
   out.status = $('field-status')?.textContent ?? null;
   const r = req();
   out.requests = {dir: r.filter(p => p.includes(dir)).length, other: r.filter(p => /\/v5(i|t2?)\//.test(p) && !p.includes(dir)).length, v5field: r.filter(p => /\/v5\/field-/.test(p)).length, v5index: r.filter(p => p.endsWith('/v5/index.json')).length};

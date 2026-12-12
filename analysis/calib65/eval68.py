@@ -65,8 +65,13 @@ def holdout(cfg, frames):
         errs, why = [], {}
         for i in fs[::HOLD_STEP]:
             S2 = {j: p for j, p in ball.items() if abs(j - i) > HOLD_HALF and abs(j - i) <= 400}
-            C2 = {j: c for j, c in cands.items() if j not in S2 and j != i and abs(j - i) <= 400}   # 가린 표본의 후보는 그 프레임만 뺀다
-            o = T.fill_ball(S2, C2, cpos, use=use).get(i)
+            C2 = {j: c for j, c in cands.items() if j not in ball and abs(j - i) <= 400}   # 표본이 있던 프레임의 후보는 모두 뺀다(가린 관측이 후보로 되돌아오지 않게)
+            add = T.fill_ball(S2, C2, cpos, use=use); o = add.get(i)
+            if o is None:   # 고른 경로 후보 사이의 짧은 틈은 앱이 잇는다(같은 식으로 견준다)
+                S3 = {**S2, **{j: (q['X'], q['Y']) for j, q in add.items() if q.get('src') == 'path'}}
+                lo, hi = max((j for j in S3 if j < i), default=None), min((j for j in S3 if j > i), default=None)
+                if lo is not None and hi is not None and hi - lo <= T.APP_GAP and math.hypot(S3[hi][0] - S3[lo][0], S3[hi][1] - S3[lo][1]) / ((hi - lo) / T.FPS) <= B.MAX_SPEED:
+                    w = (i - lo) / (hi - lo); o = {'X': S3[lo][0] + (S3[hi][0] - S3[lo][0]) * w, 'Y': S3[lo][1] + (S3[hi][1] - S3[lo][1]) * w, 'why': 'app'}
             if o:
                 errs.append(math.hypot(o['X'] - ball[i][0], o['Y'] - ball[i][1])); k = o.get('why') or o['src']; why.setdefault(k, []).append(errs[-1])
         errs.sort(); med = lambda v: round(sorted(v)[len(v) // 2], 2) if v else None

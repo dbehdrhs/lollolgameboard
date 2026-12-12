@@ -180,9 +180,9 @@ export function smoothPerson(frameAt, frame, f, o, opt = MOTION) {
 // #22 공 추적(app/auto-v5/balltrack-qN.json): 표본·E 프레임 행 [프레임, 상태(0 obs·1 est·2 unknown), X, Y, 반경, 이유/출처, 점수].
 // 그 사이 프레임은 앞뒤 행(10프레임 안)을 잇는다: 둘 다 obs/est이고 평균 속도 ≤ ballMaxSpeed면 위치·반경 보간(상태는 약한 쪽), 아니면 가까운 행(같으면 앞).
 // #64 통합(A+B) 자료의 점 출처
-const VIA_KO = {A: 'A', B: 'B', AB: '둘 다(A·B)'};
+const VIA_KO = {A: 'A', B: 'B', AB: '둘 다(A·B)', T: '앞뒤 관측으로 채움(#68)'};
 
-export const BALL_WHY = {occluded: '가려짐', gap: '검출 공백', sus: '경기장 보정 의심 구간', cut: '카메라 전환', timeout: '2초 넘게 못 찾음', no_velocity: '움직임을 알 수 없음',
+export const BALL_WHY = {hold: '가까운 선수에게 붙여 옮김(#68)', pass: '선수에서 다음 관측까지 직선(#68)', lin: '앞뒤 관측 사이 직선(#68)', occluded: '가려짐', gap: '검출 공백', sus: '경기장 보정 의심 구간', cut: '카메라 전환', timeout: '2초 넘게 못 찾음', no_velocity: '움직임을 알 수 없음',
   deflect: '굴절·다른 선수 터치 의심', unsupported: '앞뒤 관측이 불확실', out: '경기장 밖으로 나감', lost: '검출 없음'};
 export function ballTrackIndex(doc) {
   const rows = new Map(), keys = [];
@@ -420,7 +420,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
       el.style.left = `${u * 100}%`; el.style.top = `${v * 100}%`;
       if (o.k === 'b' && o.conf === 'est') {
         el.className = 'auto-marker ball field-marker ball-est';
-        el.title = `공 추정(#22) · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`;
+        el.title = `공 추정${o.via === 'T' ? '' : '(#22)'} · 범위 반경 ${o.r.toFixed(1)}m · ${BALL_WHY[o.why] || o.why || ''} · 앞뒤 실측 공으로 낸 위치(검출 아님)`;
       }
       else if (o.k === 'b' && bt && o.src !== undefined) {
         el.className = `auto-marker ball field-marker ball-obs${o.conf === 'low' ? ' low' : ''}`;
@@ -443,6 +443,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
           el.classList.add('est');
           el.title += o.stay ? ' · 추정: 검출이 끊긴 동안 직전 위치에 멈춰 표시(다음 관측이 사람 속도로 닿을 수 없을 만큼 멀어 잇지 않음 — ID 바뀜·좌표 튐 가능)' : ' · 추정: 검출이 1–10프레임 끊긴 동안 앞뒤 관측 사이를 이어 표시';
         }
+        else if (o.est) { el.classList.add('est'); el.title += ' · 추정: 추적이 끊긴 사이를 앞뒤 관측으로 이어 채움(#68, 검출 아님)'; }
         else if (o.obsX != null) el.title += ' · 표시 위치는 앞뒤 관측으로 떨림을 줄인 값(자료·속도 계산은 관측 그대로)';
         if (o.via) { el.classList.add('via-' + o.via.toLowerCase()); el.title += ` · 출처 ${VIA_KO[o.via] ?? o.via}`; }   // #64 통합 자료(v5i)
         if (o.adj === 'far_depth') { el.classList.add('field-adj'); el.title += ` · 먼 쪽 위치 보정(원래 Y ${o.raw[1].toFixed(1)}m: 지평선 근처 깊이 오차로 먼 터치라인 밖에 찍혀 카메라 방향으로 당김)`; }
