@@ -40,7 +40,7 @@ const MATCH_M=matchModel(MATCH),QS=MATCH_M.quarters;
 const MB=matchBases(MATCH); // #64 경기별 분석 자료(app/auto/<id>/, v5/). 없으면 null
 const NO_DATA=MATCH?{base:MB?MB.v5:'/app/auto/none/'}:{};
 // #64·#65 미니맵 출처(개발 패널, ?src=ab|i|t): 통합(A+B)은 채택한 app/auto/<id>/v5t2/(#65 추적 단위, PM 12-10). 옛 판 v5i/(#64 프레임 단위)·v5t/는 견주기용. 작전판 미니맵(fieldView)에만 쓴다(선수 표시·탑뷰·타임라인은 A 자료 그대로)
-const SRC_DIRS={ab:'v5t2/',i:'v5i/',t:'v5t/'};
+const SRC_DIRS={ab:'v5t2/',i:'v5i/',t:'v5t/',t3:'v5t3/'}; // t3 = 빠진 점 채우기 후보(12-12 판정 1·4를 어겨 채택 안 됨, 견주기용)
 const SRC_AB=DEV&&MB&&feat.on('minimap-ab')?(SRC_DIRS[new URLSearchParams(location.search).get('src')]?new URLSearchParams(location.search).get('src'):null):null;
  // 다른 경기: 원스FC 쿼터 파일을 받지 않는다(자료 없는 경기는 없는 폴더 → 모두 없음)
 const AUTO_BASE=MATCH?{base:MB?MB.auto:'/app/auto/none/'}:{}; // 작전판 v4·팀 파일 폴더

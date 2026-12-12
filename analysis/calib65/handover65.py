@@ -40,11 +40,14 @@ def judge(old, new):
 
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('--map', required=True); ap.add_argument('--stats'); ap.add_argument('--out'); a = ap.parse_args()
+    ap = argparse.ArgumentParser(); ap.add_argument('--map', required=True); ap.add_argument('--stats'); ap.add_argument('--out'); ap.add_argument('--kept', help="옛 질문 자료(verify65-*.json): 선수 질문의 점이 이 지도에도 있는지(같은 프레임 1 m 안 B만 점)"); a = ap.parse_args()
     frames = [fr for fn in sorted(glob.glob(a.map + '/field-q1-*.json')) for fr in json.load(open(fn, encoding='utf-8'))['frames']]
     ev = events(frames); old, new = summary([g for g, n in ev if not n]), summary([g for g, n in ev if n])
     res = {'map': a.map, 'handover': {'old_rule': old, 'new_rule': new, 'ok': judge(old, new)},
-           'b_only': {'points': sum(o.get('via') == 'B' for fr in frames for o in fr['o']), 'new_rule': sum(o.get('via') == 'B' and (bool(o.get('why')) or fr.get('b') == 'bridge') for fr in frames for o in fr['o'])}}
+           'b_only': {'points': sum(o.get('via') == 'B' and o['k'] == 'p' for fr in frames for o in fr['o']), 'new_rule': sum(o.get('via') == 'B' and o['k'] == 'p' and (bool(o.get('why')) or fr.get('b') == 'bridge') for fr in frames for o in fr['o'])}}
+    if a.kept:
+        by = {fr['i']: fr for fr in frames}; qs = [q for q in json.load(open(a.kept, encoding='utf-8'))['questions'] if q['kind'] == 'p']
+        res['old_points_kept'] = [sum(any(o.get('via') == 'B' and o['k'] == 'p' and math.dist((o['X'], o['Y']), (q['X'], q['Y'])) <= 1.0 for o in by[q['frame']]['o']) for q in qs), len(qs)]
     if a.stats:
         L = json.load(open(a.stats))['loss']; tot = sum(v for k, v in L.items() if k.startswith('out_'))
         res['out_of_a_view'] = {'b_points': tot, 'on_map': L.get('out_added', 0), 'share': round(L.get('out_added', 0) / tot, 4) if tot else None, 'b_frames_no_cam_persons': L.get('p_nocam', 0)}
