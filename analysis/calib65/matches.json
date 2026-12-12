@@ -10,7 +10,10 @@
   "btrack": "analysis/work/m64/btrack.json",
   "moments": "app/dev/truth64-moments.json",
   "truth": "analysis/work/m64/truth-p2-7549503783.txt",
-  "work": "analysis/work/m65"
+  "work": "analysis/work/m65",
+  "a_dir": "analysis/work/full/261206_01/q1",
+  "teams": "app/auto/261206_01/teams-q1.json",
+  "fill_out": "app/auto/261206_01/v5f"
  },
  "261206_01b": {
   "note": "26.12.26 1Q, 같은 쿼터 새 순간 30개(#65 댓글 7586030334). 2시점 영상이 이 쿼터뿐이라 새 경기 대신 쓴다",
