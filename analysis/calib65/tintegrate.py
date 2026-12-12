@@ -23,7 +23,8 @@ FILL, RAMP = 25, 13
 EXCL = 0.5
 B_FAR = 5.0   # v5t(판정한 판)는 3.0에 A 화면 안 점도 넣었다: --b-far 3 --in-view
 BALL_NEAR, BALL_AGREE, BALL_GAP, BALL_SPEED = 2, 5.0, 10, 40.0   # BALL_GAP·BALL_SPEED = 앱 field_view.mjs MOTION.ballGap·ballMaxSpeed
-OK = I64.OK
+OK = I64.OK + ('bridge',)   # bridge = 닫힌 구간 확정(bbridge.py, v5t3). 옛 btrack.json에는 없다
+EDGE_PX = 40   # A 화면 가장자리: 발 자리가 왼·오른·아래 끝에서 이 px 안이면 상자가 잘려 위치를 믿기 어렵다(v5t3 --near-out)
 
 
 def iou(a, b):
@@ -131,7 +132,9 @@ def main(argv=None):
     ap.add_argument('--match', default='261206_01'); ap.add_argument('--out'); ap.add_argument('--shift', type=int, default=0); ap.add_argument('--smooth', type=int, default=6)
     ap.add_argument('--b-far', type=float, default=B_FAR); ap.add_argument('--in-view', action='store_true', help='A 화면 안 B만 점도 넣는다(v5t)')
     ap.add_argument('--win', type=int, default=WIN); ap.add_argument('--min-both', type=int, default=MIN_BOTH); ap.add_argument('--ok-frac', type=float, default=OK_FRAC); ap.add_argument('--g', type=float, default=G); ap.add_argument('--excl', type=float, default=EXCL); ap.add_argument('--no-ball', action='store_true')
-    ap.add_argument('--stats')
+    ap.add_argument('--stats'); ap.add_argument('--btrack', help='B 카메라 자료(기본 matches.json의 btrack)')
+    ap.add_argument('--weak-out', action='store_true', help='v5t3: A 화면 밖 B만 점은 B 카메라가 선 확정이 아니고 묶인 선수 범위 밖이어도 넣는다')
+    ap.add_argument('--near-out', type=float, default=0, help='v5t3: A 화면 밖 B만 점이 A 점 b-far m 안이어도, 그 A 점들이 모두 이 m보다 멀고 화면 가장자리 점이 아니면 넣는다')
     return run(ap.parse_args(argv))
 
 
@@ -139,7 +142,7 @@ def run(a):
     cfg = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'matches.json'), encoding='utf-8'))[a.match]
     a.out = a.out or cfg['out']; a.stats = a.stats or os.path.join(cfg['work'], 'tintegrate-stats.json')
     V5 = cfg['v5']; I64.B_DIR = cfg['b_dir']
-    bt = json.load(open(cfg['btrack'])); C = bt['C']; cams = bt['frames']
+    bt = json.load(open(a.btrack or cfg['btrack'])); C = bt['C']; cams = bt['frames']
     cam_a = json.load(open(cfg['cam_a'], encoding='utf-8'))['cam']
     segs = json.load(open(cfg['sync'], encoding='utf-8'))['quarter']['videos'][1]['segments']
     persons = {j: [b for b, s in v if s >= .3] for j, v in I64.b_dets('persons', 'person').items()}
@@ -238,6 +241,10 @@ def run(a):
                     if d is not None:
                         o['aX'], o['aY'] = o['X'], o['Y']; o['X'], o['Y'] = round(float(o['X'] + d[0]), 2), round(float(o['Y'] + d[1]), 2); o['off'] = 1
     # 4) B만 점
+    def a_edge(pa):
+        q = F.project(cam_a, (float(pa[0]), float(pa[1]), 0.0))
+        return not q or q[0] < EDGE_PX or q[0] > F.W - EDGE_PX or q[1] > F.H - EDGE_PX
+    v3 = bool(a.weak_out or a.near_out or any(c.get('how') == 'bridge' for c in cams.values()))
     runs, addB = {}, {}
     for i, (fr, Ao, rest, P, tj, cost, cam, hw, L, j) in per.items():
         Pa = np.array([[o.get('aX', o['X']), o.get('aY', o['Y'])] for o in Ao]).reshape(-1, 2)
@@ -249,17 +256,25 @@ def run(a):
             p = P[cb]
             q = F.project(cam_a, (float(p[0]), float(p[1]), 0.0))
             seen = bool(q and 0 <= q[0] <= F.W and 0 <= q[1] <= F.H); v = 'in' if seen else 'out'   # A 화면 안·밖
-            if len(Pa) and min(np.min(np.linalg.norm(Pa - p, axis=1)), np.min(np.linalg.norm(Pn - p, axis=1))) <= a.b_far: cnt(v + '_close'); continue
+            why = ''
+            if len(Pa):
+                da = np.minimum(np.linalg.norm(Pa - p, axis=1), np.linalg.norm(Pn - p, axis=1))
+                if da.min() <= a.b_far:
+                    # v5t3: A 화면 밖이고, b-far m 안 A 점이 모두 near-out m보다 멀고 가장자리 점이 아니면 다른 선수로 본다
+                    if not (a.near_out and not seen and da.min() > a.near_out and not any(a_edge(Pa[k]) for k in np.nonzero(da <= a.b_far)[0])): cnt(v + '_close'); continue
+                    why += 'n'
             if not a.in_view and seen: st['b_in_view'] += 1; cnt('in_rule'); continue
             # A 영상에서 A 점과 키의 excl배 안이면 같은 선수일 수 있다. 확실히 묶이지 않았어도 넣지 않는다(불확실하면 빼는 쪽)
             if a.excl > 0 and len(Pa) and np.min(I64.px_ratio(cam_a, Pa, p[None])) < a.excl: st['b_near_a'] += 1; cnt(v + '_near_a'); continue
-            if not strong and (lo is None or not ((p >= lo).all() and (p <= hi).all())): cnt(v + '_weak_cam'); continue
-            addB.setdefault(i, []).append((p, tj[cb], v)); runs[tj[cb]] = runs.get(tj[cb], 0) + 1
+            if not strong and (lo is None or not ((p >= lo).all() and (p <= hi).all())):
+                if not (a.weak_out and not seen): cnt(v + '_weak_cam'); continue
+                why += 'w'
+            addB.setdefault(i, []).append((p, tj[cb], v, why)); runs[tj[cb]] = runs.get(tj[cb], 0) + 1
     for i, (fr, Ao, rest, P, tj, cost, cam, hw, L, j) in per.items():
-        for p, t, v in addB.get(i, []):
+        for p, t, v, why in addB.get(i, []):
             cnt(v + ('_added' if runs[t] >= I64.B_MIN_RUN else '_short'))
             if runs[t] >= I64.B_MIN_RUN:
-                Ao.append({'k': 'p', 'key': f'B:{t}', 'X': round(float(p[0]), 2), 'Y': round(float(p[1]), 2), 'via': 'B', 'bt': t})
+                Ao.append({'k': 'p', 'key': f'B:{t}', 'X': round(float(p[0]), 2), 'Y': round(float(p[1]), 2), 'via': 'B', 'bt': t, **({'why': why} if why else {})})
         fr['o'] = Ao + rest
     # 5) 공: A·B 표본을 한 궤적으로
     def a_ball(fr):
@@ -284,10 +299,10 @@ def run(a):
                 elif o['k'] == 'b': st['ball_B' if o.get('via') == 'B' else 'ball_A'] += 1
     os.makedirs(a.out, exist_ok=True); os.makedirs(os.path.dirname(a.stats), exist_ok=True)
     for fn, doc in docs:
-        doc['data_version'] = 'auto-board-v5t2-AB'
+        doc['data_version'] = 'auto-board-v5t3-AB' if v3 else 'auto-board-v5t2-AB'
         doc['camera_b'] = {'X': round(C[0], 2), 'Y': round(C[1], 2), 'Z': round(C[2], 2)}
         doc['label'] = 'EXPERIMENT: A fixed camera + B (auto-tracking) joined per track; dev metric only'
-        doc['integration'] = {'track_level': True, 'r_m': R_M, 'g_height': a.g, 'win': a.win, 'min_both': a.min_both, 'ok_frac': a.ok_frac, 'smooth': a.smooth, 'excl': a.excl, 'b_far': a.b_far, 'in_view': a.in_view, 'fill': FILL, 'ramp': RAMP, 'shift': a.shift,
+        doc['integration'] = {'track_level': True, 'r_m': R_M, 'g_height': a.g, 'win': a.win, 'min_both': a.min_both, 'ok_frac': a.ok_frac, 'smooth': a.smooth, 'excl': a.excl, 'b_far': a.b_far, 'in_view': a.in_view, **({'weak_out': a.weak_out, 'near_out': a.near_out, 'edge_px': EDGE_PX, 'why': 'B-only point kept by a v5t3 rule: n = within b_far of A points (all farther than near_out, none at the A image edge), w = outside the linked-player range with a non-line B camera'} if v3 else {}), 'fill': FILL, 'ramp': RAMP, 'shift': a.shift,
                               'note': 'via A = A only (off = A position + carried B-A offset), AB = joined to B track bt (B position, A position in aX/aY), B = B track only.'}
         json.dump(doc, open(os.path.join(a.out, os.path.basename(fn)), 'w', encoding='utf-8'), ensure_ascii=False, separators=(',', ':'))
     ix = json.load(open(V5 + '/index.json', encoding='utf-8')); ix['integration'] = 'A+B track-level (#65)'

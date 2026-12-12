@@ -25,5 +25,32 @@
   "limit": "같은 경기이고 v5t2 값을 이 쿼터로 정했다. 새 순간은 옛 30순간과 5초 이상 떨어졌지만 독립 경기가 아니다",
   "app_match": "261206_01",
   "moments_exclude": "app/dev/truth64-moments.json"
+ },
+ "261206_01c": {
+  "note": "v5t3(빠진 점 채우기, 12-12) 옛 30순간 센 수로 판정 3·4·8. 조정에 쓴 자료라 참고 값",
+  "tuning_data": true,
+  "v5": "app/auto/261206_01/v5",
+  "out": "app/auto/261206_01/v5t3",
+  "b_dir": "analysis/work/full/261206_01_B/q1",
+  "sync": "app/auto/sync23-261206_01.json",
+  "cam_a": "analysis/calib64/calib-A-export.json",
+  "btrack": "analysis/work/m65/btrack-bridged.json",
+  "moments": "app/dev/truth64-moments.json",
+  "truth": "analysis/work/m64/truth-p2-7549503783.txt",
+  "work": "analysis/work/m65d"
+ },
+ "261206_01d": {
+  "note": "v5t3 새 순간 30개 앞뒤만 뺀 전체 프레임으로 판정 1·2·5·6·7(답은 옛 판 것이라 쓰지 않는다)",
+  "v5": "app/auto/261206_01/v5",
+  "out": "app/auto/261206_01/v5t3",
+  "b_dir": "analysis/work/full/261206_01_B/q1",
+  "sync": "app/auto/sync23-261206_01.json",
+  "cam_a": "analysis/calib64/calib-A-export.json",
+  "btrack": "analysis/work/m65/btrack-bridged.json",
+  "moments": "app/dev/verify65-moments-261206_01b.json",
+  "work": "analysis/work/m65e",
+  "limit": "같은 경기이고 v5t2 값을 이 쿼터로 정했다. 새 순간은 옛 30순간과 5초 이상 떨어졌지만 독립 경기가 아니다",
+  "app_match": "261206_01",
+  "moments_exclude": "app/dev/truth64-moments.json"
  }
 }
