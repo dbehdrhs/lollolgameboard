@@ -437,7 +437,7 @@ export function createFieldView({video, pitch, warnText = null, statusEl, warnEl
         el.className = `auto-marker person field-marker team team-${t?.team || 'unknown'}${t?.src === 'manual' ? ' team-manual' : ''}`;
         el.dataset.key = o.key;   // #34 작전판 표식 선택: 영상 선수 표시와 같은 추적 키
         const selK = getSelected?.(); if (selK) el.classList.add(selK === o.key ? 'pl-board-sel' : 'pl-board-dim');
-        el.title = `경기장 좌표(실험) 관측 X ${(o.obsX ?? o.X).toFixed(1)}m · Y ${(o.obsY ?? o.Y).toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id ?? o.key} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
+        el.title = `경기장 좌표(실험) ${o.est ? '추정' : '관측'} X ${(o.obsX ?? o.X).toFixed(1)}m · Y ${(o.obsY ?? o.Y).toFixed(1)}m(${dimsLabel(doc)}) · 추적 ${o.id ?? o.key} · 팀 ${t?.team || '불명'}${ours ? '' : ''}`;
         if (speedOn) { const sp = speedAt(speedDocs.get(q), o.key, frame); el.title += speedTitle(sp); }
         if (o.held === 'est') {
           el.classList.add('est');

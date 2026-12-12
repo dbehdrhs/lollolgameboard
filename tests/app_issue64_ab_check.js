@@ -20,7 +20,7 @@
   out.select = {visible: vis(sel), value: sel?.value ?? null};
   if (arg.mode === 'live') {
     await sleep(2500);
-    out.v5iRequests = req().filter(p => /\/v5(i|t2?)\//.test(p));
+    out.v5iRequests = req().filter(p => /\/v5(i|t[23]?|f)\//.test(p));
     return out;
   }
   const video = $('video');
@@ -40,7 +40,7 @@
     personTitle: mk.find(e => e.classList.contains('via-t'))?.title ?? null};
   out.status = $('field-status')?.textContent ?? null;
   const r = req();
-  out.requests = {dir: r.filter(p => p.includes(dir)).length, other: r.filter(p => /\/v5(i|t2?)\//.test(p) && !p.includes(dir)).length, v5field: r.filter(p => /\/v5\/field-/.test(p)).length, v5index: r.filter(p => p.endsWith('/v5/index.json')).length};
+  out.requests = {dir: r.filter(p => p.includes(dir)).length, other: r.filter(p => /\/v5(i|t[23]?|f)\//.test(p) && !p.includes(dir)).length, v5field: r.filter(p => /\/v5\/field-/.test(p)).length, v5index: r.filter(p => p.endsWith('/v5/index.json')).length};
   const views = () => { const n = s => (document.querySelector(s)?.getAttribute('points') || '').split(' ').filter(Boolean).length, c = (s, k) => !!document.querySelector(s)?.classList.contains(k);
     return {a: n('#pitch .field-view:not(.field-view-b)'), b: n('#pitch .field-view-b'), aDim: c('#pitch .field-view:not(.field-view-b)', 'field-view-dim'), bDim: c('#pitch .field-view-b', 'field-view-dim'),
       bRough: c('#pitch .field-view-b', 'field-view-rough'), cams: document.querySelectorAll('#pitch .field-camera').length, fan: document.querySelector('#pitch .field-fan')?.getAttribute('points') ?? null, note: document.querySelector('#pitch .view-b-note')?.textContent ?? null}; };
